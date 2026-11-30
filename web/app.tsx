@@ -418,22 +418,23 @@ function Shell() {
               )}
             </nav>
             <div className="account">
-              <div className="account-identity">
-                <small>
-                  {current.admin.username}
-                  {current.admin.telegramId && ` · ${current.admin.telegramId}`}
-                </small>
-                <Action
-                  icon="logout"
-                  onClick={async () => {
-                    await api("/api/admin/auth/logout", "POST", {});
-                    setCsrf("");
-                    setCurrent(undefined);
-                  }}
-                >
-                  Sign out
-                </Action>
-              </div>
+              <Action
+                icon="logout"
+                iconPosition="end"
+                visibleLabel={
+                  current.admin.telegramId
+                    ? `${current.admin.username} · ${current.admin.telegramId}`
+                    : current.admin.username
+                }
+                className="account-logout"
+                onClick={async () => {
+                  await api("/api/admin/auth/logout", "POST", {});
+                  setCsrf("");
+                  setCurrent(undefined);
+                }}
+              >
+                Sign out
+              </Action>
               <ThemeSwitch />
             </div>
           </>
@@ -451,22 +452,23 @@ function Shell() {
             <p className="auth-hero-footer">Telo / Your deployment</p>
             {current && (
               <div className="account setup-account">
-                <div className="account-identity">
-                  <small>
-                    {current.admin.username}
-                    {current.admin.telegramId && " · Telegram linked"}
-                  </small>
-                  <Action
-                    icon="logout"
-                    onClick={async () => {
-                      await api("/api/admin/auth/logout", "POST", {});
-                      setCsrf("");
-                      setCurrent(undefined);
-                    }}
-                  >
-                    Sign out
-                  </Action>
-                </div>
+                <Action
+                  icon="logout"
+                  iconPosition="end"
+                  visibleLabel={
+                    current.admin.telegramId
+                      ? `${current.admin.username} · Telegram linked`
+                      : current.admin.username
+                  }
+                  className="account-logout"
+                  onClick={async () => {
+                    await api("/api/admin/auth/logout", "POST", {});
+                    setCsrf("");
+                    setCurrent(undefined);
+                  }}
+                >
+                  Sign out
+                </Action>
                 <ThemeSwitch />
               </div>
             )}

@@ -738,32 +738,46 @@ nav a.active:hover {
   gap: 8px;
   border-top: 1px solid var(--ui-border);
 }
-.account-identity {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.account small {
-  min-width: 0;
-  font-size: 12px;
-  color: var(--ui-muted);
-  overflow-wrap: anywhere;
-}
-.account button {
-  font-size: 10px;
-  padding: 5px 8px;
-  border-color: var(--ui-border);
-  background-color: transparent;
-  background-image: none;
-  box-shadow: none;
-}
 .account button.icon-button {
   color: var(--ui-accent);
   padding: 0;
 }
 .account button.icon-button:hover:not(:disabled) {
   background-color: var(--ui-accent-soft);
+}
+.account button.icon-button.account-logout {
+  --account-logout-icon: var(--ui-accent);
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--ui-text);
+  background-color: var(--ui-surface-muted);
+  background-image: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.account-logout > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-logout > svg {
+  flex: 0 0 auto;
+  color: var(--account-logout-icon);
+}
+.account button.icon-button.account-logout:hover:not(:disabled) {
+  color: var(--ui-accent-hover);
+  background-color: var(--ui-accent-soft);
+  border-color: var(--ui-accent-border);
 }
 main {
   max-width: 1280px;
@@ -1635,14 +1649,22 @@ button.github-repository-more:hover:not(:disabled) {
   margin-top: 20px;
   border-top: 1px solid rgb(255 232 204 / 0.16);
 }
-.setup-account small {
-  color: #f3dec8;
-}
 .setup-account button.icon-button {
   color: #ffd5a8;
 }
 .setup-account button.icon-button:hover:not(:disabled) {
   background-color: rgb(255 213 168 / 0.14);
+}
+.setup-account button.icon-button.account-logout {
+  --account-logout-icon: #ffd5a8;
+  color: #f3dec8;
+  background-color: rgb(255 232 204 / 0.1);
+  border-color: rgb(255 232 204 / 0.22);
+}
+.setup-account button.icon-button.account-logout:hover:not(:disabled) {
+  color: #fff6ec;
+  background-color: rgb(255 213 168 / 0.18);
+  border-color: rgb(255 213 168 / 0.36);
 }
 .setup-account a {
   grid-column: 1 / -1;
@@ -2122,20 +2144,12 @@ pre {
 .action .notice {
   width: 100%;
 }
-.account-identity > .action {
-  flex: 0 0 auto;
+.account > .action {
+  min-width: 0;
+  max-width: 100%;
 }
 .account:has(.notice) {
   align-items: start;
-}
-.account-identity:has(.notice) {
-  flex-wrap: wrap;
-}
-.account-identity > .action:has(.notice) {
-  display: contents;
-}
-.account-identity .notice {
-  flex-basis: 100%;
 }
 details {
   margin: 15px 0;

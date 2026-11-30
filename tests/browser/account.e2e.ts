@@ -37,7 +37,11 @@ for (const width of [1280, 390]) {
     if (width <= 800)
       await page.getByRole("button", { name: "Open navigation" }).click();
     const account = page.locator(".account");
-    await expect(account.getByText("stone", { exact: true })).toBeVisible();
+    const logoutButton = account.getByRole("button", { name: "Sign out" });
+    await expect(logoutButton).toContainText("stone");
+    await expect(account.locator("small")).toHaveCount(0);
+    await expect(logoutButton).toHaveCSS("border-top-style", "solid");
+    await expect(logoutButton).toHaveCSS("border-top-width", "1px");
     const darkSwitch = account.getByRole("button", {
       name: "Switch to dark theme",
     });
@@ -70,22 +74,17 @@ for (const width of [1280, 390]) {
       path: test.info().outputPath("account-light.png"),
       fullPage: true,
     });
-    const identity = await account.locator("small").boundingBox();
-    const logout = await account
-      .getByRole("button", { name: "Sign out" })
-      .boundingBox();
+    const logout = await logoutButton.boundingBox();
     const theme = await darkSwitch.boundingBox();
-    expect(identity).not.toBeNull();
     expect(logout).not.toBeNull();
     expect(theme).not.toBeNull();
-    if (!identity || !logout || !theme) throw Error("Missing account controls");
-    expect(logout.x - (identity.x + identity.width)).toBeLessThanOrEqual(8);
+    if (!logout || !theme) throw Error("Missing account controls");
     expect(theme.x).toBeGreaterThan(logout.x + logout.width);
     expect(logout.height).toBeGreaterThanOrEqual(44);
     expect(theme.height).toBeGreaterThanOrEqual(44);
     expect((await account.boundingBox())?.height).toBeLessThanOrEqual(52);
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
-    await account.getByRole("button", { name: "Sign out" }).click();
+    await logoutButton.click();
     await expect.poll(signedOut).toBe(true);
     await expect(
       page.getByRole("heading", { name: "Welcome back" }),

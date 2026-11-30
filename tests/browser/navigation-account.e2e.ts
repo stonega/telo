@@ -53,9 +53,7 @@ test("mobile sign-out locks the sheet while pending and keeps failures recoverab
   await expect(sheet.getByRole("alert")).toContainText("Sign-out unavailable");
   await expect(signOut).toBeEnabled();
   await sheet.getByRole("alert").scrollIntoViewIfNeeded();
-  expect(
-    (await sheet.locator(".account small").boundingBox())?.height,
-  ).toBeLessThanOrEqual(24);
+  expect((await signOut.boundingBox())?.height).toBeLessThanOrEqual(48);
   await page.screenshot({
     path: info.outputPath("navigation-error-mobile.png"),
   });

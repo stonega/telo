@@ -81,6 +81,8 @@ type IconButtonProps = Omit<
 > & {
   icon: ActionIcon;
   label: string;
+  visibleLabel?: string;
+  iconPosition?: "start" | "end";
   busy?: boolean;
   showLabel?: boolean;
 };
@@ -89,6 +91,8 @@ type IconButtonProps = Omit<
 export function IconButton({
   icon,
   label,
+  visibleLabel,
+  iconPosition = "start",
   busy = false,
   showLabel = false,
   disabled,
@@ -98,25 +102,30 @@ export function IconButton({
 }: IconButtonProps) {
   const Icon = busy ? Refresh : icons[icon];
   const actionLabel = icon === "edit" ? "Edit" : icon === "add" ? "New" : label;
+  const shownLabel = visibleLabel ?? (showLabel ? actionLabel : undefined);
+  const iconNode = (
+    <Icon
+      size={20}
+      weight={icon === "stop" && !busy ? "Filled" : "Outline"}
+      color="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      className={busy ? "icon-spinning" : undefined}
+    />
+  );
   return (
     <button
       {...props}
       type={type}
-      className={`icon-button${showLabel ? " with-label" : ""}${icon === "delete" ? " danger" : ""} ${className}`}
-      aria-label={label}
+      className={`icon-button${shownLabel ? " with-label" : ""}${icon === "delete" ? " danger" : ""}${className ? ` ${className}` : ""}`}
+      aria-label={visibleLabel ? `${label} (${visibleLabel})` : label}
       title={busy ? `${actionLabel} — Working…` : actionLabel}
       aria-busy={busy}
       disabled={disabled || busy}
     >
-      <Icon
-        size={20}
-        weight={icon === "stop" && !busy ? "Filled" : "Outline"}
-        color="currentColor"
-        aria-hidden="true"
-        focusable="false"
-        className={busy ? "icon-spinning" : undefined}
-      />
-      {showLabel && <span>{actionLabel}</span>}
+      {iconPosition === "start" && iconNode}
+      {shownLabel && <span>{shownLabel}</span>}
+      {iconPosition === "end" && iconNode}
     </button>
   );
 }

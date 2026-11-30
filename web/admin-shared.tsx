@@ -222,6 +222,9 @@ export function Action({
   resetKey,
   children,
   icon,
+  visibleLabel,
+  iconPosition,
+  className = "",
   type = "button",
   onClick,
   danger = false,
@@ -233,6 +236,9 @@ export function Action({
   resetKey?: unknown;
   children: string;
   icon?: ActionIcon;
+  visibleLabel?: string;
+  iconPosition?: "start" | "end";
+  className?: string;
   type?: "button" | "submit";
   onClick: () => Promise<unknown>;
   danger?: boolean;
@@ -263,13 +269,18 @@ export function Action({
       setModalPending?.(false);
     }
   };
+  const buttonClass = [danger ? "danger" : "", className]
+    .filter(Boolean)
+    .join(" ");
   return (
     <span className="action">
       {icon ? (
         <IconButton
           icon={icon}
           label={children}
-          className={danger ? "danger" : ""}
+          visibleLabel={visibleLabel}
+          iconPosition={iconPosition}
+          className={buttonClass}
           disabled={disabled}
           busy={busy || loading}
           onClick={perform}
@@ -277,7 +288,7 @@ export function Action({
       ) : (
         <button
           type={type}
-          className={danger ? "danger" : ""}
+          className={buttonClass}
           disabled={busy || loading || disabled}
           aria-busy={busy || loading}
           onClick={perform}
