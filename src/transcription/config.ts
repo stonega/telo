@@ -1,27 +1,74 @@
 import { z } from "zod";
 
-export const qwenModel = "Qwen/Qwen3-ASR-0.6B";
-export const qwenRevision = "5eb144179a02acc5e5ba31e748d22b0cf3e303b0";
-export const audioLimits = { maxBytes: 5 * 1024 * 1024, maxSeconds: 120 };
-export interface TranscriptionSettings {
-  enabled: boolean;
-  generation: number;
+export const transcriptionTypes = [
+  "openai",
+  "groq",
+  "deepgram",
+  "elevenlabs",
+] as const;
+export type TranscriptionType = (typeof transcriptionTypes)[number];
+
+export const transcriptionProviderIdSchema = z.uuid();
+
+export const transcriptionLabels: Record<TranscriptionType, string> = {
+  openai: "OpenAI",
+  groq: "Groq",
+  deepgram: "Deepgram",
+  elevenlabs: "ElevenLabs",
+};
+
+export const transcriptionDefaultModels: Record<TranscriptionType, string> = {
+  openai: "gpt-4o-mini-transcribe",
+  groq: "whisper-large-v3-turbo",
+  deepgram: "nova-3",
+  elevenlabs: "scribe_v2",
+};
+
+export const transcriptionModelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^\S+$/);
+
+export interface TranscriptionProvider {
+  id: string;
+  operatorId: string;
+  version: number;
+  name: string;
+  type: TranscriptionType;
+  model?: string;
+  credential?: string;
 }
-export const transcriptionSave = z
-  .object({ revision: z.number().int().min(0), enabled: z.boolean() })
+
+export type TranscriptionProviderView = Omit<
+  TranscriptionProvider,
+  "operatorId" | "credential"
+> & {
+  apiKeyConfigured: boolean;
+};
+
+export interface TranscriptionCatalog {
+  version: number;
+  providers: TranscriptionProviderView[];
+}
+
+export const transcriptionInput = z
+  .object({
+    version: z.number().int().positive(),
+    id: transcriptionProviderIdSchema.optional(),
+    name: z.string().trim().min(1).max(100),
+    type: z.enum(transcriptionTypes),
+    model: transcriptionModelSchema.nullable().optional(),
+    apiKey: z.string().trim().min(1).max(8192).optional(),
+  })
   .strict();
-export const modelStatus = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("not_downloaded") }),
-  z.object({ state: z.literal("downloading") }),
-  z.object({ state: z.literal("ready") }),
-  z.object({ state: z.literal("error"), error: z.string().max(100) }),
-  z.object({ state: z.literal("unavailable") }),
-]);
-export type ModelStatus = z.infer<typeof modelStatus>;
-export interface TranscriptionPage {
-  revision: number;
-  settings: TranscriptionSettings;
-  model: string;
-  status: ModelStatus;
-  limits: typeof audioLimits;
+
+export interface TranscriptionPin {
+  id: string;
+  operatorId: string;
+  version: number;
+  type: TranscriptionType;
+  model?: string;
+  chatRevision: number;
 }

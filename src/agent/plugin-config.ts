@@ -6,7 +6,6 @@ import type { GoogleConfig, GoogleRegistration } from "../google/config.ts";
 import type { NowledgeConfig } from "../nowledge-mem/config.ts";
 import type { ObsidianSettings } from "../obsidian/config.ts";
 import type { SearchConsoleConfig } from "../search-console/config.ts";
-import type { TranscriptionSettings } from "../transcription/config.ts";
 
 export const pluginSchema = z
   .object({
@@ -33,7 +32,6 @@ export interface PluginSettings {
   packages?: import("../plugins/package-config.ts").PackageInstallation[];
   nowledgeMem?: NowledgeConfig;
   browser?: BrowserSettings;
-  transcription?: TranscriptionSettings;
   obsidian?: ObsidianSettings;
   revision: number;
   entries: PluginRecord[];

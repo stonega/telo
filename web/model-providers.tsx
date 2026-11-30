@@ -20,6 +20,7 @@ import type {
   WorkspaceModels,
 } from "../src/models/config.ts";
 import type { SearchCatalog } from "../src/search/config.ts";
+import type { TranscriptionCatalog } from "../src/transcription/config.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
 import { modelError } from "./model-errors.ts";
@@ -28,6 +29,7 @@ import { SearchProvidersPanel } from "./search-providers.tsx";
 import { Select } from "./select.tsx";
 import { Skeleton, SkeletonRows } from "./skeleton.tsx";
 import { ErrorToast, useToast } from "./toast.tsx";
+import { TranscriptionProvidersPanel } from "./transcription-providers.tsx";
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 const catalogPath = "/api/admin/operator/model-providers";
@@ -432,6 +434,8 @@ export function ModelProvidersPanel({
   const path = `/api/admin/workspaces/${workspaceId}/models`;
   const [page, setPage] = useState<WorkspaceModels>();
   const [searchCatalog, setSearchCatalog] = useState<SearchCatalog>();
+  const [transcriptionCatalog, setTranscriptionCatalog] =
+    useState<TranscriptionCatalog>();
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const modelFeedback = useRef<HTMLDivElement>(null);
@@ -457,6 +461,7 @@ export function ModelProvidersPanel({
     let active = true;
     setPage(undefined);
     setSearchCatalog(undefined);
+    setTranscriptionCatalog(undefined);
     setError("");
     setProviderDraft(undefined);
     setRemoving(undefined);
@@ -464,11 +469,15 @@ export function ModelProvidersPanel({
     void Promise.all([
       request<WorkspaceModels>(path),
       request<SearchCatalog>("/api/admin/operator/search-providers"),
+      request<TranscriptionCatalog>(
+        "/api/admin/operator/transcription-providers",
+      ),
     ])
-      .then(([value, searches]) => {
+      .then(([value, searches, transcriptions]) => {
         if (active) {
           setPage(value);
           setSearchCatalog(searches);
+          setTranscriptionCatalog(transcriptions);
           setSelection(value.selection ?? undefined);
           setFollowupSelection(value.followupSelection ?? undefined);
         }
@@ -496,9 +505,14 @@ export function ModelProvidersPanel({
           ? { followupSelection: followupSelection ?? null }
           : {}),
         searchProviderId: new FormData(form).get("searchProviderId") || null,
+        transcriptionProviderId:
+          new FormData(form).get("transcriptionProviderId") || null,
       });
       setPage(result);
       setSearchCatalog((current) =>
+        current ? { ...current, version: result.version } : current,
+      );
+      setTranscriptionCatalog((current) =>
         current ? { ...current, version: result.version } : current,
       );
       setSelection(result.selection ?? undefined);
@@ -622,6 +636,26 @@ export function ModelProvidersPanel({
             Allows the chat model to search the public web when needed.
           </small>
         </label>
+        <label className="field" htmlFor="chat-transcription-provider">
+          <span>Transcription provider</span>
+          <Select
+            id="chat-transcription-provider"
+            name="transcriptionProviderId"
+            aria-label="Transcription provider"
+            defaultValue={page?.transcriptionProviderId ?? ""}
+            disabled={busy || !transcriptionCatalog}
+          >
+            <option value="">Disabled</option>
+            {transcriptionCatalog?.providers.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.name}
+              </option>
+            ))}
+          </Select>
+          <small className="muted">
+            Transcribes Telegram voice notes and audio recordings into text.
+          </small>
+        </label>
         <div ref={modelFeedback}>
           {formError && (
             <p className="notice" role="alert">
@@ -736,6 +770,24 @@ export function ModelProvidersPanel({
         onPending={pending}
         onSaved={(catalog) => {
           setSearchCatalog(catalog);
+          setTranscriptionCatalog((current) =>
+            current ? { ...current, version: catalog.version } : current,
+          );
+          setPage((current) =>
+            current ? { ...current, version: catalog.version } : current,
+          );
+        }}
+      />
+      <TranscriptionProvidersPanel
+        request={request}
+        catalog={transcriptionCatalog}
+        busy={busy}
+        onPending={pending}
+        onSaved={(catalog) => {
+          setTranscriptionCatalog(catalog);
+          setSearchCatalog((current) =>
+            current ? { ...current, version: catalog.version } : current,
+          );
           setPage((current) =>
             current ? { ...current, version: catalog.version } : current,
           );
@@ -771,6 +823,19 @@ export function ModelProvidersPanel({
                       (p) => p.id === page.searchProviderId,
                     )?.name ??
                     (page.searchProviderId ? "Unavailable" : "Disabled"))
+                  ) : (
+                    <Skeleton />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Transcription provider</dt>
+                <dd>
+                  {page && transcriptionCatalog ? (
+                    (transcriptionCatalog.providers.find(
+                      (p) => p.id === page.transcriptionProviderId,
+                    )?.name ??
+                    (page.transcriptionProviderId ? "Unavailable" : "Disabled"))
                   ) : (
                     <Skeleton />
                   )}
@@ -986,6 +1051,9 @@ export function ModelProvidersPanel({
                 setSearchCatalog((current) =>
                   current ? { ...current, version: catalog.version } : current,
                 );
+                setTranscriptionCatalog((current) =>
+                  current ? { ...current, version: catalog.version } : current,
+                );
                 if (!providerDraft.original && !selection) {
                   const created = catalog.providers.find(
                     (p) => !page?.providers.some((old) => old.id === p.id),
@@ -1131,6 +1199,11 @@ export function ModelProvidersPanel({
                   );
                   setPage({ ...page, ...catalog });
                   setSearchCatalog((current) =>
+                    current
+                      ? { ...current, version: catalog.version }
+                      : current,
+                  );
+                  setTranscriptionCatalog((current) =>
                     current
                       ? { ...current, version: catalog.version }
                       : current,

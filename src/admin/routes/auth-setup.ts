@@ -6,6 +6,7 @@ import { runtimeSave } from "../../coding/runtime-config.ts";
 import { Fault, requireThat, settingsSchema, userId } from "../../domain.ts";
 import { searchProviderIdSchema } from "../../search/config.ts";
 import { hash } from "../../setup/credentials.ts";
+import { transcriptionProviderIdSchema } from "../../transcription/config.ts";
 import { audit } from "../../workspaces/policy.ts";
 import { claim, login, operator, throttle } from "../auth.ts";
 import {
@@ -126,6 +127,33 @@ export function authSetupRoutes(deps: AdminRouteDeps) {
       ),
     );
   });
+  app.get("/api/admin/operator/transcription-providers", async (c) =>
+    c.json(await setup.transcription.catalog(c.get("session").admin)),
+  );
+  app.put("/api/admin/operator/transcription-providers", async (c) =>
+    c.json(
+      await setup.transcription.save(
+        c.get("session").admin,
+        await c.req.json(),
+      ),
+    ),
+  );
+  app.delete(
+    "/api/admin/operator/transcription-providers/:provider",
+    async (c) => {
+      const input = z
+        .object({ version })
+        .strict()
+        .parse(await c.req.json());
+      return c.json(
+        await setup.transcription.remove(
+          c.get("session").admin,
+          transcriptionProviderIdSchema.parse(c.req.param("provider")),
+          input.version,
+        ),
+      );
+    },
+  );
   app.post("/api/admin/operator/model-providers/discover", async (c) =>
     c.json(
       await setup.models.discover(c.get("session").admin, await c.req.json()),

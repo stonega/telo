@@ -7,7 +7,7 @@ import { createApp } from "../../src/app.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
-import { type Admin, Fault } from "../../src/domain.ts";
+import type { Admin } from "../../src/domain.ts";
 import { DeliveryWorker } from "../../src/jobs/delivery.ts";
 import { Executor } from "../../src/jobs/execute.ts";
 import { encrypt } from "../../src/setup/credentials.ts";
@@ -15,25 +15,26 @@ import { SetupService } from "../../src/setup/service.ts";
 import { audioMessageRequest } from "../../src/telegram/attachments.ts";
 import { updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
-import type { ModelStatus } from "../../src/transcription/config.ts";
-import { TranscriptionService } from "../../src/transcription/service.ts";
+import type { TranscriptionTransport } from "../../src/transcription/providers.ts";
 import { workspace } from "../fixtures.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 (url ? describe : describe.skip)(
-  "Qwen3-ASR plugin (isolated PostgreSQL)",
+  "Online transcription providers (isolated PostgreSQL)",
   () => {
     const root = database(url ?? "postgres://unused@localhost/unused");
     const name = `telo_audio_${randomUUID().replaceAll("-", "")}`;
     const origin = "http://localhost:3000";
+    const key = "ab".repeat(32);
     let store: Store;
-    let service: TranscriptionService;
+    let setup: SetupService;
     let app: ReturnType<typeof createApp>;
     let auth: { raw: string; csrf: string };
     let admin: Admin;
-    let preparations = 0;
-    let status: ModelStatus = { state: "not_downloaded" };
-    let speech: () => Promise<string> = async () => "你好 GitHub";
+    let transportHandler: TranscriptionTransport = async () =>
+      Response.json({ text: "你好 GitHub" });
+    let modelProviderId = "";
+
     beforeAll(async () => {
       await root.query(`CREATE DATABASE ${name}`);
       const target = new URL(url ?? "");
@@ -47,35 +48,32 @@ const url = process.env.TEST_DATABASE_URL;
         )
       ).rows[0];
       admin = { id: row.id, username: "audiooperator", operator: true };
-      service = new TranscriptionService(store, {
-        status: async () => status,
-        prepare() {
-          preparations++;
-        },
-        transcribe: () => speech(),
-      });
-      const plugins = new PluginService(
+      setup = new SetupService(
         store,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        service,
-      );
-      app = createApp(
-        store,
-        new SetupService(store, "ab".repeat(32), origin),
+        key,
         origin,
-        plugins,
+        undefined,
+        "webhook",
+        async () => Response.json({ data: [{ id: "gpt-4.1-mini" }] }),
+        fetch,
+        (u, init) => transportHandler(u, init),
       );
+      const savedModel = await setup.models.save(admin, {
+        version: (await store.deployment()).version,
+        name: "Primary",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-model",
+      });
+      modelProviderId = savedModel.providers[0]?.id ?? "";
+      app = createApp(store, setup, origin, new PluginService({ store }));
     });
+
     afterAll(async () => {
       await store?.pool.end();
       await root.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await root.end();
     });
+
     async function fresh() {
       const w = workspace();
       w.operatorId = admin.id;
@@ -85,171 +83,275 @@ const url = process.env.TEST_DATABASE_URL;
       );
       return w;
     }
-    function request(
-      id: string,
+
+    function req(
+      path: string,
       method = "GET",
       body?: unknown,
-      suffix = "",
-      headers = {},
+      headers: Record<string, string> = {},
     ) {
-      return app.request(
-        `/api/admin/workspaces/${id}/plugins/transcription${suffix}`,
+      return app.request(path, {
+        method,
+        headers: {
+          cookie: `telo_session=${auth.raw}`,
+          origin,
+          "x-csrf-token": auth.csrf,
+          "content-type": "application/json",
+          ...headers,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    }
+
+    test("operator CRUD for OpenAI, Groq, and Deepgram enforces auth, encryption, version conflicts, and in-use protection", async () => {
+      const w = await fresh();
+      const initial = await (
+        await req("/api/admin/operator/transcription-providers")
+      ).json();
+      expect(initial.providers).toEqual([]);
+
+      // CSRF & origin checks
+      expect(
+        (
+          await req(
+            "/api/admin/operator/transcription-providers",
+            "PUT",
+            {
+              version: initial.version,
+              name: "OpenAI STT",
+              type: "openai",
+              apiKey: "sk-audio-1",
+            },
+            { "x-csrf-token": "bad" },
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await req(
+            "/api/admin/operator/transcription-providers",
+            "PUT",
+            {
+              version: initial.version,
+              name: "OpenAI STT",
+              type: "openai",
+              apiKey: "sk-audio-1",
+            },
+            { origin: "https://evil.test" },
+          )
+        ).status,
+      ).toBe(403);
+
+      // Create OpenAI provider
+      const createdRes = await req(
+        "/api/admin/operator/transcription-providers",
+        "PUT",
         {
-          method,
-          headers: {
-            cookie: `telo_session=${auth.raw}`,
-            origin,
-            "x-csrf-token": auth.csrf,
-            "content-type": "application/json",
-            ...headers,
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
+          version: initial.version,
+          name: "OpenAI STT",
+          type: "openai",
+          apiKey: "sk-audio-secret-1",
         },
       );
-    }
-    test("disabled by default; enable downloads, status is readable, disable keeps cached model", async () => {
-      const w = await fresh();
-      const before = preparations;
-      expect((await (await request(w.id)).json()).settings.enabled).toBe(false);
-      expect(preparations).toBe(before);
-      const enabled = await request(w.id, "PUT", {
-        revision: 0,
-        enabled: true,
+      expect(createdRes.status).toBe(200);
+      const created = await createdRes.json();
+      expect(created.providers).toHaveLength(1);
+      expect(created.providers[0]).toMatchObject({
+        name: "OpenAI STT",
+        type: "openai",
+        apiKeyConfigured: true,
       });
-      expect(enabled.status).toBe(200);
-      expect(preparations).toBe(before + 1);
-      expect((await enabled.json()).revision).toBe(1);
-      expect(
-        (await request(w.id, "PUT", { revision: 0, enabled: true })).status,
-      ).toBe(409);
-      expect(preparations).toBe(before + 1);
-      status = { state: "ready" };
-      expect((await (await request(w.id)).json()).status.state).toBe("ready");
-      expect(
-        (await request(w.id, "PUT", { revision: 1, enabled: false })).status,
-      ).toBe(200);
-      const saved = await (await request(w.id)).json();
-      expect(saved.settings.enabled).toBe(false);
-      expect(saved.status.state).toBe("ready");
-      expect(preparations).toBe(before + 1);
-      expect(
-        (await store.read(w.id)).audit.some(
-          (a) => a.action === "plugins.updated",
-        ),
-      ).toBe(true);
-    });
-    test("enable/retry enforce operator ownership, CSRF, exact origin and saved revision", async () => {
-      const w = await fresh();
+      expect(JSON.stringify(created)).not.toContain("sk-audio-secret-1");
+      const providerId = created.providers[0].id as string;
+
+      // Version conflict
       expect(
         (
-          await request(w.id, "PUT", { revision: 0, enabled: true }, "", {
-            "x-csrf-token": "bad",
+          await req("/api/admin/operator/transcription-providers", "PUT", {
+            version: initial.version,
+            name: "Stale",
+            type: "groq",
+            apiKey: "gsk-1",
           })
         ).status,
-      ).toBe(403);
+      ).toBe(409);
+
+      // Edit without re-entering API key preserves saved key and sets custom model
+      const editedRes = await req(
+        "/api/admin/operator/transcription-providers",
+        "PUT",
+        {
+          version: created.version,
+          id: providerId,
+          name: "OpenAI Whisper",
+          type: "openai",
+          model: "whisper-1",
+        },
+      );
+      expect(editedRes.status).toBe(200);
+      const edited = await editedRes.json();
+      expect(edited.providers[0]).toMatchObject({
+        id: providerId,
+        name: "OpenAI Whisper",
+        model: "whisper-1",
+        apiKeyConfigured: true,
+      });
+
+      // Select in workspace chat model
+      const saveModelRes = await req(
+        `/api/admin/workspaces/${w.id}/models`,
+        "PUT",
+        {
+          revision: 0,
+          selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+          transcriptionProviderId: providerId,
+        },
+      );
+      expect(saveModelRes.status).toBe(200);
+      const savedModel = await saveModelRes.json();
+      expect(savedModel.transcriptionProviderId).toBe(providerId);
+
+      // Overview shows selected transcription provider
+      const overview = await (
+        await req(`/api/admin/workspaces/${w.id}/overview`)
+      ).json();
+      expect(overview.setup.transcriptionProvider).toBe("OpenAI Whisper");
+
+      // Cannot remove provider while in use
+      const blockedRemove = await req(
+        `/api/admin/operator/transcription-providers/${providerId}`,
+        "DELETE",
+        { version: edited.version },
+      );
+      expect(blockedRemove.status).toBe(409);
+      expect((await blockedRemove.json()).error).toBe(
+        "transcription_provider_in_use",
+      );
+
+      // Disable on workspace, then remove succeeds
       expect(
         (
-          await request(w.id, "PUT", { revision: 0, enabled: true }, "", {
-            origin: "https://evil.test",
+          await req(`/api/admin/workspaces/${w.id}/models`, "PUT", {
+            revision: 1,
+            selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+            transcriptionProviderId: null,
           })
         ).status,
-      ).toBe(403);
-      await expect(
-        service.view({ ...admin, id: randomUUID() }, w.id),
-      ).rejects.toThrow("access_denied");
-      await expect(
-        service.view({ ...admin, operator: false }, w.id),
-      ).rejects.toThrow();
-      expect(
-        (await request(w.id, "POST", { revision: 0, enabled: true }, "/retry"))
-          .status,
-      ).toBe(409);
-      await request(w.id, "PUT", { revision: 0, enabled: true });
-      const before = preparations;
-      expect(
-        (await request(w.id, "POST", { revision: 0, enabled: true }, "/retry"))
-          .status,
-      ).toBe(409);
-      expect(preparations).toBe(before);
-      expect(
-        (await request(w.id, "POST", { revision: 1, enabled: true }, "/retry"))
-          .status,
       ).toBe(200);
-      expect(preparations).toBe(before + 1);
+      const removedRes = await req(
+        `/api/admin/operator/transcription-providers/${providerId}`,
+        "DELETE",
+        { version: edited.version },
+      );
+      expect(removedRes.status).toBe(200);
+      expect((await removedRes.json()).providers).toEqual([]);
     });
-    test("transcripts are tenant scoped and discarded when enablement changes during inference", async () => {
-      const a = await fresh(),
-        b = await fresh();
-      await request(a.id, "PUT", { revision: 0, enabled: true });
-      await expect(
-        service.transcribe(
-          b.id,
-          Buffer.from("speech"),
-          new AbortController().signal,
-        ),
-      ).rejects.toThrow("audio_plugin_disabled");
+
+    test("transcripts are tenant scoped, cached per pin, and fenced on reconfiguration", async () => {
+      const a = await fresh();
+      const b = await fresh();
+      const d = await store.deployment();
+      const catalog = await setup.transcription.save(admin, {
+        version: d.version,
+        name: "Groq STT",
+        type: "groq",
+        apiKey: "gsk-secret",
+      });
+      const providerId = catalog.providers[0]?.id as string;
+
+      await setup.models.saveChat(admin, a.id, {
+        revision: 0,
+        selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+        transcriptionProviderId: providerId,
+      });
+      await setup.models.saveChat(admin, b.id, {
+        revision: 0,
+        selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+        transcriptionProviderId: providerId,
+      });
+
+      const pinA = await setup.transcription.pin(await store.read(a.id));
+      const pinB = await setup.transcription.pin(await store.read(b.id));
+      if (!pinA || !pinB) throw new Error("Missing transcription pin");
+
+      let calls = 0;
+      transportHandler = async (u) => {
+        expect(u).toBe("https://api.groq.com/openai/v1/audio/transcriptions");
+        return Response.json({ text: `transcript ${++calls}` });
+      };
+
       expect(
-        await service.transcribe(
+        await setup.transcription.transcribe(
           a.id,
-          Buffer.from("speech"),
+          pinA,
+          Buffer.from("cached"),
           new AbortController().signal,
         ),
-      ).toBe("你好 GitHub");
-      speech = async () => {
-        await request(a.id, "PUT", { revision: 1, enabled: false });
-        await request(a.id, "PUT", { revision: 2, enabled: true });
-        return "revoked transcript";
+      ).toBe("transcript 1");
+      // Same tenant & pin hits cache
+      expect(
+        await setup.transcription.transcribe(
+          a.id,
+          pinA,
+          Buffer.from("cached"),
+          new AbortController().signal,
+        ),
+      ).toBe("transcript 1");
+      // Different tenant does not share cache
+      expect(
+        await setup.transcription.transcribe(
+          b.id,
+          pinB,
+          Buffer.from("cached"),
+          new AbortController().signal,
+        ),
+      ).toBe("transcript 2");
+
+      // Reconfiguring workspace during transcription fences result
+      transportHandler = async () => {
+        await setup.models.saveChat(admin, a.id, {
+          revision: 1,
+          selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+          transcriptionProviderId: null,
+        });
+        return Response.json({ text: "revoked transcript" });
       };
       await expect(
-        service.transcribe(
+        setup.transcription.transcribe(
           a.id,
+          pinA,
           Buffer.from("new speech"),
           new AbortController().signal,
         ),
       ).rejects.toThrow("run_revoked");
-      speech = async () => {
-        throw new Fault("audio_model_not_ready");
-      };
+
+      // Disabled workspace rejects immediately
       await expect(
-        service.transcribe(
+        setup.transcription.transcribe(
           a.id,
-          Buffer.from("speech"),
-          new AbortController().signal,
-        ),
-      ).rejects.toThrow("audio_model_not_ready");
-      speech = async () => "你好 GitHub";
-    });
-    test("recent transcripts are reused only within the tenant and current enablement", async () => {
-      const a = await fresh(),
-        b = await fresh();
-      await request(a.id, "PUT", { revision: 0, enabled: true });
-      await request(b.id, "PUT", { revision: 0, enabled: true });
-      let calls = 0;
-      speech = async () => `transcript ${++calls}`;
-      const transcribe = (id: string) =>
-        service.transcribe(
-          id,
+          pinA,
           Buffer.from("cached"),
           new AbortController().signal,
-        );
-      expect(await transcribe(a.id)).toBe("transcript 1");
-      expect(await transcribe(a.id)).toBe("transcript 1");
-      expect(await transcribe(b.id)).toBe("transcript 2");
-      await request(a.id, "PUT", { revision: 1, enabled: false });
-      await expect(transcribe(a.id)).rejects.toThrow("audio_plugin_disabled");
-      await request(a.id, "PUT", { revision: 2, enabled: true });
-      expect(await transcribe(a.id)).toBe("transcript 3");
-      const stop = new AbortController();
-      stop.abort(new Fault("cancelled"));
-      await expect(
-        service.transcribe(a.id, Buffer.from("cached"), stop.signal),
-      ).rejects.toThrow("cancelled");
-      speech = async () => "你好 GitHub";
+        ),
+      ).rejects.toThrow("audio_plugin_disabled");
     });
-    test("successive voice messages reach the model as current text, without transcript or queue replies", async () => {
+
+    test("successive voice messages reach the model as current text via online provider", async () => {
       const w = await fresh();
-      await request(w.id, "PUT", { revision: 0, enabled: true });
-      const key = "ab".repeat(32);
+      const d = await store.deployment();
+      const catalog = await setup.transcription.save(admin, {
+        version: d.version,
+        name: "Deepgram STT",
+        type: "deepgram",
+        apiKey: "dg-secret",
+      });
+      const providerId = catalog.providers.at(-1)?.id as string;
+      await setup.models.saveChat(admin, w.id, {
+        revision: 0,
+        selection: { providerId: modelProviderId, model: "gpt-4.1-mini" },
+        transcriptionProviderId: providerId,
+      });
+
       const deployment = await store.deployment();
       Object.assign(deployment, {
         active: true,
@@ -265,20 +367,36 @@ const url = process.env.TEST_DATABASE_URL;
         "INSERT INTO telegram_selections(actor,workspace_id) VALUES('101',$1) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
         [w.id],
       );
+
       const sends: string[] = [];
       let transcriptions = 0;
-      const setup = new SetupService(store, key, origin, () => ({
-        async call<T>(method: string) {
-          sends.push(method);
-          return { message_id: 900 } as T;
-        },
-        async downloadFile(fileId: string) {
-          return Buffer.from(fileId);
-        },
-      }));
       const voices = ["How does repository access work?", "看起来是不太行啊。"];
-      speech = async () => voices[transcriptions++] ?? "unexpected repeat";
-      const ingress = new Ingress(store, setup);
+      const execSetup = new SetupService(
+        store,
+        key,
+        origin,
+        () => ({
+          async call<T>(method: string) {
+            sends.push(method);
+            return { message_id: 900 } as T;
+          },
+          async downloadFile(fileId: string) {
+            return Buffer.from(fileId);
+          },
+        }),
+        "webhook",
+        fetch,
+        fetch,
+        async (u) => {
+          expect(u).toContain("https://api.deepgram.com/v1/listen");
+          const transcript = voices[transcriptions++] ?? "unexpected repeat";
+          return Response.json({
+            results: { channels: [{ alternatives: [{ transcript }] }] },
+          });
+        },
+      );
+
+      const ingress = new Ingress(store, execSetup);
       for (const [index, spoken] of voices.entries()) {
         const event = updateSchema.parse({
           update_id: 81000 + index,
@@ -295,7 +413,7 @@ const url = process.env.TEST_DATABASE_URL;
         expect(await ingress.accept(event)).toEqual({ duplicate: true });
         const queued = await store.read(w.id);
         expect(
-          queued.deliveries.filter((d) => d.state === "pending"),
+          queued.deliveries.filter((item) => item.state === "pending"),
         ).toHaveLength(0);
         const run = queued.runs.at(-1);
         if (!run) throw new Error("Missing audio run");
@@ -323,35 +441,19 @@ const url = process.env.TEST_DATABASE_URL;
             };
           },
         };
-        await new Executor(store, setup, runner, service).execute(w.id, run.id);
+        await new Executor(store, execSetup, runner).execute(w.id, run.id);
         const saved = await store.read(w.id);
         expect(saved.runs.at(-1)?.status).toBe("succeeded");
         const final = saved.deliveries.at(-1);
         if (!final) throw new Error("Missing reply");
         expect(final.text).not.toMatch(/transcript|queued|recording/i);
-        await new DeliveryWorker(store, setup).send(w.id, final.id);
+        await new DeliveryWorker(store, execSetup).send(w.id, final.id);
       }
-      // Loading earlier audio for context must reuse its successful transcript.
       expect(transcriptions).toBe(2);
       expect(
         sends.filter((method) => method === "sendRichMessage"),
       ).toHaveLength(2);
       expect((await store.read(w.id)).deliveries).toHaveLength(2);
-      speech = async () => "你好 GitHub";
-    });
-    test("restart reconciliation downloads only for enabled active workspaces lacking weights", async () => {
-      const w = await fresh();
-      let before = preparations;
-      status = { state: "not_downloaded" };
-      await service.reconcile(w);
-      expect(preparations).toBe(before);
-      await request(w.id, "PUT", { revision: 0, enabled: true });
-      before = preparations;
-      await service.reconcile(await store.read(w.id));
-      expect(preparations).toBe(before + 1);
-      status = { state: "ready" };
-      await service.reconcile(await store.read(w.id));
-      expect(preparations).toBe(before + 1);
     });
   },
 );

@@ -12,6 +12,7 @@ import {
   searchProviderIdSchema,
 } from "../search/config.ts";
 import { decrypt, encrypt } from "../setup/credentials.ts";
+import { transcriptionProviderIdSchema } from "../transcription/config.ts";
 import {
   discoveryInput,
   type ModelProvider,
@@ -233,6 +234,7 @@ export class ModelProviders {
       selection,
       followupSelection,
       searchProviderId: w.chatModel?.searchProviderId ?? null,
+      transcriptionProviderId: w.chatModel?.transcriptionProviderId ?? null,
       legacy: !selection && !!d.credentials.model,
       configured: !!selection || !!d.credentials.model,
     };
@@ -245,6 +247,9 @@ export class ModelProviders {
         selection: modelSelectionSchema,
         followupSelection: modelSelectionSchema.nullable().optional(),
         searchProviderId: searchProviderIdSchema.nullable().optional(),
+        transcriptionProviderId: transcriptionProviderIdSchema
+          .nullable()
+          .optional(),
       })
       .strict()
       .parse(value);
@@ -291,6 +296,22 @@ export class ModelProviders {
           404,
         );
       }
+      const transcriptionProviderId =
+        input.transcriptionProviderId === undefined
+          ? current.chatModel?.transcriptionProviderId
+          : (input.transcriptionProviderId ?? undefined);
+      if (transcriptionProviderId) {
+        const d = await this.store.deployment();
+        requireThat(
+          d.transcriptionProviders?.some(
+            (p) =>
+              p.id === transcriptionProviderId &&
+              p.operatorId === current.operatorId,
+          ),
+          "transcription_provider_not_found",
+          404,
+        );
+      }
       selectedModel(
         input.selection.model,
         providerModelOptions(provider, input.selection),
@@ -300,6 +321,7 @@ export class ModelProviders {
         selection: input.selection,
         ...(followupSelection ? { followupSelection } : {}),
         searchProviderId,
+        ...(transcriptionProviderId ? { transcriptionProviderId } : {}),
       };
     });
     return this.workspace(admin, id);

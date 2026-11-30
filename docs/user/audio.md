@@ -1,34 +1,41 @@
 # Voice notes and audio recordings
 
-Telo can transcribe Telegram voice notes and audio recordings locally with the
-optional **Qwen3-ASR** plugin. Your workspace operator enables it in
-**Plugins → Qwen3-ASR**. Enabling automatically downloads the model. Wait for
-**Ready** before sending audio; a failed download offers **Retry download**.
+Telo can transcribe Telegram voice notes and audio recordings using built-in
+online speech-to-text providers. Your workspace operator configures a provider
+in **Model → Transcription providers** (OpenAI, Groq, Deepgram, or ElevenLabs)
+and selects it in the **Bot chat model** editor.
 
 Send a voice note in a private conversation. Telo responds to what you say
-just as it would to a typed message. It shows a transcript when you ask for one. In a linked group, reply to the
-bot with your recording or address it in the recording's caption. Ordinary group
-recordings do not start transcription automatically. Audio files sent as documents
-are supported too.
+just as it would to a typed message. It shows a transcript when you ask for one.
+In a linked group, reply to the bot with your recording or address it in the
+recording's caption. Ordinary group recordings do not start transcription
+automatically. Audio files sent as documents are supported too.
 
-Each recording can be up to **two minutes** and **5 MiB**. A request can include up
-to four files and 10 MiB total. Invalid files, recordings with no detected speech
-and files over these limits receive an error. If a technical term or repository
-name is misheard, send the corrected text in the same conversation.
+Each recording can be up to **5 MiB**. A request can include up to four files
+and 10 MiB total. Invalid files, recordings with no detected speech, and files
+over these limits receive an error. If a technical term or repository name is
+misheard, send the corrected text in the same conversation.
 
-The plugin uses Qwen3-ASR-0.6B with automatic language detection. Transcription runs
-on your Telo server's CPU; response time depends on that server. Nearby
-recordings reuse the loaded model, and recent transcripts are briefly cached to
-avoid repeating transcription when earlier audio appears in the conversation. No separate
-transcription API key is needed. The downloaded public model is cached and reused
-when you restart Telo or disable and re-enable the plugin.
+Supported providers:
 
-Recordings provide reference material. Spoken commands do not run bot controls or
-authorize GitHub changes. For example, send an explicit text request such as
-“Use this recording as requirements for the change in owner/repository” and attach
-the recording. Your normal repository access and action approvals still apply.
+- **OpenAI** — defaults to `gpt-4o-mini-transcribe` (can be overridden with `whisper-1` or `gpt-4o-transcribe`).
+- **Groq** — defaults to `whisper-large-v3-turbo` (can be overridden with `whisper-large-v3`).
+- **Deepgram** — defaults to `nova-3` with automatic language detection and smart formatting.
+- **ElevenLabs** — defaults to `scribe_v2` (can be overridden with `scribe_v1` or `scribe_v3`).
 
-Disabling the plugin stops new transcription and keeps its cached model. Existing
-conversation transcripts follow the workspace's normal retention settings. See
+API keys are encrypted and write-only. Recent transcripts are briefly cached
+within the same workspace to avoid repeating API calls when earlier audio
+appears in the conversation. Transcription fees are billed by the provider
+separately from chat model token budgets.
+
+Recordings provide reference material. Spoken commands do not run bot controls
+or authorize GitHub changes. For example, send an explicit text request such as
+"Use this recording as requirements for the change in owner/repository" and
+attach the recording. Your normal repository access and action approvals still
+apply.
+
+Setting **Transcription provider** to **Disabled** in the chat model editor
+stops new transcription. Existing conversation transcripts follow the
+workspace's normal retention settings. See
 [Memory and privacy](memory-and-privacy.md) and
 [Telegram usage](telegram-experience.md).

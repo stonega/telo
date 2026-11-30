@@ -19,6 +19,10 @@ import type { ModelProvider, ModelSelection } from "./models/config.ts";
 import type { PluginSubscription } from "./plugins/notifications.ts";
 import type { ReviewConfig, ReviewTask } from "./review-bot/config.ts";
 import type { SearchPin, SearchProvider } from "./search/config.ts";
+import type {
+  TranscriptionPin,
+  TranscriptionProvider,
+} from "./transcription/config.ts";
 
 export class Fault extends Error {
   constructor(
@@ -533,6 +537,7 @@ export interface Run {
   browserResumed?: string[];
   obsidianRead?: { generation: number };
   searchProvider?: SearchPin;
+  transcriptionProvider?: TranscriptionPin;
   memoryContext?: MemoryContext;
   memoryMutation?: boolean;
   repository?: { id: number; full_name: string; installationId: number };
@@ -819,6 +824,7 @@ export interface Workspace {
     selection: ModelSelection;
     followupSelection?: ModelSelection;
     searchProviderId?: string;
+    transcriptionProviderId?: string;
   };
   repositorySelections?: {
     actor: string;
@@ -897,6 +903,7 @@ export interface DeploymentBot {
 }
 export interface Deployment extends ModelOptions {
   searchProviders?: SearchProvider[];
+  transcriptionProviders?: TranscriptionProvider[];
   modelProviders?: ModelProvider[];
   site?: { domain: string | null; revision: number };
   version: number;

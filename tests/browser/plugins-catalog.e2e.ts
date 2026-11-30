@@ -90,13 +90,13 @@ for (const width of [1280, 390]) {
     await expect(
       page.getByRole("button", { name: "Add plugin" }),
     ).toBeEnabled();
-    await expect(catalog.getByRole("link")).toHaveCount(11);
+    await expect(catalog.getByRole("link")).toHaveCount(10);
     await expect(
       catalog.getByRole("link", { name: "Open GitHub notifications" }),
     ).toBeVisible();
     await expect(
       catalog.getByRole("link", { name: "Open Qwen3-ASR" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expectCatalog("empty");
     await page.reload();
     await expect.poll(() => held.length).toBe(1);

@@ -22,7 +22,7 @@ import {
 } from "../telegram/attachments.ts";
 import { type Telegram, TelegramClient } from "../telegram/client.ts";
 import { clearProgress, recordProgress } from "../telegram/feedback.ts";
-import { TranscriptionService } from "../transcription/service.ts";
+import { TranscriptionProviders } from "../transcription/service.ts";
 import {
   deriveCodingUsageEvent,
   upsertModelUsageEvents,
@@ -90,7 +90,9 @@ export class DevelopmentExecutor {
     private runner?: LocalRunner,
     private key?: string,
     private telegram?: (deployment: Deployment) => Promise<Telegram>,
-    private transcription = new TranscriptionService(store),
+    private transcription: TranscriptionProviders | undefined = key
+      ? new TranscriptionProviders(store, key)
+      : undefined,
     private browser?: import("../browser/codex.ts").CodexBrowsers,
   ) {}
   async tick(workspaceId: string) {
@@ -633,7 +635,12 @@ export class DevelopmentExecutor {
         const hasAudio = reserved.sources.some((source) =>
           source.attachments?.some(isAudioAttachment),
         );
-        const audioGeneration = snapshot.plugins?.transcription?.generation;
+        const transcriptionPin =
+          hasAudio &&
+          this.transcription &&
+          snapshot.chatModel?.transcriptionProviderId
+            ? await this.transcription.pin(snapshot)
+            : undefined;
         const guard = async () => {
           const checked = await this.update(
             task,
@@ -647,13 +654,18 @@ export class DevelopmentExecutor {
                 409,
               );
               const deployment = await this.allowed(w, sql, t);
-              if (hasAudio)
+              if (hasAudio) {
                 requireThat(
-                  w.plugins?.transcription?.enabled &&
-                    w.plugins.transcription.generation === audioGeneration,
+                  transcriptionPin &&
+                    w.chatModel?.transcriptionProviderId ===
+                      transcriptionPin.id &&
+                    (w.chatModel?.revision ?? 0) ===
+                      transcriptionPin.chatRevision,
                   "audio_plugin_disabled",
                   409,
                 );
+                await this.transcription?.current(transcriptionPin);
+              }
               requireThat(
                 deployment.bot?.id === reserved.deployment.bot?.id &&
                   deployment.credentials.bot ===
@@ -725,9 +737,16 @@ export class DevelopmentExecutor {
                   AbortSignal.timeout(hasAudio ? 180000 : 60000),
                   controller.signal,
                 ]),
-                snapshot.plugins?.transcription?.enabled
-                  ? (bytes, signal) =>
-                      this.transcription.transcribe(workspaceId, bytes, signal)
+                transcriptionPin && this.transcription
+                  ? (bytes, signal, meta) =>
+                      this.transcription?.transcribe(
+                        workspaceId,
+                        transcriptionPin,
+                        bytes,
+                        signal,
+                        meta,
+                      ) ??
+                      Promise.reject(new Fault("audio_plugin_disabled", 409))
                   : undefined,
               ),
             );

@@ -27,26 +27,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "dist/server.js"]
 
-# Optional CPU speech runtime; enable via --target app-transcription or compose.transcription.yaml.
-FROM runtime-base AS transcription-runtime
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libsndfile1 ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && python3 -m venv /opt/telo-asr
-COPY src/transcription/requirements.txt /tmp/transcription-requirements.txt
-RUN /opt/telo-asr/bin/pip install --no-cache-dir pip==25.3 \
-    && /opt/telo-asr/bin/pip install --no-cache-dir torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu \
-    && /opt/telo-asr/bin/pip install --no-cache-dir -r /tmp/transcription-requirements.txt \
-    && rm /tmp/transcription-requirements.txt \
-    && mkdir -p /var/lib/telo-models && chown node:node /var/lib/telo-models
-ENV QWEN_ASR_PYTHON=/opt/telo-asr/bin/python QWEN_ASR_DIRECTORY=/var/lib/telo-models
-FROM transcription-runtime AS app-transcription
-COPY --from=runtime --chown=node:node /app /app
-USER node
-EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
-CMD ["node", "dist/server.js"]
-
 # Pinned client only; the host's existing Docker daemon runs the task containers.
 FROM docker:29-cli@sha256:b1805116a6a86cc591b5d5f60a910a0715cdcc9d18d866ad68b1457ead25c35c AS docker-client
 # Pinned user-space toolchain managers for per-repository persistent /env volumes.

@@ -28,7 +28,7 @@ import { SetupService } from "../../src/setup/service.ts";
 import { type Telegram, TelegramError } from "../../src/telegram/client.ts";
 import { type Update, updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
-import { TranscriptionService } from "../../src/transcription/service.ts";
+import { TranscriptionProviders } from "../../src/transcription/service.ts";
 import { workspace } from "../fixtures.ts";
 
 const rootUrl = process.env.TEST_DATABASE_URL;
@@ -657,11 +657,50 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       "a %s sent while answering is loaded as current input",
       async (kind) => {
         const w = await seed();
-        await store.change(w.id, (w) => {
-          w.plugins = {
-            revision: 1,
-            entries: [],
-            transcription: { enabled: true, generation: 1 },
+        const providerId = randomUUID();
+        const modelProviderId = randomUUID();
+        const d = await store.deployment();
+        d.modelProviders = [
+          ...(d.modelProviders ?? []),
+          {
+            id: modelProviderId,
+            operatorId: w.operatorId,
+            version: 1,
+            name: "Test Model",
+            baseUrl: "https://api.openai.com/v1",
+            credential: encrypt(
+              key,
+              `model-provider:${w.operatorId}:${modelProviderId}`,
+              "sk-model",
+            ),
+            models: ["gpt-4.1-mini"],
+            fetchedAt: new Date().toISOString(),
+          },
+        ];
+        d.transcriptionProviders = [
+          ...(d.transcriptionProviders ?? []),
+          {
+            id: providerId,
+            operatorId: w.operatorId,
+            version: 1,
+            name: "Test STT",
+            type: "openai",
+            credential: encrypt(
+              key,
+              `transcription-provider:${w.operatorId}:${providerId}:openai`,
+              "sk-test",
+            ),
+          },
+        ];
+        await store.saveDeployment(store.pool, d);
+        await store.change(w.id, (current) => {
+          current.chatModel = {
+            revision: (current.chatModel?.revision ?? 0) + 1,
+            selection: current.chatModel?.selection ?? {
+              providerId: modelProviderId,
+              model: "gpt-4.1-mini",
+            },
+            transcriptionProviderId: providerId,
           };
         });
         await ingress.accept(message("Read the next message", undefined, 23));
@@ -706,11 +745,9 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           );
           return response("An itinerary without overnight travel");
         });
-        const audio = new TranscriptionService(store, {
-          status: async () => ({ state: "ready" }),
-          prepare() {},
-          transcribe: async () => "No overnight travel",
-        });
+        const audio = new TranscriptionProviders(store, key, async () =>
+          Response.json({ text: "No overnight travel" }),
+        );
         await new Executor(store, setup, runner, audio).execute(w.id, run.id);
         const saved = await store.read(w.id);
         expect(saved.runs[0]?.status).toBe("succeeded");
@@ -748,11 +785,50 @@ const rootUrl = process.env.TEST_DATABASE_URL;
     });
     test("voice notes deduplicate, preserve topics and reach Pi as the current message", async () => {
       const w = await seed();
+      const providerId = randomUUID();
+      const modelProviderId = randomUUID();
+      const d = await store.deployment();
+      d.modelProviders = [
+        ...(d.modelProviders ?? []),
+        {
+          id: modelProviderId,
+          operatorId: w.operatorId,
+          version: 1,
+          name: "Test Model",
+          baseUrl: "https://api.openai.com/v1",
+          credential: encrypt(
+            key,
+            `model-provider:${w.operatorId}:${modelProviderId}`,
+            "sk-model",
+          ),
+          models: ["gpt-4.1-mini"],
+          fetchedAt: new Date().toISOString(),
+        },
+      ];
+      d.transcriptionProviders = [
+        ...(d.transcriptionProviders ?? []),
+        {
+          id: providerId,
+          operatorId: w.operatorId,
+          version: 1,
+          name: "Test STT",
+          type: "openai",
+          credential: encrypt(
+            key,
+            `transcription-provider:${w.operatorId}:${providerId}:openai`,
+            "sk-test",
+          ),
+        },
+      ];
+      await store.saveDeployment(store.pool, d);
       await store.change(w.id, (current) => {
-        current.plugins = {
-          revision: 1,
-          entries: [],
-          transcription: { enabled: true, generation: 1 },
+        current.chatModel = {
+          revision: (current.chatModel?.revision ?? 0) + 1,
+          selection: current.chatModel?.selection ?? {
+            providerId: modelProviderId,
+            model: "gpt-4.1-mini",
+          },
+          transcriptionProviderId: providerId,
         };
       });
       const update = message("", undefined, 23);
@@ -768,13 +844,9 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       expect(run.task).toBe("Respond to the current spoken message.");
       let transcribed = 0,
         called = 0;
-      const audio = new TranscriptionService(store, {
-        status: async () => ({ state: "ready" }),
-        prepare() {},
-        async transcribe() {
-          transcribed++;
-          return "請解釋 authentication flow";
-        },
+      const audio = new TranscriptionProviders(store, key, async () => {
+        transcribed++;
+        return Response.json({ text: "請解釋 authentication flow" });
       });
       await new Executor(
         store,

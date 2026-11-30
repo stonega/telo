@@ -1,146 +1,225 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { operator } from "../admin/auth.ts";
-import type { PluginRecord } from "../agent/plugin-config.ts";
+import { transaction } from "../db/pool.ts";
 import type { Store } from "../db/repositories.ts";
 import { type Admin, requireThat, type Workspace } from "../domain.ts";
-import { audit } from "../workspaces/policy.ts";
+import { decrypt, encrypt } from "../setup/credentials.ts";
 import {
-  audioLimits,
-  qwenModel,
-  type TranscriptionPage,
-  transcriptionSave,
+  type TranscriptionCatalog,
+  type TranscriptionPin,
+  type TranscriptionProvider,
+  transcriptionInput,
 } from "./config.ts";
-import { qwenRuntime, type TranscriptionRuntime } from "./runtime.ts";
+import {
+  type AudioMeta,
+  type TranscriptionTransport,
+  transcribeAudio,
+} from "./providers.ts";
 
-function authorize(admin: Admin, workspace: Workspace) {
-  operator(admin);
-  requireThat(
-    workspace.operatorId === admin.id && !workspace.deletion,
-    "access_denied",
-    403,
-  );
-}
-export class TranscriptionService {
+export class TranscriptionProviders {
   private cache = new Map<
     string,
     { text: string; timer: ReturnType<typeof setTimeout> }
   >();
-  private forget(workspaceId: string) {
-    for (const [key, entry] of this.cache)
+
+  constructor(
+    private store: Store,
+    private key: string,
+    private transport: TranscriptionTransport = fetch,
+  ) {}
+
+  private aad(p: Pick<TranscriptionProvider, "id" | "operatorId" | "type">) {
+    return `transcription-provider:${p.operatorId}:${p.id}:${p.type}`;
+  }
+
+  forget(workspaceId: string) {
+    for (const [key, entry] of this.cache) {
       if (key.startsWith(`${workspaceId}:`)) {
         clearTimeout(entry.timer);
         this.cache.delete(key);
       }
+    }
   }
-  constructor(
-    private store: Store,
-    private runtime: TranscriptionRuntime = qwenRuntime,
-  ) {}
-  async view(admin: Admin, workspaceId: string): Promise<TranscriptionPage> {
-    const w = await this.store.read(workspaceId);
-    authorize(admin, w);
+
+  async catalog(admin: Admin): Promise<TranscriptionCatalog> {
+    operator(admin);
+    const d = await this.store.deployment();
     return {
-      revision: w.plugins?.revision ?? 0,
-      settings: w.plugins?.transcription ?? { enabled: false, generation: 0 },
-      model: qwenModel,
-      status: await this.runtime.status(),
-      limits: audioLimits,
+      version: d.version,
+      providers: (d.transcriptionProviders ?? [])
+        .filter((p) => p.operatorId === admin.id)
+        .map(({ credential, operatorId: _owner, ...p }) => ({
+          ...p,
+          apiKeyConfigured: !!credential,
+        })),
     };
   }
-  async configure(
-    admin: Admin,
-    workspaceId: string,
-    value: unknown,
-    entries: PluginRecord[],
-  ) {
-    const input = transcriptionSave.parse(value);
-    await this.store.change(workspaceId, (w) => {
-      authorize(admin, w);
-      requireThat(
-        (w.plugins?.revision ?? 0) === input.revision,
-        "version_conflict",
-        409,
+
+  async save(admin: Admin, value: unknown): Promise<TranscriptionCatalog> {
+    operator(admin);
+    const input = transcriptionInput.parse(value);
+    await transaction(this.store.pool, async (sql) => {
+      const d = await this.store.deployment(sql, true);
+      requireThat(d.version === input.version, "version_conflict", 409);
+      const old = d.transcriptionProviders?.find(
+        (p) => p.id === input.id && p.operatorId === admin.id,
       );
-      w.plugins = {
-        ...w.plugins,
-        entries,
-        revision: input.revision + 1,
-        transcription: {
-          enabled: input.enabled,
-          generation: (w.plugins?.transcription?.generation ?? 0) + 1,
-        },
+      requireThat(!input.id || old, "transcription_provider_not_found", 404);
+      requireThat(
+        input.apiKey || (old?.type === input.type && old.credential),
+        "transcription_provider_key_required",
+      );
+      const id = old?.id ?? randomUUID();
+      const p: TranscriptionProvider = {
+        id,
+        operatorId: admin.id,
+        version: (old?.version ?? 0) + 1,
+        name: input.name,
+        type: input.type,
+        ...(input.model ? { model: input.model } : {}),
       };
-      audit(
-        w,
-        admin.id,
-        "plugins.updated",
-        "transcription",
-        w.plugins.revision,
+      p.credential = input.apiKey
+        ? encrypt(this.key, this.aad(p), input.apiKey)
+        : old?.credential;
+      d.transcriptionProviders = [
+        ...(d.transcriptionProviders ?? []).filter((item) => item.id !== id),
+        p,
+      ];
+      d.version++;
+      await this.store.saveDeployment(sql, d);
+      await sql.query(
+        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'transcription_provider.saved',$2)",
+        [admin.id, id],
       );
     });
-    this.forget(workspaceId);
-    if (input.enabled) this.runtime.prepare();
-    return this.view(admin, workspaceId);
+    return this.catalog(admin);
   }
-  async retry(admin: Admin, workspaceId: string, value: unknown) {
-    const input = transcriptionSave.parse(value);
-    const w = await this.store.read(workspaceId);
-    authorize(admin, w);
+
+  async remove(
+    admin: Admin,
+    id: string,
+    version: number,
+  ): Promise<TranscriptionCatalog> {
+    operator(admin);
+    await transaction(this.store.pool, async (sql) => {
+      const d = await this.store.deployment(sql, true);
+      requireThat(d.version === version, "version_conflict", 409);
+      requireThat(
+        d.transcriptionProviders?.some(
+          (p) => p.id === id && p.operatorId === admin.id,
+        ),
+        "transcription_provider_not_found",
+        404,
+      );
+      const workspaces = await sql.query(
+        "SELECT data FROM workspaces WHERE operator_id=$1 FOR UPDATE",
+        [admin.id],
+      );
+      requireThat(
+        !workspaces.rows.some(
+          ({ data: w }: { data: Workspace }) =>
+            !w.deletion && w.chatModel?.transcriptionProviderId === id,
+        ),
+        "transcription_provider_in_use",
+        409,
+      );
+      d.transcriptionProviders = d.transcriptionProviders?.filter(
+        (p) => p.id !== id,
+      );
+      d.version++;
+      await this.store.saveDeployment(sql, d);
+      await sql.query(
+        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'transcription_provider.removed',$2)",
+        [admin.id, id],
+      );
+    });
+    return this.catalog(admin);
+  }
+
+  async pin(w: Workspace): Promise<TranscriptionPin | undefined> {
+    const id = w.chatModel?.transcriptionProviderId;
+    if (!id) return undefined;
+    const p = (await this.store.deployment()).transcriptionProviders?.find(
+      (item) => item.id === id && item.operatorId === w.operatorId,
+    );
+    requireThat(!w.deletion && p, "transcription_provider_not_found", 409);
+    return {
+      id: p.id,
+      operatorId: p.operatorId,
+      version: p.version,
+      type: p.type,
+      ...(p.model ? { model: p.model } : {}),
+      chatRevision: w.chatModel?.revision ?? 0,
+    };
+  }
+
+  async current(pin: TranscriptionPin): Promise<TranscriptionProvider> {
+    const p = (await this.store.deployment()).transcriptionProviders?.find(
+      (item) => item.id === pin.id && item.operatorId === pin.operatorId,
+    );
     requireThat(
-      input.enabled && w.plugins?.transcription?.enabled,
+      p &&
+        p.version === pin.version &&
+        p.type === pin.type &&
+        (p.model ?? undefined) === (pin.model ?? undefined),
+      "transcription_provider_changed",
+      409,
+    );
+    return p;
+  }
+
+  async transcribe(
+    workspaceId: string,
+    pin: TranscriptionPin,
+    bytes: Uint8Array,
+    signal: AbortSignal,
+    meta?: AudioMeta,
+  ): Promise<string> {
+    signal.throwIfAborted();
+    const w = await this.store.read(workspaceId);
+    requireThat(
+      !w.deletion &&
+        w.chatModel?.transcriptionProviderId === pin.id &&
+        (w.chatModel?.revision ?? 0) === pin.chatRevision,
       "audio_plugin_disabled",
       409,
     );
-    requireThat(
-      (w.plugins?.revision ?? 0) === input.revision,
-      "version_conflict",
-      409,
-    );
-    this.runtime.prepare();
-    return this.view(admin, workspaceId);
-  }
-  /** Reconcile durable enablement after a restart without blocking maintenance on a download. */
-  async reconcile(w: Workspace) {
-    if (w.deletion || !w.plugins?.transcription?.enabled) this.forget(w.id);
-    if (
-      !w.deletion &&
-      w.plugins?.transcription?.enabled &&
-      (await this.runtime.status()).state === "not_downloaded"
-    )
-      this.runtime.prepare();
-  }
-  async transcribe(
-    workspaceId: string,
-    bytes: Uint8Array,
-    signal: AbortSignal,
-  ) {
+    const provider = await this.current(pin);
+    requireThat(provider.credential, "audio_provider_auth_failed", 502);
+
+    const cacheKey = `${workspaceId}:${pin.id}:${pin.version}:${pin.chatRevision}:${createHash("sha256").update(bytes).digest("hex")}`;
+    const cached = this.cache.get(cacheKey);
+    const apiKey = decrypt(this.key, this.aad(provider), provider.credential);
+    const text =
+      cached?.text ??
+      (await transcribeAudio(
+        provider.type,
+        apiKey,
+        provider.model,
+        bytes,
+        signal,
+        meta,
+        this.transport,
+      ));
     signal.throwIfAborted();
-    const w = await this.store.read(workspaceId);
-    const setting = w.plugins?.transcription;
-    requireThat(setting?.enabled && !w.deletion, "audio_plugin_disabled", 409);
-    const key = `${workspaceId}:${setting.generation}:${createHash("sha256").update(bytes).digest("hex")}`;
-    const cached = this.cache.get(key);
-    const text = cached?.text ?? (await this.runtime.transcribe(bytes, signal));
-    signal.throwIfAborted();
-    const current = await this.store.read(workspaceId);
+
+    const latest = await this.store.read(workspaceId);
     requireThat(
-      !current.deletion &&
-        current.plugins?.transcription?.enabled &&
-        current.plugins.transcription.generation === setting.generation,
+      !latest.deletion &&
+        latest.chatModel?.transcriptionProviderId === pin.id &&
+        (latest.chatModel?.revision ?? 0) === pin.chatRevision,
       "run_revoked",
       409,
     );
+    await this.current(pin);
+
     if (!cached) {
-      // Keep only short-lived text, never audio; do not cross tenant or enablement boundaries.
       const timer = setTimeout(
-        () => this.cache.delete(key),
-        Math.min(5 * 60_000, w.settings.retentionDays * 86400_000),
+        () => this.cache.delete(cacheKey),
+        Math.min(5 * 60_000, latest.settings.retentionDays * 86400_000),
       );
       timer.unref();
-      this.cache.set(key, {
-        text,
-        timer,
-      });
+      this.cache.set(cacheKey, { text, timer });
       while (this.cache.size > 32) {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) {

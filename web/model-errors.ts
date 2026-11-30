@@ -12,6 +12,12 @@ export function modelError(error: unknown) {
         "This search provider is unavailable. Reload saved settings and choose another provider.",
       search_provider_key_required:
         "Enter an API key for the selected search provider.",
+      transcription_provider_in_use:
+        "Choose another transcription provider or disable transcription in each chat model before removing this one.",
+      transcription_provider_not_found:
+        "This transcription provider is unavailable. Reload saved settings and choose another provider.",
+      transcription_provider_key_required:
+        "Enter an API key for the selected transcription provider.",
       model_provider_auth_failed:
         "The provider rejected the API key. Check the key and try again.",
       model_discovery_failed:

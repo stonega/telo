@@ -20,8 +20,6 @@ const schema = z.object({
   BROWSER_HOST_SOCKET: z.string().optional(),
   BROWSER_CODEX_ORIGIN: z.url().optional(),
   BROWSER_HOST_TOKEN_FILE: z.string().optional(),
-  QWEN_ASR_PYTHON: z.string().min(1).optional(),
-  QWEN_ASR_DIRECTORY: z.string().startsWith("/").optional(),
   PI_EXTENSIONS_FILE: z.string().trim().min(1).optional(),
   PLUGIN_PACKAGES_DIRECTORY: z.string().startsWith("/").optional(),
   PLUGIN_RUNNER_URL: z.string().url().optional(),

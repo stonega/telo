@@ -75,7 +75,7 @@ import {
   taskControl,
 } from "../../src/telegram/task-controls.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
-import { TranscriptionService } from "../../src/transcription/service.ts";
+import { TranscriptionProviders } from "../../src/transcription/service.ts";
 import { saveGroupRepository } from "../../src/workspaces/group-repository.ts";
 import { runAllowed } from "../../src/workspaces/policy.ts";
 import { createRun } from "../../src/workspaces/service.ts";
@@ -1167,7 +1167,7 @@ const url = process.env.TEST_DATABASE_URL;
         });
       return fallback(input, init);
     }) as typeof fetch);
-    let transcription: TranscriptionService | undefined;
+    let transcription: TranscriptionProviders | undefined;
     const executor = () =>
       new DevelopmentExecutor(
         store,
@@ -1239,12 +1239,47 @@ const url = process.env.TEST_DATABASE_URL;
       tick,
       append,
       executor,
-      transcribe: (fn: AudioTranscriber) => {
-        transcription = new TranscriptionService(store, {
-          status: async () => ({ state: "ready" }),
-          prepare() {},
-          transcribe: fn,
+      transcribe: async (fn: AudioTranscriber) => {
+        const encKey = "ab".repeat(32);
+        const providerId = randomUUID();
+        const d = await store.deployment();
+        d.transcriptionProviders = [
+          ...(d.transcriptionProviders ?? []),
+          {
+            id: providerId,
+            operatorId: w.operatorId,
+            version: 1,
+            name: "Test STT",
+            type: "openai",
+            credential: encrypt(
+              encKey,
+              `transcription-provider:${w.operatorId}:${providerId}:openai`,
+              "sk-test-stt",
+            ),
+          },
+        ];
+        await store.saveDeployment(store.pool, d);
+        await store.change(w.id, (current) => {
+          current.chatModel = {
+            revision: (current.chatModel?.revision ?? 0) + 1,
+            selection: current.chatModel?.selection ?? {
+              providerId: randomUUID(),
+              model: "gpt-4.1-mini",
+            },
+            transcriptionProviderId: providerId,
+          };
         });
+        transcription = new TranscriptionProviders(
+          store,
+          encKey,
+          async (_url, init) => {
+            const text = await fn(
+              new Uint8Array(),
+              init.signal ?? new AbortController().signal,
+            );
+            return Response.json({ text });
+          },
+        );
       },
       ask: (question: string, callId = randomUUID()) =>
         store.change(w.id, async (current, sql) => {
@@ -2538,20 +2573,11 @@ const url = process.env.TEST_DATABASE_URL;
     );
     expect(f.downloads).toHaveLength(2);
   });
-  test("text-authorized coding tasks receive local voice transcripts as reference data", async () => {
-    const f = await fixture(
-      original,
-      "101",
-      [{ ...photo, kind: "voice" }],
-      (w) => {
-        w.plugins = {
-          revision: 1,
-          entries: [],
-          transcription: { enabled: true, generation: 1 },
-        };
-      },
+  test("text-authorized coding tasks receive online voice transcripts as reference data", async () => {
+    const f = await fixture(original, "101", [{ ...photo, kind: "voice" }]);
+    await f.transcribe(
+      async () => "Keep pagination at the bottom. 分頁放在底部。",
     );
-    f.transcribe(async () => "Keep pagination at the bottom. 分頁放在底部。");
     await f.tick();
     expect(f.starts[0]?.development?.media?.prompt).toContain("分頁放在底部");
     expect(f.starts[0]?.development?.media?.prompt).toContain(
@@ -2561,20 +2587,9 @@ const url = process.env.TEST_DATABASE_URL;
     expect(f.starts[0]?.development?.inputs[0]?.text).toBe(original);
   });
   test("cancelling a coding task aborts pending transcription before runner dispatch", async () => {
-    const f = await fixture(
-      original,
-      "101",
-      [{ ...photo, kind: "voice" }],
-      (w) => {
-        w.plugins = {
-          revision: 1,
-          entries: [],
-          transcription: { enabled: true, generation: 1 },
-        };
-      },
-    );
+    const f = await fixture(original, "101", [{ ...photo, kind: "voice" }]);
     let aborted = false;
-    f.transcribe(async (_bytes, signal) => {
+    await f.transcribe(async (_bytes, signal) => {
       await store.change(f.w.id, async (_w, sql) => {
         const task = await taskGet(sql, f.w.id, f.task.id);
         task.cancelRequested = true;

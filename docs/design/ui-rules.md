@@ -390,6 +390,28 @@ when implementing or reviewing a change.
   does not change Codex or Review Bot model settings.
   Previously saved DuckDuckGo records remain usable and manageable for compatibility.
 
+### Transcription providers live in Model settings
+
+- **Preference:** Manage online speech-to-text providers (OpenAI, Groq,
+  Deepgram, and ElevenLabs) in a dedicated Transcription providers section on
+  `/admin/model`, mirroring Search providers. Choose the transcription provider
+  in the bot chat model editor and show the saved choice in its summary and on
+  the Overview dashboard. Remove the separate local Qwen3-ASR plugin entry and
+  redirect old `/admin/plugins/transcription` links to `/admin/model`.
+- **Scope:** Bot chat and coding-task voice transcription configuration in
+  Model settings and setup. Provider records belong to the operator; each
+  workspace chooses its own provider or leaves transcription disabled.
+- **Source:** 2026-11-30 — user requested making voice transcription a built-in
+  feature in `/admin/model`, replacing local Qwen3-ASR with popular online
+  services configured like Search providers.
+- **Acceptance:** Saved provider summaries contain no form controls or readable
+  secrets. New/Edit/Remove use shared modal dialogs, dropdowns, and actions with
+  pending locks and in-dialog error recovery. Verify selection persistence,
+  in-use removal protection, disabled transcription, and readable desktop/mobile
+  summaries in light and dark themes.
+- **Exceptions:** Setup retains its guided chat-model form. Transcription
+  selection does not change Codex or Review Bot model settings.
+
 ### Google integrations share one plugin and Web application
 
 - **Preference:** Show one Google catalog entry and detail page for Docs, Sheets,

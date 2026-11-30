@@ -786,6 +786,10 @@ export function OverviewCapabilitiesCard({
           <dd>{setup.searchProvider || "Disabled"}</dd>
         </div>
         <div className="overview-kv-row">
+          <dt>Voice transcription</dt>
+          <dd>{setup.transcriptionProvider || "Disabled"}</dd>
+        </div>
+        <div className="overview-kv-row">
           <dt>Active skills</dt>
           <dd>
             <NavLink to={`/admin/skills?workspace=${workspaceId}`}>

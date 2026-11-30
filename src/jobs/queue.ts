@@ -34,7 +34,7 @@ import { SkillExtractionService } from "../skills/extraction-service.ts";
 import { TelegramCommandMenu } from "../telegram/commands.ts";
 import { TelegramPoller } from "../telegram/polling.ts";
 import { Ingress } from "../telegram/webhook.ts";
-import { TranscriptionService } from "../transcription/service.ts";
+import type { TranscriptionProviders } from "../transcription/service.ts";
 import { purgeAutomationEvents } from "../workflows/events.ts";
 import { tick } from "../workflows/service.ts";
 import { deliverAccessHelp } from "./control.ts";
@@ -156,7 +156,7 @@ export interface WorkerDependencies {
   cloudflare?: CloudflareService;
   google?: GoogleService;
   searchConsole?: SearchConsoleService;
-  transcription?: TranscriptionService;
+  transcription?: TranscriptionProviders;
   browser?: BrowserService;
   githubWebhooks?: GitHubWebhooks;
 }
@@ -178,7 +178,7 @@ export async function startWorker(
   cloudflare?: CloudflareService,
   google?: GoogleService,
   searchConsole?: SearchConsoleService,
-  transcription?: TranscriptionService,
+  transcription?: TranscriptionProviders,
   browser?: BrowserService,
   githubWebhooks?: GitHubWebhooks,
 ): Promise<() => Promise<void>>;
@@ -195,7 +195,7 @@ export async function startWorker(
   cloudflareArg?: CloudflareService,
   googleArg?: GoogleService,
   searchConsoleArg?: SearchConsoleService,
-  transcriptionArg?: TranscriptionService,
+  transcriptionArg?: TranscriptionProviders,
   browserArg?: BrowserService,
   githubWebhooksArg?: GitHubWebhooks,
 ) {
@@ -237,7 +237,7 @@ export async function startWorker(
     githubWebhooks,
   } = deps;
   const repositorySync = deps.repositorySync ?? githubUsers?.repositorySync;
-  const transcription = deps.transcription ?? new TranscriptionService(store);
+  const transcription = deps.transcription ?? setup.transcription;
   const boss = queue(url, store.log);
   await boss.start();
   const executor = new Executor(
@@ -423,7 +423,8 @@ export async function startWorker(
         // Durable rate-limit retries and ambiguous-send detection do not rely on queue retry timing.
         await notifications.tick(workspaceId);
         const current = await store.read(workspaceId);
-        await transcription.reconcile(current);
+        if (current.deletion || !current.chatModel?.transcriptionProviderId)
+          transcription.forget(workspaceId);
         browser?.maintain(workspaceId, shutdown.signal);
         if (
           coding &&

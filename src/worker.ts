@@ -16,7 +16,6 @@ import { startWorker } from "./jobs/queue.ts";
 import { RuntimeLogger } from "./observability/logs.ts";
 import { ReviewExecutor } from "./review-bot/executor.ts";
 import { SetupService } from "./setup/service.ts";
-import { qwenRuntime } from "./transcription/runtime.ts";
 
 const cfg = config();
 const pool = database(cfg.DATABASE_URL);
@@ -75,7 +74,6 @@ const stop = await startWorker({
   cloudflare: plugins.cloudflare,
   google: plugins.google,
   searchConsole: plugins.searchConsole,
-  transcription: plugins.transcription,
   browser: plugins.browser,
   githubWebhooks: new GitHubWebhooks(
     store,
@@ -91,7 +89,6 @@ async function shutdown() {
   stopping = true;
   log.write("worker_stopping");
   await stop();
-  qwenRuntime.close();
   await log.close();
   await pool.end();
 }

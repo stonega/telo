@@ -138,6 +138,7 @@ function contentAttachments(
 export type AudioTranscriber = (
   bytes: Uint8Array,
   signal: AbortSignal,
+  meta?: { name?: string; mimeType?: string },
 ) => Promise<string>;
 export function isAudioAttachment(attachment: Attachment) {
   return (
@@ -151,11 +152,13 @@ export function isAudioAttachment(attachment: Attachment) {
 
 export const attachmentErrors: Record<string, string> = {
   audio_plugin_disabled:
-    "Voice transcription is disabled. Ask your workspace operator to enable Qwen3-ASR in Plugins, or send text.",
-  audio_model_not_ready:
-    "The voice model is not ready. Check Qwen3-ASR in Plugins for download progress or retry, then send your message again.",
-  audio_runtime_unavailable:
-    "The local transcription runtime is unavailable. Ask your operator to check Qwen3-ASR in Plugins.",
+    "Voice transcription is disabled. Ask your workspace operator to select a transcription provider in Model settings, or send text.",
+  audio_provider_auth_failed:
+    "The configured transcription provider rejected the API key. Ask your workspace operator to check Model settings, or send text.",
+  audio_provider_rate_limited:
+    "The transcription provider is temporarily rate limited. Please retry shortly or send your request as text.",
+  audio_transcription_timeout:
+    "Transcribing this recording timed out. Please retry or send your request as text.",
   audio_transcription_failed:
     "I couldn't transcribe this recording. Please retry or send your request as text.",
   audio_invalid:
@@ -209,7 +212,12 @@ export async function decodeAttachment(
   requireThat(bytes.length <= MAX_ATTACHMENT_BYTES, "attachment_too_large");
   if (isAudioAttachment(attachment)) {
     requireThat(transcribe, "audio_plugin_disabled");
-    return { text: await transcribe(bytes, signal) };
+    return {
+      text: await transcribe(bytes, signal, {
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+      }),
+    };
   }
   const mimeType = imageMime(bytes);
   if (mimeType)

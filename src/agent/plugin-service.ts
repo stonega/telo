@@ -60,7 +60,6 @@ import {
 } from "../plugins/package-service.ts";
 import { searchConsoleTool } from "../search-console/config.ts";
 import type { SearchConsoleService } from "../search-console/service.ts";
-import { TranscriptionService } from "../transcription/service.ts";
 import { audit } from "../workspaces/policy.ts";
 import { ExtensionCatalog } from "./extensions.ts";
 import {
@@ -89,7 +88,6 @@ export interface PluginServiceDependencies {
   cloudflare?: CloudflareService;
   searchConsole?: SearchConsoleService;
   google?: GoogleService;
-  transcription?: TranscriptionService;
   browser?: BrowserService;
   nowledgeMem?: NowledgeService;
   packageOptions?: PluginPackageOptions;
@@ -105,7 +103,6 @@ export class PluginService {
   readonly cloudflare?: CloudflareService;
   readonly searchConsole?: SearchConsoleService;
   readonly google?: GoogleService;
-  readonly transcription: TranscriptionService;
   readonly browser: BrowserService;
   readonly nowledgeMem: NowledgeService;
 
@@ -119,7 +116,7 @@ export class PluginService {
     cloudflare?: CloudflareService,
     searchConsole?: SearchConsoleService,
     google?: GoogleService,
-    transcription?: TranscriptionService,
+    _deprecatedTranscription?: unknown,
     browser?: BrowserService,
     nowledgeMem?: NowledgeService,
     packageOptions?: PluginPackageOptions,
@@ -132,7 +129,7 @@ export class PluginService {
     cloudflare?: CloudflareService,
     searchConsole?: SearchConsoleService,
     google?: GoogleService,
-    transcription?: TranscriptionService,
+    _deprecatedTranscription?: unknown,
     browser?: BrowserService,
     nowledgeMem?: NowledgeService,
     packageOptions?: PluginPackageOptions,
@@ -148,7 +145,6 @@ export class PluginService {
             cloudflare,
             searchConsole,
             google,
-            transcription,
             browser,
             nowledgeMem,
             packageOptions,
@@ -161,8 +157,6 @@ export class PluginService {
     this.cloudflare = deps.cloudflare;
     this.searchConsole = deps.searchConsole;
     this.google = deps.google;
-    this.transcription =
-      deps.transcription ?? new TranscriptionService(deps.store);
     this.browser = deps.browser ?? new BrowserService(deps.store);
     this.nowledgeMem = deps.nowledgeMem ?? new NowledgeService(deps.store);
     this.packages = new PluginPackages(
@@ -632,20 +626,6 @@ export class PluginService {
             },
           )
         : undefined,
-    );
-  }
-  async configureTranscription(
-    admin: Admin,
-    workspaceId: string,
-    value: unknown,
-  ) {
-    const workspace = await this.store.read(workspaceId);
-    authorizePlugins(admin, workspace);
-    return this.transcription.configure(
-      admin,
-      workspaceId,
-      value,
-      await this.entries(workspace),
     );
   }
   async configureObsidian(admin: Admin, workspaceId: string, value: unknown) {

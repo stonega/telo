@@ -9,7 +9,6 @@ import { type GooglePage, googlePlugins } from "../src/google/config.ts";
 import type { NowledgePage } from "../src/nowledge-mem/config.ts";
 import type { ObsidianPage } from "../src/obsidian/config.ts";
 import type { ReviewPage } from "../src/review-bot/config.ts";
-import type { TranscriptionPage } from "../src/transcription/config.ts";
 import { Antigravity } from "./antigravity.tsx";
 import { BrowserPlugin } from "./browser.tsx";
 import { Cloudflare } from "./cloudflare.tsx";
@@ -27,7 +26,6 @@ import { PackageSourceModal } from "./plugin-packages.tsx";
 import { ReviewBot } from "./review-bot.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { ErrorToast, useToast } from "./toast.tsx";
-import { Transcription } from "./transcription.tsx";
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 type View = "catalog" | "installed" | "market";
@@ -128,13 +126,16 @@ export function Plugins({
     cloudflare?: boolean;
     google?: boolean;
     obsidian?: boolean;
-    transcription?: boolean;
     browser?: boolean;
     nowledgeMem?: boolean;
   }>({});
   const path = (suffix = "") =>
     `/admin/plugins${suffix}?workspace=${encodeURIComponent(workspaceId)}`;
   useEffect(() => {
+    if (view === "installed" && pluginId === "transcription") {
+      navigate(`/admin/model?${params.toString()}`, { replace: true });
+      return;
+    }
     if (
       view === "installed" &&
       (googlePlugins.some((id) => id === pluginId) ||
@@ -183,7 +184,6 @@ export function Plugins({
     if (view !== "catalog") return;
     let active = true;
     void Promise.allSettled([
-      request<TranscriptionPage>(`${endpoint}/transcription`),
       request<GooglePage>(`${endpoint}/google`),
       request<CodeTruthPage>(`${endpoint}/code-truth`),
       request<CodingPage>(`${endpoint}/coding`),
@@ -195,7 +195,6 @@ export function Plugins({
       request<NowledgePage>(`${endpoint}/nowledge-mem`),
     ]).then(
       ([
-        transcription,
         google,
         truth,
         coding,
@@ -215,10 +214,6 @@ export function Plugins({
           browser:
             browser.status === "fulfilled"
               ? browser.value.settings?.enabled
-              : undefined,
-          transcription:
-            transcription.status === "fulfilled"
-              ? transcription.value.settings?.enabled
               : undefined,
           obsidian:
             obsidian.status === "fulfilled"
@@ -422,18 +417,6 @@ export function Plugins({
               }
             />
             <PluginCard
-              to={path("/transcription")}
-              name="Qwen3-ASR"
-              summary="Local transcription for Telegram voice notes and audio recordings."
-              status={
-                builtIns.transcription === undefined
-                  ? "Built in"
-                  : builtIns.transcription
-                    ? "Enabled"
-                    : "Disabled"
-              }
-            />
-            <PluginCard
               to={path("/obsidian")}
               name="Obsidian"
               summary="Shared organization notes, links, tasks and native vault files."
@@ -562,14 +545,6 @@ export function Plugins({
       )}
       {view === "installed" && pluginId === "google" && (
         <Google
-          key={workspaceId}
-          request={request}
-          workspaceId={workspaceId}
-          backTo={path()}
-        />
-      )}
-      {view === "installed" && pluginId === "transcription" && (
-        <Transcription
           key={workspaceId}
           request={request}
           workspaceId={workspaceId}

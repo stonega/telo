@@ -33,6 +33,8 @@ import {
   pollingStatus,
   type TelegramTransport,
 } from "../telegram/polling-state.ts";
+import type { TranscriptionTransport } from "../transcription/providers.ts";
+import { TranscriptionProviders } from "../transcription/service.ts";
 import { AccessLinks } from "../workspaces/access-links.ts";
 import { decideAccessRequest } from "../workspaces/access-requests.ts";
 import { audit, revokeWork } from "../workspaces/policy.ts";
@@ -100,6 +102,7 @@ function activationModelReady(d: Deployment, w: Workspace) {
 }
 export class SetupService {
   readonly search: SearchProviders;
+  readonly transcription: TranscriptionProviders;
   readonly models: ModelProviders;
   readonly accessLinks: AccessLinks;
   constructor(
@@ -111,9 +114,15 @@ export class SetupService {
     public readonly telegramTransport: TelegramTransport = "webhook",
     modelTransport: ModelTransport = fetch,
     searchTransport: SearchTransport = fetch,
+    transcriptionTransport: TranscriptionTransport = fetch,
   ) {
     this.models = new ModelProviders(store, key, modelTransport);
     this.search = new SearchProviders(store, key, searchTransport);
+    this.transcription = new TranscriptionProviders(
+      store,
+      key,
+      transcriptionTransport,
+    );
     this.accessLinks = new AccessLinks(key);
   }
   async client(d?: Deployment) {

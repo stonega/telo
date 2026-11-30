@@ -142,6 +142,7 @@ export interface OverviewPluginBadge {
 export interface OverviewSetup {
   chatModel: string | null;
   searchProvider: string | null;
+  transcriptionProvider: string | null;
   autonomyMode: AutonomyMode;
   enabledSkills: number;
   enabledPlugins: OverviewPluginBadge[];
@@ -213,8 +214,6 @@ function enabledPluginsList(
     add("obsidian", "Obsidian", "/admin/plugins/obsidian");
   if (w.plugins?.nowledgeMem?.settings.enabled)
     add("nowledge-mem", "Nowledge Mem", "/admin/plugins/nowledge-mem");
-  if (w.plugins?.transcription?.enabled)
-    add("transcription", "Transcription", "/admin/plugins/transcription");
   if (
     (w.githubNotifications?.filter((s) => s.enabled && !s.revoked).length ??
       0) > 0
@@ -243,6 +242,16 @@ function searchProviderLabel(
   if (!id) return null;
   if (id === DUCKDUCKGO_PRESET_ID) return duckduckgoPreset.name;
   const found = deployment.searchProviders?.find((p) => p.id === id);
+  return found?.name ?? "Configured";
+}
+
+function transcriptionProviderLabel(
+  w: Workspace,
+  deployment: Awaited<ReturnType<Store["deployment"]>>,
+): string | null {
+  const id = w.chatModel?.transcriptionProviderId;
+  if (!id) return null;
+  const found = deployment.transcriptionProviders?.find((p) => p.id === id);
   return found?.name ?? "Configured";
 }
 
@@ -616,6 +625,7 @@ export async function workspaceOverview(
     setup: {
       chatModel: w.chatModel?.selection.model || deployment.model || null,
       searchProvider: searchProviderLabel(w, deployment),
+      transcriptionProvider: transcriptionProviderLabel(w, deployment),
       autonomyMode: workspaceAutonomy(w).defaultMode,
       enabledSkills,
       enabledPlugins: enabledPluginsList(w, operatorView),

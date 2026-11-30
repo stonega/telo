@@ -51,7 +51,8 @@ import { splitTelegramMarkdown } from "../telegram/format.ts";
 import { TelegramTyping } from "../telegram/typing.ts";
 import { Ingress } from "../telegram/webhook.ts";
 import { publishWidget } from "../telegram/widgets.ts";
-import { TranscriptionService } from "../transcription/service.ts";
+import type { TranscriptionPin } from "../transcription/config.ts";
+import type { TranscriptionProviders } from "../transcription/service.ts";
 import { webReaderTool } from "../web-reader/tool.ts";
 import { recordWatcherDedupe } from "../workflows/events.ts";
 import { commitDiscussions } from "../workspaces/conversation-memory.ts";
@@ -67,7 +68,7 @@ export class Executor {
     private store: Store,
     private setup: SetupService,
     private runner: AgentRunner | RunnerProvider = new PiRunner(),
-    private transcription = new TranscriptionService(store),
+    private transcription: TranscriptionProviders = setup.transcription,
     private chat = new Ingress(store, setup),
   ) {}
   async execute(workspaceId: string, runId: string, shutdown?: AbortSignal) {
@@ -80,10 +81,15 @@ export class Executor {
     let runner: AgentRunner;
     let chatModel: Awaited<ReturnType<SetupService["models"]["chat"]>>;
     let searchProvider: SearchPin | undefined;
+    let transcriptionProvider: TranscriptionPin | undefined;
     try {
       chatModel = await this.setup.models.chat(extensionWorkspace);
       searchProvider = extensionWorkspace.chatModel?.searchProviderId
         ? await this.setup.search.pin(extensionWorkspace)
+        : undefined;
+      transcriptionProvider = extensionWorkspace.chatModel
+        ?.transcriptionProviderId
+        ? await this.transcription.pin(extensionWorkspace)
         : undefined;
       runner =
         typeof this.runner === "function"
@@ -165,6 +171,12 @@ export class Executor {
         r.modelProvider = chatModel.provider;
         r.searchProvider = searchProvider;
       }
+      if (
+        transcriptionProvider &&
+        !r.transcriptionProvider &&
+        !r.attempts.length
+      )
+        r.transcriptionProvider = transcriptionProvider;
       r.modelOptions ??= {
         modelBaseUrl: deployment.modelBaseUrl ?? DEFAULT_MODEL_BASE_URL,
         thinkingLevel: deployment.thinkingLevel ?? "off",
@@ -218,6 +230,8 @@ export class Executor {
       requireThat(d.active && !d.paused, "deployment_paused", 409);
       if (claimed.searchProvider)
         await this.setup.search.current(claimed.searchProvider);
+      if (claimed.transcriptionProvider)
+        await this.transcription.current(claimed.transcriptionProvider);
       if (claimed.modelProvider) {
         await this.setup.models.modelKey(
           claimed.modelProvider.operatorId,
@@ -655,9 +669,15 @@ export class Executor {
               );
             },
             signal,
-            extensionWorkspace.plugins?.transcription?.enabled
-              ? (bytes, signal) =>
-                  this.transcription.transcribe(workspaceId, bytes, signal)
+            claimed.transcriptionProvider
+              ? (bytes, signal, meta) =>
+                  this.transcription.transcribe(
+                    workspaceId,
+                    claimed.transcriptionProvider as TranscriptionPin,
+                    bytes,
+                    signal,
+                    meta,
+                  )
               : undefined,
           );
           if (attachments.images.length)
@@ -760,9 +780,15 @@ export class Executor {
             );
           },
           signal,
-          extensionWorkspace.plugins?.transcription?.enabled
-            ? (bytes, signal) =>
-                this.transcription.transcribe(workspaceId, bytes, signal)
+          claimed.transcriptionProvider
+            ? (bytes, signal, meta) =>
+                this.transcription.transcribe(
+                  workspaceId,
+                  claimed.transcriptionProvider as TranscriptionPin,
+                  bytes,
+                  signal,
+                  meta,
+                )
             : undefined,
         );
         if (attachments.images.length)

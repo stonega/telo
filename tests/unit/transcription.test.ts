@@ -1,8 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { Fault, type Source } from "../../src/domain.ts";
 import {
   audioMessageRequest,
@@ -11,18 +7,13 @@ import {
   loadAttachments,
   loadSourceAttachments,
 } from "../../src/telegram/attachments.ts";
-import { qwenRevision } from "../../src/transcription/config.ts";
-import { QwenRuntime } from "../../src/transcription/runtime.ts";
+import {
+  inferAudioFormat,
+  transcribeAudio,
+} from "../../src/transcription/providers.ts";
 import { createRun } from "../../src/workspaces/service.ts";
 import { workspace } from "../fixtures.ts";
 
-let root: string;
-beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "qwen-test-"));
-});
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
-});
 const voice = { botId: "999", fileId: "voice", kind: "voice" as const };
 const source = (): Source => ({
   id: "voice:1",
@@ -37,19 +28,11 @@ const source = (): Source => ({
 });
 const signal = new AbortController().signal;
 
-test("production Python framing and incomplete decoding regressions", () => {
-  const result = spawnSync("python3", ["tests/fixtures/qwen-bridge.py"], {
-    encoding: "utf8",
-  });
-  expect(result.stderr).toContain("OK");
-  expect(result.status).toBe(0);
-});
-
 test("voice, audio and audio documents use transcription without enabling arbitrary video", async () => {
   let calls = 0;
   for (const attachment of [
     voice,
-    { ...voice, kind: "audio" as const },
+    { ...voice, kind: "audio" as const, mimeType: "audio/mpeg" },
     { ...voice, kind: "document" as const, name: "note.ogg" },
   ]) {
     expect(isAudioAttachment(attachment)).toBe(true);
@@ -58,9 +41,13 @@ test("voice, audio and audio documents use transcription without enabling arbitr
         attachment,
         Buffer.from("OggS"),
         signal,
-        async (bytes, same) => {
+        async (bytes, same, meta) => {
           expect(same).toBe(signal);
           expect(Buffer.from(bytes).toString()).toBe("OggS");
+          if (attachment.kind === "document")
+            expect(meta?.name).toBe("note.ogg");
+          if (attachment.kind === "audio")
+            expect(meta?.mimeType).toBe("audio/mpeg");
           calls++;
           return "請解釋 authentication flow";
         },
@@ -189,106 +176,198 @@ test("revocation during transcription never becomes reference content; cancellat
   ).rejects.toThrow("cancelled");
 });
 
-test("model bridge preserves UTF-8, rejects malformed results and erases ambient credentials", async () => {
-  const script = join(root, "bridge.py");
-  await writeFile(
-    script,
-    `import json,os,sys,time
-from pathlib import Path
-action,root=sys.argv[1:]
-if action=='status':
- print(json.dumps({'state':'error','error':'download_failed'}))
-else:
- assert action=='serve'
- assert 'DATABASE_URL' not in os.environ and 'TELEGRAM_BOT_TOKEN' not in os.environ
- while True:
-  header=sys.stdin.buffer.readline()
-  if not header: break
-  raw=sys.stdin.buffer.read(int(header)).decode()
-  with (Path(root)/'requests').open('a') as log: log.write(raw+'\\n')
-  if raw=='wait': time.sleep(60)
-  if raw=='slow': time.sleep(.15)
-  if raw=='crash': sys.exit(1)
-  if raw=='bad': print('not json',flush=True)
-  elif raw=='empty': print(json.dumps({'text':''}),flush=True)
-  elif raw=='error': print(json.dumps({'error':'audio_too_long'}),flush=True)
-  else:
-   value={'text':str(os.getpid()) if raw=='pid' else '你好 GitHub'}
-   for b in (json.dumps(value,ensure_ascii=False)+'\\n').encode():
-    os.write(1,bytes([b]))
-`,
-  );
-  const runtime = new QwenRuntime("python3", root, script);
-  expect(await runtime.status()).toEqual({
-    state: "error",
-    error: "download_failed",
+test("inferAudioFormat detects filename extensions, MIME types, and magic bytes", () => {
+  expect(inferAudioFormat(Buffer.from("OggS"))).toEqual({
+    filename: "audio.ogg",
+    mimeType: "audio/ogg",
   });
-  expect(await runtime.transcribe(Buffer.from("ok"), signal)).toBe(
-    "你好 GitHub",
-  );
-  await expect(runtime.transcribe(Buffer.from("bad"), signal)).rejects.toThrow(
-    "audio_transcription_failed",
-  );
-  await expect(
-    runtime.transcribe(Buffer.from("empty"), signal),
-  ).rejects.toThrow();
-  await expect(
-    runtime.transcribe(Buffer.from("error"), signal),
-  ).rejects.toThrow("audio_too_long");
-  const stop = new AbortController();
-  const pending = runtime.transcribe(Buffer.from("wait"), stop.signal);
-  setTimeout(() => stop.abort(new Fault("cancelled")), 60);
-  await expect(pending).rejects.toThrow("cancelled");
-  const firstPid = await runtime.transcribe(Buffer.from("pid"), signal);
-  for (let i = 0; i < 12; i++)
-    expect(await runtime.transcribe(Buffer.from("pid"), signal)).toBe(firstPid);
-  await expect(
-    runtime.transcribe(Buffer.from("crash"), signal),
-  ).rejects.toThrow("audio_transcription_failed");
-  expect(await runtime.transcribe(Buffer.from("pid"), signal)).not.toBe(
-    firstPid,
-  );
-  const active = runtime.transcribe(Buffer.from("slow"), signal);
-  const waiter = new AbortController();
-  const cancelled = runtime.transcribe(
-    Buffer.from("never-submit"),
-    waiter.signal,
-  );
-  waiter.abort(new Fault("cancelled_waiter"));
-  await expect(cancelled).rejects.toThrow("cancelled_waiter");
-  expect(await active).toBe("你好 GitHub");
-  expect(await readFile(join(root, "requests"), "utf8")).not.toContain(
-    "never-submit",
-  );
-  runtime.close();
+  expect(inferAudioFormat(Buffer.from("ID3\x03\x00"))).toEqual({
+    filename: "audio.mp3",
+    mimeType: "audio/mpeg",
+  });
+  expect(inferAudioFormat(Buffer.from("RIFF\x00\x00\x00\x00WAVE"))).toEqual({
+    filename: "audio.wav",
+    mimeType: "audio/wav",
+  });
+  expect(inferAudioFormat(Buffer.from("fLaC"))).toEqual({
+    filename: "audio.flac",
+    mimeType: "audio/flac",
+  });
+  expect(inferAudioFormat(Buffer.from("raw"), { name: "voice.opus" })).toEqual({
+    filename: "audio.ogg",
+    mimeType: "audio/ogg",
+  });
   expect(
-    await new QwenRuntime("/missing/python", root, script).status(),
-  ).toEqual({ state: "unavailable" });
+    inferAudioFormat(Buffer.from("raw"), {
+      mimeType: "audio/webm; codecs=opus",
+    }),
+  ).toEqual({
+    filename: "audio.webm",
+    mimeType: "audio/webm",
+  });
 });
 
-test("concurrent enablement starts one download per process and status detects interrupted downloads", async () => {
-  const script = join(root, "prepare.py");
-  await writeFile(
-    script,
-    `import sys,json,time\nfrom pathlib import Path\naction,root=sys.argv[1:]\np=Path(root)/'calls'\nif action=='download':\n p.write_text(p.read_text()+'1' if p.exists() else '1')\n time.sleep(.1)\nprint(json.dumps({'state':'ready'}))\n`,
+test("transcribeAudio calls OpenAI, Groq, and Deepgram APIs and maps errors safely", async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const ogg = Buffer.from("OggS\x00\x02");
+
+  const openaiText = await transcribeAudio(
+    "openai",
+    "sk-openai",
+    undefined,
+    ogg,
+    signal,
+    { mimeType: "audio/ogg" },
+    async (url, init) => {
+      calls.push({ url, init });
+      const form = init.body as FormData;
+      expect(form.get("model")).toBe("gpt-4o-mini-transcribe");
+      expect(form.get("response_format")).toBe("json");
+      const file = form.get("file") as File;
+      expect(file.name).toBe("audio.ogg");
+      return Response.json({ text: "  Hello OpenAI  " });
+    },
   );
-  const runtime = new QwenRuntime("python3", root, script);
-  runtime.prepare();
-  runtime.prepare();
-  runtime.prepare();
-  await Bun.sleep(200);
-  expect(await readFile(join(root, "calls"), "utf8")).toBe("1");
-  const actual = new QwenRuntime("python3", join(root, "actual"));
-  expect(await actual.status()).toEqual({ state: "not_downloaded" });
-  await writeFile(
-    join(root, "actual/state.json"),
-    JSON.stringify({
-      state: "downloading",
-      revision: qwenRevision,
-    }),
+  expect(openaiText).toBe("Hello OpenAI");
+  expect(calls[0]?.url).toBe("https://api.openai.com/v1/audio/transcriptions");
+  expect(
+    (calls[0]?.init.headers as Record<string, string> | undefined)
+      ?.authorization,
+  ).toBe("Bearer sk-openai");
+  expect(calls[0]?.init.redirect).toBe("error");
+
+  const groqText = await transcribeAudio(
+    "groq",
+    "gsk-groq",
+    "whisper-large-v3",
+    ogg,
+    signal,
+    { name: "clip.mp3" },
+    async (url, init) => {
+      calls.push({ url, init });
+      const form = init.body as FormData;
+      expect(form.get("model")).toBe("whisper-large-v3");
+      const file = form.get("file") as File;
+      expect(file.name).toBe("audio.mp3");
+      return Response.json({ text: "你好 Groq" });
+    },
   );
-  expect(await actual.status()).toEqual({
-    state: "error",
-    error: "download_interrupted",
-  });
+  expect(groqText).toBe("你好 Groq");
+  expect(calls[1]?.url).toBe(
+    "https://api.groq.com/openai/v1/audio/transcriptions",
+  );
+
+  const deepgramText = await transcribeAudio(
+    "deepgram",
+    "dg-secret",
+    undefined,
+    ogg,
+    signal,
+    { mimeType: "audio/ogg" },
+    async (url, init) => {
+      calls.push({ url, init });
+      const headers = init.headers as Record<string, string>;
+      expect(headers.authorization).toBe("Token dg-secret");
+      expect(headers["content-type"]).toBe("audio/ogg");
+      return Response.json({
+        results: {
+          channels: [{ alternatives: [{ transcript: "Hello Deepgram" }] }],
+        },
+      });
+    },
+  );
+  expect(deepgramText).toBe("Hello Deepgram");
+  expect(calls[2]?.url).toBe(
+    "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&detect_language=true",
+  );
+
+  const elevenLabsText = await transcribeAudio(
+    "elevenlabs",
+    "el-secret",
+    undefined,
+    ogg,
+    signal,
+    { mimeType: "audio/ogg" },
+    async (url, init) => {
+      calls.push({ url, init });
+      const headers = init.headers as Record<string, string>;
+      expect(headers["xi-api-key"]).toBe("el-secret");
+      const form = init.body as FormData;
+      expect(form.get("model_id")).toBe("scribe_v2");
+      expect(form.get("timestamps_granularity")).toBe("none");
+      const file = form.get("file") as File;
+      expect(file.name).toBe("audio.ogg");
+      return Response.json({ text: "Hello ElevenLabs" });
+    },
+  );
+  expect(elevenLabsText).toBe("Hello ElevenLabs");
+  expect(calls[3]?.url).toBe("https://api.elevenlabs.io/v1/speech-to-text");
+
+  // Error classification
+  await expect(
+    transcribeAudio(
+      "openai",
+      "bad",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => new Response("Unauthorized", { status: 401 }),
+    ),
+  ).rejects.toThrow("audio_provider_auth_failed");
+  await expect(
+    transcribeAudio(
+      "groq",
+      "k",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => new Response("Rate limit", { status: 429 }),
+    ),
+  ).rejects.toThrow("audio_provider_rate_limited");
+  await expect(
+    transcribeAudio(
+      "openai",
+      "k",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => new Response("Too large", { status: 413 }),
+    ),
+  ).rejects.toThrow("attachment_too_large");
+  await expect(
+    transcribeAudio(
+      "deepgram",
+      "k",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => new Response("Bad audio", { status: 400 }),
+    ),
+  ).rejects.toThrow("audio_invalid");
+  await expect(
+    transcribeAudio(
+      "openai",
+      "k",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => Response.json({ text: "   " }),
+    ),
+  ).rejects.toThrow("audio_no_speech");
+  await expect(
+    transcribeAudio(
+      "openai",
+      "k",
+      undefined,
+      ogg,
+      signal,
+      undefined,
+      async () => new Response("not json", { status: 200 }),
+    ),
+  ).rejects.toThrow("audio_transcription_failed");
 });
