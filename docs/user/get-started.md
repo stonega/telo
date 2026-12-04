@@ -80,6 +80,11 @@ ssh -L 3000:127.0.0.1:3000 YOUR_USER@YOUR_SERVER
 4. 填写 BotFather 给出的 Bot Token，核对显示的机器人身份。
 5. 等待接收器就绪。模型、接收器和已启用技能准备好后，机器人自动激活；polling 模式无需注册 webhook。
 
+All workspaces on a Telo deployment share one Telegram bot. When adding a workspace,
+check the bot's @username and select **Continue to GitHub App**. To rotate the
+shared bot's token, open **Overview → Manage bot**. A different bot needs a
+separate deployment.
+
 向导支持中断后继续。GitHub 连接可按 [GitHub 指南](github.md) 完成；首次聊天不依赖源码索引或 Codex 执行环境。如果尚未激活，在 Setup 检查缺少的条件，并确认 Skills 中有已启用的已发布技能。
 
 保存 Bot Token 会校验机器人身份；启用 polling 后，worker 会使用该 Token 向 Telegram 收取消息。保存模型供应商会获取模型列表，实际聊天会产生模型费用。

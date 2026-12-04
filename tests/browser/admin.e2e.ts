@@ -162,9 +162,29 @@ test.describe
       await page
         .getByLabel(/Bot token/)
         .fill("999:fake-token-that-is-never-sent-to-Telegram");
+      let finishVerification = () => {};
+      const verifying = new Promise<void>((resolve) => {
+        finishVerification = resolve;
+      });
+      await page.route(
+        "**/api/admin/operator/credentials",
+        async (route) => {
+          await verifying;
+          await route.continue();
+        },
+        { times: 1 },
+      );
       await page
         .getByRole("button", { name: "Continue to GitHub App" })
         .click();
+      try {
+        await expect(setupBotToken).toBeDisabled();
+        await expect(
+          page.getByRole("button", { name: "Saving…" }),
+        ).toBeDisabled();
+      } finally {
+        finishVerification();
+      }
       await expect(
         page.getByRole("heading", { name: "Connect GitHub" }),
       ).toBeVisible();
@@ -263,6 +283,17 @@ test.describe
         });
       }
       await page.setViewportSize({ width: 1280, height: 720 });
+      const differentBotToken = "888:fixture-token-for-another-bot";
+      await replacementToken.fill(differentBotToken);
+      await botDialog.getByRole("button", { name: "Save token" }).click();
+      await expect(botDialog.getByRole("alert")).toContainText(
+        "This token belongs to a different Telegram bot.",
+      );
+      await expect(botDialog.getByRole("alert")).not.toContainText(
+        differentBotToken,
+      );
+      await expect(replacementToken).toHaveValue(differentBotToken);
+      await expect(botCard).toContainText("@fixture_bot");
       await replacementToken.fill(
         "999:fake-token-that-is-never-sent-to-Telegram",
       );
@@ -1272,6 +1303,15 @@ test.describe
     test("creating and switching workspaces isolates plugins, Code Truth and unsaved drafts", async ({
       page,
     }) => {
+      let credentialWrites = 0;
+      page.on("request", (request) => {
+        if (
+          new URL(request.url()).pathname ===
+            "/api/admin/operator/credentials" &&
+          request.method() === "PUT"
+        )
+          credentialWrites++;
+      });
       await page.goto("/admin/plugins");
       await page.getByLabel("Username", { exact: true }).fill("browseradmin");
       await page
@@ -1317,19 +1357,34 @@ test.describe
       );
       await page.getByRole("button", { name: "Continue to Telegram" }).click();
       await expect(
-        page.getByRole("heading", { name: "Connect Telegram" }),
+        page.getByRole("heading", { name: "Telegram connected" }),
       ).toBeVisible();
       const secondId = new URL(page.url()).searchParams.get("workspace");
       if (!secondId) throw Error("missing created workspace ID");
       await expect(page).not.toHaveURL(/new=1/);
       await page.reload();
+      const sharedBot = page.getByText(/This workspace uses @fixture_bot/);
+      const next = page.getByRole("button", { name: "Continue to GitHub App" });
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(sharedBot).toBeVisible();
+        await expect(page.getByLabel(/Bot token/i)).toHaveCount(0);
+        await expect(next).toBeEnabled();
+        await expect(page.locator("body")).toHaveJSProperty(
+          "scrollWidth",
+          width,
+        );
+        await page.screenshot({
+          path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/telegram-shared-bot-${width}.png`,
+          fullPage: true,
+        });
+      }
+      await next.click();
       await expect(
-        page.getByRole("heading", { name: "Connect Telegram" }),
+        page.getByRole("heading", { name: "Connect GitHub" }),
       ).toBeVisible();
-      await page
-        .getByRole("navigation", { name: "Setup steps" })
-        .getByRole("button", { name: /GitHub App/ })
-        .click();
+      expect(new URL(page.url()).searchParams.get("workspace")).toBe(secondId);
+      expect(credentialWrites).toBe(0);
       await page.getByRole("button", { name: "Finish later in admin" }).click();
       await expect(page).toHaveURL(
         new RegExp(`/admin\\?workspace=${secondId}`),

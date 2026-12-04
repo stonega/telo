@@ -397,6 +397,8 @@ export function TelegramBotDialog({
               />
             </Field>
             <p className="muted">
+              {data.bot &&
+                "Use a new token for the same bot. All workspaces share it. "}
               Saving a token pauses the bot until Telegram reception is ready.
               It activates automatically once the model and skills are
               configured.

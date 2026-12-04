@@ -68,7 +68,9 @@ export async function api<T>(
       response.status,
     );
   });
-  const githubAccountError: Record<string, string> = {
+  const apiErrorMessages: Record<string, string> = {
+    bot_identity_change_requires_new_deployment:
+      "This token belongs to a different Telegram bot. Use a token for the connected bot. A different bot needs its own Telo deployment.",
     github_member_not_found:
       "GitHub could not find this account. Check the username and try again.",
     github_personal_account_required:
@@ -84,7 +86,7 @@ export async function api<T>(
       path.includes("/workflows/") &&
       data.error === "owner_required"
         ? "Only the workflow owner can edit this schedule. Link the panel account to the owner's Telegram identity."
-        : githubAccountError[data.error]) ??
+        : apiErrorMessages[data.error]) ??
         (data.error === "preset_skill_read_only"
           ? "Preset skills are read-only. Only enable and disable are available."
           : response.status === 409 && data.error === "version_conflict"

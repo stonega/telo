@@ -64,6 +64,11 @@ as active, including while paused. Inactive deployments retain the entry to resu
 setup; it stays absent while the activation state is unknown. Navigation rechecks
 that state, including when leaving the wizard. **New** in the workspace dropdown
 and direct `/setup` links remain available.
+On first connection the Telegram step verifies and saves the deployment's bot token.
+When adding another workspace, the same step shows the connected bot's username.
+**Continue to GitHub App** opens GitHub setup for the selected workspace without
+submitting credentials. Use **Overview → Manage bot** to rotate a token for the
+same bot. A different Telegram bot requires its own deployment.
 Bot and model credentials are write-only and encrypted
 with AES-256-GCM; the database does not contain the runtime encryption key.
 
@@ -202,14 +207,13 @@ who are not workspace members, and does not import old history.
 
 ## OpenAI-compatible model settings
 
-The setup wizard saves Telegram credentials before moving to GitHub. The admin
-panel's **Model settings** page shows provider and chat-model summaries with modal
+The admin panel's **Model settings** page shows provider and chat-model summaries with modal
 editors. A successful model save activates the bot automatically once its Telegram
 receiver and an enabled published skill are ready. The worker retries that transition
 when later prerequisites become ready or after restart. Replacing a bot token
 temporarily disables reception until it is ready again, then activation is automatic.
-Deployment pause and member approvals remain independent. Errors leave entered values in place. A saved credential
-can be retained by leaving its write-only field blank. Model settings shows saved
+Deployment pause and member approvals remain independent. Errors leave entered values in place.
+Model settings shows saved
 values in a compact summary card, with only configured/missing status for the API
 key. Click **Edit** to open the model configuration modal. Open **Advanced model
 settings** inside it for thinking level, capacity overrides and token prices,

@@ -5,6 +5,25 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Telegram setup for additional workspaces (2026-12-04)
+
+The setup wizard shows the shared bot's username when a deployment already has
+a verified identity and a saved token. Continuing opens GitHub setup for the
+selected workspace. The browser regression creates a second workspace, reloads
+its Telegram step and verifies that continuing sends zero credential writes.
+Overview still supports rotating a token for the same bot and explains an
+identity mismatch returned by the credential API.
+
+At baseline `ca39b13` the 17 admin browser scenarios passed, and a new
+different-bot check reproduced the raw error code. On the local working tree
+all 60 selected admin, model-provider and setup-navigation scenarios passed.
+The selection covers initial setup, the adjacent model and GitHub steps, navigation
+and token management. The shared-bot summary was inspected at 390px and 1280px.
+No previous browser results were counted toward the candidate. Checks, strict
+types and the build passed. With disposable PostgreSQL the full Bun run had
+1,917 passes, nine skips and one unrelated private-forwarding failure that also
+reproduced on clean `ca39b13`. Live Telegram and production remain unverified.
+
 ## Antigravity Google sign-in with default settings (2026-11-23)
 
 The admin endpoint now rechecks the same effective sign-in method after the runner

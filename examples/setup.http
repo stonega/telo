@@ -25,6 +25,11 @@ Content-Type: application/json
 @telegramUserId = REPLACE_TELEGRAM_USER_ID
 @requestId = REPLACE_REQUEST_UUID
 
+### Check the shared Telegram bot before setting up another workspace.
+### When bot.username and credentials.bot are present, continue with this bot.
+GET {{baseUrl}}/api/setup/progress
+Cookie: telo_session={{session}}
+
 ### Malformed bot-token example: HTTP 400 invalid_request with a botToken issue.
 ### The issue explains @BotFather and the expected format; no Telegram call or save occurs.
 PUT {{baseUrl}}/api/admin/operator/credentials

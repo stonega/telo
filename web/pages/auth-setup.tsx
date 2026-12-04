@@ -170,10 +170,11 @@ export function Setup() {
   const otherTimeZones = (Intl.supportedValuesOf?.("timeZone") ?? []).filter(
     (zone) => !suggestedTimeZones.includes(zone),
   );
+  const connectedBot = data.credentials.bot ? data.bot : undefined;
   const steps = [
     { id: "workspace", label: "Workspace", complete: !!workspace },
     { id: "model", label: "Model", complete: !!workspace?.chatModelConfigured },
-    { id: "telegram", label: "Telegram bot", complete: !!data.bot },
+    { id: "telegram", label: "Telegram bot", complete: !!connectedBot },
     { id: "github", label: "GitHub App", complete: false },
   ] as const;
   const requestedStep = creatingWorkspace ? "workspace" : params.get("step");
@@ -375,18 +376,28 @@ export function Setup() {
         ))}
       {currentStep === "telegram" && (
         <section className="card setup-card">
-          <h2>Connect Telegram</h2>
-          <p className="muted">
-            Create a dedicated bot with BotFather. Saving its token calls
-            Telegram to verify its identity.
-          </p>
-          <TelegramCredentialForm
-            progress={data}
-            reload={reload}
-            onContinue={() => goToStep("github")}
-            saving={credentialSaving}
-            setSaving={setCredentialSaving}
-          />
+          <h2>{connectedBot ? "Telegram connected" : "Connect Telegram"}</h2>
+          {connectedBot ? (
+            <p className="setup-bot-summary">
+              This workspace uses <strong>@{connectedBot.username}</strong>, the
+              Telegram bot shared by all workspaces on this deployment.
+            </p>
+          ) : (
+            <>
+              <p className="muted">
+                {data.bot
+                  ? `Enter a BotFather token for @${data.bot.username}.`
+                  : "Enter the BotFather token for the bot all workspaces on this deployment will share."}
+              </p>
+              <TelegramCredentialForm
+                version={data.version}
+                reload={reload}
+                onContinue={() => goToStep("github")}
+                saving={credentialSaving}
+                setSaving={setCredentialSaving}
+              />
+            </>
+          )}
         </section>
       )}
       {currentStep === "github" && (
@@ -448,10 +459,18 @@ export function Setup() {
           >
             {credentialSaving ? "Saving…" : "Continue to Telegram"}
           </button>
+        ) : currentStep === "telegram" && connectedBot ? (
+          <button
+            type="button"
+            disabled={credentialSaving}
+            onClick={() => goToStep("github")}
+          >
+            Continue to GitHub App
+          </button>
         ) : currentStep === "telegram" ? (
           <button
             type="submit"
-            form={`setup-${currentStep}-form`}
+            form="setup-telegram-form"
             disabled={credentialSaving}
             aria-busy={credentialSaving}
           >
@@ -486,14 +505,14 @@ export function ModelSettings({ workspaceId }: { workspaceId: string }) {
     </Page>
   );
 }
-export function TelegramCredentialForm({
-  progress: p,
+function TelegramCredentialForm({
+  version,
   reload,
   onContinue,
   saving,
   setSaving,
 }: {
-  progress: Progress;
+  version: number;
   reload: () => void;
   onContinue: () => void;
   saving: boolean;
@@ -509,20 +528,18 @@ export function TelegramCredentialForm({
         event.preventDefault();
         if (saving) return;
         setError("");
-        if (!bot.trim() && !p.credentials.bot) {
+        if (!bot.trim()) {
           setError("Enter a bot token to continue.");
           return;
         }
         setSaving(true);
         try {
-          if (bot.trim()) {
-            await api("/api/admin/operator/credentials", "PUT", {
-              version: p.version,
-              botToken: bot,
-            });
-            setBot("");
-            reload();
-          }
+          await api("/api/admin/operator/credentials", "PUT", {
+            version,
+            botToken: bot.trim(),
+          });
+          setBot("");
+          reload();
           onContinue();
         } catch (cause) {
           setError(
@@ -535,24 +552,19 @@ export function TelegramCredentialForm({
         }
       }}
     >
-      <Field
-        label={`Bot token · ${p.credentials.bot ? "configured" : "missing"}`}
-      >
+      <Field label="Bot token">
         <input
           type="text"
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
+          disabled={saving}
           value={bot}
           onChange={(e) => {
             setBot(e.target.value);
             setError("");
           }}
-          placeholder={
-            p.credentials.bot
-              ? "Leave blank to retain"
-              : "Paste your BotFather token"
-          }
+          placeholder="Paste your BotFather token"
         />
       </Field>
       {error && (

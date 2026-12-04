@@ -1614,6 +1614,9 @@ button.github-repository-more:hover:not(:disabled) {
   margin: 0;
   overflow: visible;
 }
+.setup-bot-summary {
+  margin: 0;
+}
 .setup-navigation {
   display: flex;
   justify-content: flex-end;

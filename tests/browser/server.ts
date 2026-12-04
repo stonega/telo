@@ -40,16 +40,18 @@ const setup = new SetupService(
   store,
   "ab".repeat(32),
   browserOrigin,
-  () => ({
+  (token) => ({
     async call<T>(method: string) {
       return (
         method === "getUpdates"
           ? []
           : method === "getMe"
             ? {
-                id: 999,
+                id: token.startsWith("888:") ? 888 : 999,
                 is_bot: true,
-                username: "fixture_bot",
+                username: token.startsWith("888:")
+                  ? "other_fixture_bot"
+                  : "fixture_bot",
                 can_read_all_group_messages: true,
               }
             : { url: "" }
