@@ -455,8 +455,6 @@ export class GitHubWebhooks {
     }
 
     if (!automationEvent && !missionTargetId) return;
-    const deployment = await this.store.deployment();
-    if (!deployment.active || deployment.paused) return;
 
     for (const id of await this.store.ids()) {
       const current = await this.store.read(id);
@@ -476,6 +474,10 @@ export class GitHubWebhooks {
             wf.spec.github?.repositoryIds.includes(repository.id),
         );
       if (!hasEventWorkflow && !missionTargetId) continue;
+      const deployment = await this.store.deployment(undefined, {
+        workspaceId: id,
+      });
+      if (!deployment.active || deployment.paused) continue;
       await this.store.change(id, async (w, sql) => {
         if (
           w.deletion ||

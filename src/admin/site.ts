@@ -45,6 +45,7 @@ export async function publicOrigin(store: Store, fallback: string) {
 }
 
 export interface SiteView {
+  telegramWorkspaceId?: string;
   revision: number;
   domain: string | null;
   origin: string;
@@ -65,9 +66,21 @@ export class SiteService {
   async view(
     admin: Admin,
     telegramTransport: SiteView["telegramTransport"],
+    workspaceId?: string,
   ): Promise<SiteView> {
     operator(admin);
-    const deployment = await this.store.deployment();
+    if (workspaceId) {
+      const w = await this.store.read(workspaceId);
+      requireThat(
+        w.operatorId === admin.id && !w.deletion,
+        "access_denied",
+        403,
+      );
+    }
+    const deployment = await this.store.deployment(
+      undefined,
+      workspaceId ? { workspaceId } : false,
+    );
     const origin = deploymentOrigin(deployment, this.fallback);
     return {
       revision: deployment.site?.revision ?? 0,
@@ -76,7 +89,8 @@ export class SiteService {
       fallbackOrigin: this.fallback,
       githubCallbackUrl: `${origin}/api/admin/github/callback`,
       githubSetupUrl: `${origin}/api/admin/github/app/callback`,
-      telegramWebhookUrl: `${origin}/telegram/webhook`,
+      telegramWorkspaceId: deployment.telegramWorkspaceId,
+      telegramWebhookUrl: `${origin}/telegram/webhook${deployment.telegramWorkspaceId ? `/${workspaceId}` : ""}`,
       webhookReady: deployment.webhookReady,
       telegramTransport,
     };
@@ -95,6 +109,9 @@ export class SiteService {
       if ((deployment.site?.domain ?? null) === input.domain) return;
       deployment.site = { domain: input.domain, revision: input.revision + 1 };
       deployment.webhookReady = false;
+      await sql.query(
+        "UPDATE workspace_telegram_bots SET webhook_ready=false, active=false, version=version+1 WHERE webhook_ready",
+      );
       deployment.version++;
       // Pending OAuth flows are bound to the previous callback origin.
       await sql.query("DELETE FROM github_flows");

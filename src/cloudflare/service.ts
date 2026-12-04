@@ -369,7 +369,7 @@ export class CloudflareService {
   ) {
     const w = await this.store.read(id);
     const current = scope(w, runId, revision, write);
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId: id });
     requireThat(d.active && !d.paused, "deployment_paused", 409);
     return { ...current, w };
   }
@@ -807,7 +807,7 @@ export class CloudflareService {
       if (a?.decision !== "approved" || a.cloudflare) return;
       try {
         checkCloudflareApproval(current, a);
-        const d = await this.store.deployment();
+        const d = await this.store.deployment(undefined, { workspaceId: id });
         requireThat(d.active && !d.paused, "deployment_paused", 409);
         a.cloudflare = {
           state: "sending",

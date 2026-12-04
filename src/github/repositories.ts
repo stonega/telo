@@ -651,7 +651,7 @@ export class GitHubRepositories {
         if (a?.decision !== "approved" || a.repository) return false;
         try {
           checkRepositoryCreateApproval(current, a);
-          const deployment = await this.store.deployment(sql);
+          const deployment = await this.store.deployment(sql, { workspaceId });
           requireThat(
             deployment.active && !deployment.paused,
             "deployment_paused",

@@ -61,7 +61,7 @@ export class SelfCheckService {
   async snapshot(admin: Admin, workspaceId: string) {
     const w = await this.store.read(workspaceId);
     allowed(w, admin);
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId });
     const receiver = await this.setup.receiverStatus(d);
     const workers = await this.store.pool.query(
       "SELECT 1 FROM worker_heartbeats WHERE at > now() - interval '30 seconds' LIMIT 1",

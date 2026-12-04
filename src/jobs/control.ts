@@ -3,8 +3,7 @@ import type { SetupService } from "../setup/service.ts";
 import { TelegramError } from "../telegram/client.ts";
 import { eligible } from "../workspaces/policy.ts";
 export async function deliverAccessHelp(store: Store, setup: SetupService) {
-  const deployment = await store.deployment();
-  if (!deployment.bot || deployment.paused) return;
+  if ((await store.deployment()).paused) return;
   await store.pool.query(
     "UPDATE control_deliveries SET state='delivery_unknown' WHERE state='sending' AND started_at<now()-interval '30 seconds'",
   );
@@ -16,8 +15,13 @@ export async function deliverAccessHelp(store: Store, setup: SetupService) {
       const workspace = row.workspace_id
         ? await store.read(row.workspace_id)
         : undefined;
+      const deployment = await store.deployment(
+        undefined,
+        workspace ? { workspaceId: workspace.id } : false,
+      );
       const chatId = row.chat_id ?? row.actor;
       if (
+        deployment.bot?.id !== row.bot_id ||
         workspace?.deletion ||
         (chatId !== row.actor &&
           !workspace?.chats.some((c) => c.active && c.id === chatId))
@@ -39,7 +43,7 @@ export async function deliverAccessHelp(store: Store, setup: SetupService) {
         !workspace && chatId === row.actor
           ? (
               await store.pool.query(
-                "SELECT id,data->'settings'->>'name' AS name FROM workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
+                "SELECT id,data->'settings'->>'name' AS name FROM legacy_telegram_workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
                 [row.actor],
               )
             ).rows
@@ -57,37 +61,33 @@ export async function deliverAccessHelp(store: Store, setup: SetupService) {
               : workspace
                 ? "You do not have access to this workspace yet. Tap Request access to ask an admin to approve you."
                 : "This invite link is unavailable or you do not have workspace access yet. Ask your admin for a new invite link. Each link works for one Telegram account. First-time owners verify their identity from web setup.";
-      const result = await (await setup.client()).call<{ message_id: number }>(
-        "sendMessage",
-        {
-          chat_id: chatId,
-          message_thread_id: row.topic_id ?? undefined,
-          text,
-          reply_markup: choices.length
+      const result = await (await setup.client(deployment)).call<{
+        message_id: number;
+      }>("sendMessage", {
+        chat_id: chatId,
+        message_thread_id: row.topic_id ?? undefined,
+        text,
+        reply_markup: choices.length
+          ? {
+              inline_keyboard: choices
+                .slice(0, 20)
+                .map((w) => [
+                  { text: w.name, callback_data: `workspace:${w.id}` },
+                ]),
+            }
+          : workspace && !allowed && request?.status !== "pending" && !rejected
             ? {
-                inline_keyboard: choices
-                  .slice(0, 20)
-                  .map((w) => [
-                    { text: w.name, callback_data: `workspace:${w.id}` },
-                  ]),
-              }
-            : workspace &&
-                !allowed &&
-                request?.status !== "pending" &&
-                !rejected
-              ? {
-                  inline_keyboard: [
-                    [
-                      {
-                        text: "Request access",
-                        callback_data: `request_access:${workspace.id}`,
-                      },
-                    ],
+                inline_keyboard: [
+                  [
+                    {
+                      text: "Request access",
+                      callback_data: `request_access:${workspace.id}`,
+                    },
                   ],
-                }
-              : undefined,
-        },
-      );
+                ],
+              }
+            : undefined,
+      });
       await store.pool.query(
         "UPDATE control_deliveries SET state='sent',remote_id=$3 WHERE bot_id=$1 AND update_id=$2",
         [row.bot_id, row.update_id, result.message_id],

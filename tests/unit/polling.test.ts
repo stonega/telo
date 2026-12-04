@@ -85,6 +85,7 @@ test("polling diagnostics classify failures without exposing raw errors or updat
 test("polling loop logs a redacted code and retry delay and stays quiet on shutdown", async () => {
   const store = {
     pool: { query: async () => ({ rows: [] }) },
+    telegramWorkspaceIds: async () => [],
     log: new RuntimeLogger(undefined, "worker"),
   } as unknown as Store;
   for (const shutdown of [false, true]) {
@@ -122,5 +123,43 @@ test("polling loop logs a redacted code and retry delay and stays quiet on shutd
       write.mockRestore();
       poll.mockRestore();
     }
+  }
+});
+
+test("a waiting primary receiver leaves another workspace free to receive updates", async () => {
+  const abort = new AbortController();
+  const store = {
+    pool: { query: async () => ({ rows: [] }) },
+    telegramWorkspaceIds: async () => ["second"],
+    log: new RuntimeLogger(undefined, "worker"),
+  } as unknown as Store;
+  const activated: (string | undefined)[] = [];
+  const setup = {
+    autoActivate: async (_operator: unknown, workspaceId?: string) => {
+      activated.push(workspaceId);
+      abort.abort();
+      return true;
+    },
+  } as unknown as SetupService;
+  const receiver = new TelegramPoller(store, setup);
+  const polls = spyOn(receiver, "pollOnce").mockImplementation(
+    async (signal, id) => {
+      if (id === "second") return;
+      await new Promise<void>((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    },
+  );
+  try {
+    await receiver.run(abort.signal);
+    expect(polls.mock.calls.map((call) => call[1])).toEqual([
+      undefined,
+      "second",
+    ]);
+    expect(activated).toEqual(["second"]);
+  } finally {
+    polls.mockRestore();
   }
 });

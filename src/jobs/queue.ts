@@ -373,8 +373,10 @@ export async function startWorker(
         }
       }
       await setup.autoActivate();
-      const d = await store.deployment();
       for (const workspaceId of await store.ids()) {
+        const d = await store.deployment(undefined, { workspaceId });
+        if (d.telegramWorkspaceId && d.bot && !d.active)
+          await setup.autoActivate(undefined, workspaceId);
         await store.change(workspaceId, async (w, sql) => {
           sweep(w);
           await pruneDevelopment(sql, w);
@@ -575,8 +577,23 @@ export async function startWorker(
   let menuBusy: Promise<void> | undefined;
   const menuTick = () => {
     if (menuBusy || shutdown.signal.aborted) return;
-    menuBusy = commandMenu
-      .sync(shutdown.signal)
+    menuBusy = (async () => {
+      for (const workspaceId of [
+        undefined,
+        ...(await store.telegramWorkspaceIds()),
+      ]) {
+        if (shutdown.signal.aborted) break;
+        try {
+          await commandMenu.sync(shutdown.signal, workspaceId);
+        } catch (error) {
+          if (!shutdown.signal.aborted)
+            store.log.write("worker_maintenance_failed", {
+              workspaceId,
+              error,
+            });
+        }
+      }
+    })()
       .catch((error) => {
         if (!shutdown.signal.aborted)
           store.log.write("worker_maintenance_failed", { error });

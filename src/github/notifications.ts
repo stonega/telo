@@ -670,7 +670,6 @@ export class GitHubNotifications {
     deliveryId: string,
     payload: NotificationPayload,
   ) {
-    const deployment = await this.store.deployment();
     const candidates = await this.store.pool.query(
       "SELECT id FROM workspaces WHERE operator_id=$1 AND data->'deletion' IS NULL AND data#>>'{github,installationId}'=$2 AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true' AND s->>'repositoryId'=$3) OR (COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND r->>'id'=$3 AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true'))))",
       [
@@ -687,6 +686,9 @@ export class GitHubNotifications {
           w.github?.installationId !== payload.installationId
         )
           return;
+        const deployment = await this.store.deployment(sql, {
+          workspaceId: id,
+        });
         const explicitByActor = new Set<string>();
         const recipients: NotificationRecipient[] = [];
         for (const s of w.githubNotifications ?? []) {
@@ -753,7 +755,9 @@ export class GitHubNotifications {
   }
   async tick(workspaceId: string) {
     await this.store.change(workspaceId, async (w, sql) => {
-      const deployment = await this.store.deployment(sql);
+      const deployment = await this.store.deployment(sql, {
+        workspaceId: w.id,
+      });
       await this.cleanup(sql, w.id);
       if (
         !deployment.active ||

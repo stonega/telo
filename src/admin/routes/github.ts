@@ -229,7 +229,9 @@ export function githubRoutes(deps: AdminRouteDeps) {
         });
         if (input.notificationAction) {
           requireThat(admin.telegramId, "telegram_identity_required", 403);
-          const d = await store.deployment(sql);
+          const d = await store.deployment(sql, {
+            workspaceId: validId(c.req.param("id")),
+          });
           requireThat(d.bot, "bot_not_configured", 409);
           manageNotifications(w, admin.telegramId, d.bot.id, {
             action: input.notificationAction,
@@ -249,7 +251,9 @@ export function githubRoutes(deps: AdminRouteDeps) {
     const w = await store.read(validId(c.req.param("id")));
     const admin = c.get("session").admin;
     workspaceActor(w, admin);
-    const d = await store.deployment();
+    const d = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     return c.json({
       ...notificationPage(
         w,
@@ -269,12 +273,16 @@ export function githubRoutes(deps: AdminRouteDeps) {
     await store.change(id, async (w, sql) => {
       workspaceActor(w, admin);
       requireThat(admin.telegramId, "telegram_identity_required", 403);
-      const d = await store.deployment(sql);
+      const d = await store.deployment(sql, {
+        workspaceId: validId(c.req.param("id")),
+      });
       requireThat(d.bot, "bot_not_configured", 409);
       manageNotifications(w, admin.telegramId, d.bot.id, input);
     });
     const w = await store.read(id);
-    const d = await store.deployment();
+    const d = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     return c.json({
       ...notificationPage(
         w,
@@ -298,7 +306,9 @@ export function githubRoutes(deps: AdminRouteDeps) {
         updateNotificationSettings(w, actor, input);
       });
       const w = await store.read(id);
-      const d = await store.deployment();
+      const d = await store.deployment(undefined, {
+        workspaceId: validId(c.req.param("id")),
+      });
       return c.json({
         ...notificationPage(
           w,
@@ -341,7 +351,11 @@ export function githubRoutes(deps: AdminRouteDeps) {
           w,
           admin.telegramId,
           repositoryId,
-          (await store.deployment()).bot?.id,
+          (
+            await store.deployment(undefined, {
+              workspaceId: validId(c.req.param("id")),
+            })
+          ).bot?.id,
         ),
       );
     },
@@ -363,7 +377,9 @@ export function githubRoutes(deps: AdminRouteDeps) {
       await store.change(id, async (w, sql) => {
         workspaceActor(w, admin);
         requireThat(admin.telegramId, "telegram_identity_required", 403);
-        const d = await store.deployment(sql);
+        const d = await store.deployment(sql, {
+          workspaceId: validId(c.req.param("id")),
+        });
         requireThat(d.bot, "bot_not_configured", 409);
         managePluginNotifications(w, admin.telegramId, d.bot.id, {
           ...input,
@@ -375,7 +391,11 @@ export function githubRoutes(deps: AdminRouteDeps) {
           await store.read(id),
           admin.telegramId,
           repositoryId,
-          (await store.deployment()).bot?.id,
+          (
+            await store.deployment(undefined, {
+              workspaceId: validId(c.req.param("id")),
+            })
+          ).bot?.id,
         ),
       );
     },

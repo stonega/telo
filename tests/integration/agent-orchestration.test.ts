@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { claim } from "../../src/admin/auth.ts";
@@ -70,6 +77,10 @@ describeDb("agent orchestration, autonomy, triggers, and repo queues", () => {
     setup = new SetupService(store, encryptionKey, "http://localhost:3000");
     await claim(pool, "orch-admin", "a long test password");
     adminId = (await pool.query("SELECT id FROM admins LIMIT 1")).rows[0].id;
+  });
+
+  beforeEach(async () => {
+    await pool.query("TRUNCATE workspaces CASCADE");
   });
 
   afterAll(async () => {

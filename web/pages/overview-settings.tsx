@@ -277,6 +277,8 @@ export function ReadPage({
           />
           {managingBot && (
             <TelegramBotDialog
+              key={id}
+              workspaceId={id}
               onClose={() => setManagingBot(false)}
               onSaved={() => {
                 notify("Telegram bot token saved.");
@@ -322,11 +324,13 @@ export function ReadPage({
   );
 }
 export function TelegramBotDialog({
+  workspaceId,
   onClose,
   onSaved,
 }: {
   onClose: () => void;
   onSaved: () => void;
+  workspaceId: string;
 }) {
   const {
     data,
@@ -334,6 +338,11 @@ export function TelegramBotDialog({
     loading,
     reload,
   } = useData<Progress>("/api/setup/progress");
+  const workspace = data?.workspaces.find(
+    (w) => w.id === workspaceId && !w.deleted,
+  );
+  const connection = workspace?.telegram;
+  const bot = connection ? connection.bot : data?.bot;
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -343,14 +352,20 @@ export function TelegramBotDialog({
         aria-busy={saving}
         onSubmit={async (event) => {
           event.preventDefault();
-          if (saving || !data || !token.trim()) return;
+          if (saving || !data || !workspace || !token.trim()) return;
           setSaving(true);
           setError("");
           try {
-            await api("/api/admin/operator/credentials", "PUT", {
-              version: data.version,
-              botToken: token.trim(),
-            });
+            await api(
+              connection
+                ? `/api/setup/workspaces/${workspaceId}/telegram`
+                : "/api/admin/operator/credentials",
+              "PUT",
+              {
+                version: connection?.version ?? data.version,
+                botToken: token.trim(),
+              },
+            );
             setToken("");
             onSaved();
             onClose();
@@ -377,9 +392,7 @@ export function TelegramBotDialog({
         {data && !loadError && (
           <>
             <p>
-              {data.bot
-                ? `Current bot: @${data.bot.username}`
-                : "No bot configured."}
+              {bot ? `Current bot: @${bot.username}` : "No bot configured."}
             </p>
             <Field label="New bot token">
               <input
@@ -397,8 +410,7 @@ export function TelegramBotDialog({
               />
             </Field>
             <p className="muted">
-              {data.bot &&
-                "Use a new token for the same bot. All workspaces share it. "}
+              {bot && "Use a new token for the same bot. "}
               Saving a token pauses the bot until Telegram reception is ready.
               It activates automatically once the model and skills are
               configured.
@@ -413,7 +425,7 @@ export function TelegramBotDialog({
         <ModalActions>
           <button
             type="submit"
-            disabled={!data || !!loadError || loading || !token.trim()}
+            disabled={!workspace || !!loadError || loading || !token.trim()}
           >
             {saving ? "Saving…" : "Save token"}
           </button>

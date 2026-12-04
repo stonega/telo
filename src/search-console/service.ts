@@ -49,7 +49,7 @@ export class SearchConsoleService {
     const { user, connection } = googleUserScope(w, actor, botId);
     const guard = async () => {
       googleUserScope(w, actor, botId);
-      await this.google.assertBot(botId);
+      await this.google.assertBot(botId, w.id);
     };
     const access = await this.google.accountAccess(
       w.id,
@@ -97,7 +97,7 @@ export class SearchConsoleService {
     requireThat(draft.selected.length <= 20, "google_property_limit", 409);
     const guard = async () => {
       googleUserScope(w, actor, botId);
-      await this.google.assertBot(botId);
+      await this.google.assertBot(botId, w.id);
     };
     const access = await this.google.accountAccess(
       w.id,
@@ -141,7 +141,7 @@ export class SearchConsoleService {
       signal?.throwIfAborted();
       await guard();
       const current = scope(await this.store.read(id), runId, revision);
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId: id });
       requireThat(
         d.active && !d.paused && d.bot?.id === current.user.botId,
         "deployment_paused",

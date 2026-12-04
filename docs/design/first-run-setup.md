@@ -44,7 +44,7 @@ This is our application design, not built-in behavior supplied by Pi or Docker.
 | Create admin | Username and password on the first-run entry | Atomically verify unclaimed state, create the local deployment-admin account and a revocable session. |
 | 1. Workspace | Enter a workspace name, select an IANA timezone, then continue | Continue saves the draft before advancing. Budget and retention policies can be adjusted later in Workspace settings. |
 | 2. Model | Add an OpenAI-compatible provider in its dialog, saving a base API URL and key to fetch the model list; select a bot chat model | Continue saves a workspace-specific selection and activates the bot automatically when its token, receiver and enabled published skill are ready. Providers are reused across the same operator’s workspaces and by Codex/Review Bot. Capacity and prices are optional overrides in Advanced settings. |
-| 3. Telegram bot | Enter a BotFather token on first connection. If connected, review the shared bot's username and continue. | Verify the first token with Telegram. Continuing with the connected bot opens the GitHub step without writing credentials. |
+| 3. Telegram bot | Create a bot in BotFather for the new workspace and enter its token. | Verify the bot with Telegram and require an unclaimed identity. Resuming setup shows the workspace’s saved username. |
 | 4. GitHub App | Click Connect GitHub; confirm authorization and choose repositories during GitHub installation | The setup page verifies one accessible installation and connects its granted repositories, then opens the workspace directly. Detailed controls remain in Plugins. Bot activation finishes automatically once the saved model, Telegram receiver and skill prerequisites are ready. |
 
 After manifest registration, setup continues directly to GitHub authorization.
@@ -59,8 +59,9 @@ installation and verifies its repositories before opening the workspace.
 The operator's New workspace action in the admin selector reuses this wizard with
 a blank workspace form. After saving, the new workspace ID stays in the URL so
 reloads and GitHub callbacks continue setup for that workspace. The Telegram bot
-is deployment-wide. Setup shows the connected bot's username and reuses it for
-the new workspace. Rotate a token for the same bot from **Overview → Manage bot**.
+step requires a dedicated bot for each additional workspace. Enter its BotFather
+token and verify the displayed username. Members message that bot to reach the
+workspace. Rotate its token from **Overview → Manage bot**.
 Operators can cancel before creating the workspace or finish GitHub connection later in the
 admin panel.
 After activation, the web administrator can share a single-account invite link,

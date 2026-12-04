@@ -141,7 +141,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         );
       }
       case "settings": {
-        const deployment = await store.deployment();
+        const deployment = await store.deployment(undefined, {
+          workspaceId: validId(c.req.param("id")),
+        });
         return c.json({
           version: w.version,
           settings: w.settings,
@@ -162,7 +164,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         return c.json({ version: w.memberVersion, ...take(members) });
       }
       case "access-requests": {
-        const deployment = await store.deployment();
+        const deployment = await store.deployment(undefined, {
+          workspaceId: validId(c.req.param("id")),
+        });
         return c.json({
           version: w.memberVersion,
           items: (w.accessRequests ?? []).filter((r) => r.status === "pending"),
@@ -236,7 +240,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         );
       case "threads": {
         const page = historyPage.parse(c.req.query());
-        const deployment = await store.deployment();
+        const deployment = await store.deployment(undefined, {
+          workspaceId: validId(c.req.param("id")),
+        });
         return c.json({
           mode: actor === w.operatorId ? "operator" : "member",
           ...threadSummaries(
@@ -325,7 +331,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
           );
           if (request.status === "approved")
             await sql.query(
-              "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO NOTHING",
+              "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO NOTHING",
               [request.actor, w.id],
             );
           return request;
@@ -418,7 +424,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     );
   });
   app.post("/api/admin/workspaces/:id/chats/link-token", async (c) => {
-    const deployment = await store.deployment();
+    const deployment = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     requireThat(deployment.bot, "bot_not_configured", 409);
     const bot = deployment.bot;
     return c.json(
@@ -431,7 +439,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     workspaceActor(w, c.get("session").admin);
     const chat = w.chats.find((chat) => chat.id === c.req.param("chat"));
     requireThat(chat, "not_found", 404);
-    const deployment = await store.deployment();
+    const deployment = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     return c.json({
       revision: chat.repositoryRevision ?? 0,
       binding: chat.repository,
@@ -460,7 +470,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
       .parse(await c.req.json());
     await store.change(validId(c.req.param("id")), async (w, sql) => {
       const actor = workspaceActor(w, c.get("session").admin);
-      const deployment = await store.deployment(sql);
+      const deployment = await store.deployment(sql, {
+        workspaceId: validId(c.req.param("id")),
+      });
       requireThat(deployment.bot, "bot_not_configured", 409);
       const changed = saveGroupRepository(
         w,
@@ -519,7 +531,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     workspaceActor(w, c.get("session").admin);
     const linkedChat = w.chats.find((chat) => chat.id === c.req.param("chat"));
     requireThat(linkedChat, "not_found", 404);
-    const deployment = await store.deployment();
+    const deployment = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     requireThat(deployment.bot, "bot_not_configured", 409);
     const client = await setup.client(deployment);
     const visibleAll = await groupVisibility(
@@ -599,7 +613,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         })
         .strict()
         .parse(await c.req.json());
-      const d = await store.deployment();
+      const d = await store.deployment(undefined, {
+        workspaceId: validId(c.req.param("id")),
+      });
       return c.json(
         await change(c, (w, actor) =>
           workflowAction(
@@ -876,7 +892,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     const actor = workspaceActor(w, c.get("session").admin);
     const id = threadKey.parse(c.req.param("thread"));
     const page = historyPage.parse(c.req.query());
-    const deployment = await store.deployment();
+    const deployment = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     return c.json({
       mode: actor === w.operatorId ? "operator" : "member",
       ...threadDetail(w, id, page.offset, page.limit, deployment.bot?.username),
@@ -910,7 +928,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
       })
       .strict()
       .parse(await c.req.json());
-    const d = await store.deployment();
+    const d = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     requireThat(d.active && !d.paused, "deployment_inactive", 409);
     return c.json(
       await change(c, (w, actor) =>
@@ -930,7 +950,9 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     ),
   );
   app.post("/api/admin/workspaces/:id/runs/:run/retry", async (c) => {
-    const d = await store.deployment();
+    const d = await store.deployment(undefined, {
+      workspaceId: validId(c.req.param("id")),
+    });
     return c.json(
       await change(c, (w, actor) => {
         const r = visibleRuns(w, actor).find(

@@ -63,7 +63,7 @@ export class MemoryService {
   ) {}
 
   async tick(workspaceId: string, shutdown?: AbortSignal) {
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, { workspaceId });
     if (!deployment.active || deployment.paused || shutdown?.aborted) return;
     const job = await this.store.change(workspaceId, (w) =>
       claimMemoryJob(w, Date.now(), this.idleMs),
@@ -98,7 +98,7 @@ export class MemoryService {
     let phaseHash = job.inputHash;
     const guard = async () => {
       signal.throwIfAborted();
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId });
       requireThat(
         d.active && !d.paused && d.bot?.id === job.scope.botId,
         "memory_job_revoked",

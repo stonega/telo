@@ -261,7 +261,7 @@ export class SkillExtractionService {
   }
 
   async tick(workspaceId: string, shutdown?: AbortSignal) {
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, { workspaceId });
     if (!deployment.active || deployment.paused || shutdown?.aborted) return;
 
     const preview = await this.store.read(workspaceId);
@@ -323,7 +323,7 @@ export class SkillExtractionService {
 
     const guard = async () => {
       signal.throwIfAborted();
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId });
       requireThat(d.active && !d.paused, "skill_extract_job_revoked", 409);
       await this.store.change(workspaceId, (w) => {
         current(w);
@@ -338,7 +338,7 @@ export class SkillExtractionService {
     try {
       await guard();
       const w = await this.store.read(workspaceId);
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId });
       const parent = job.runId
         ? w.runs.find((r) => r.id === job.runId)
         : undefined;

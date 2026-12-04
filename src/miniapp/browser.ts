@@ -27,7 +27,14 @@ export function browserMiniRoutes(
   app.post("/*", async (c) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
-    const deployment = await store.deployment();
+    const input = request.parse(await c.req.json());
+    const hex = input.reference.slice(8),
+      workspaceId = z
+        .uuid()
+        .parse(
+          `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
+        );
+    const deployment = await store.deployment(undefined, { workspaceId });
     requireThat(
       c.req.header("origin") === deploymentOrigin(deployment, origin),
       "origin_denied",
@@ -41,17 +48,11 @@ export function browserMiniRoutes(
       "miniapp_unavailable",
       503,
     );
-    const input = request.parse(await c.req.json());
+
     const identity = telegramIdentity(
       input.initData,
       decrypt(key, "bot", deployment.credentials.bot),
     );
-    const hex = input.reference.slice(8),
-      workspaceId = z
-        .uuid()
-        .parse(
-          `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
-        );
     const owner = { workspaceId, actor: identity.actor };
     // No cookie, model-supplied actor, admin role or unchecked start parameter authorizes this route.
     await service

@@ -76,7 +76,7 @@ export class DeliveryWorker {
   }
 
   async send(workspaceId: string, id: string) {
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, { workspaceId });
     if (deployment.paused) return;
     const intent = await this.store.change(workspaceId, async (w, sql) => {
       const d = w.deliveries.find((d) => d.id === id);
@@ -195,7 +195,9 @@ export class DeliveryWorker {
         : await this.store.read(workspaceId);
       if (!current) return;
       if (intent.privateTopicFallback) {
-        const freshDeployment = await this.store.deployment();
+        const freshDeployment = await this.store.deployment(undefined, {
+          workspaceId,
+        });
         if (
           !freshDeployment.active ||
           freshDeployment.paused ||
@@ -209,7 +211,8 @@ export class DeliveryWorker {
       }
       if (intent.repositoryMenu)
         requireThat(
-          intent.botId === (await this.store.deployment()).bot?.id,
+          intent.botId ===
+            (await this.store.deployment(undefined, { workspaceId })).bot?.id,
           "delivery_revoked",
           403,
         );
@@ -310,11 +313,13 @@ export class DeliveryWorker {
         current,
         intent,
         deployment.bot?.id,
-        async () => (await this.store.deployment()).bot?.id,
+        async () =>
+          (await this.store.deployment(undefined, { workspaceId })).bot?.id,
       );
       if (intent.editOf)
         requireThat(
-          (await this.store.deployment()).bot?.id === intent.botId &&
+          (await this.store.deployment(undefined, { workspaceId })).bot?.id ===
+            intent.botId &&
             this.editTarget(current, intent, intent.botId)?.remoteId ===
               intent.remoteId,
           "delivery_revoked",

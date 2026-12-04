@@ -146,7 +146,7 @@ export class Ingress {
     action: string,
     args: string,
   ) {
-    const d = await this.store.deployment(sql);
+    const d = await this.store.deployment(sql, { workspaceId: w.id });
     requireThat(d.active && !d.paused && d.bot, "deployment_paused", 409);
     const source = w.messages.find(
       (m) =>
@@ -192,18 +192,36 @@ export class Ingress {
     if (action === "correct")
       requireThat(args.startsWith("save "), "invalid_request");
     if (action === "workspace") {
+      if (d.telegramWorkspaceId) {
+        requireThat(
+          run.chatId === run.actor && (!args || args === w.id),
+          "access_denied",
+          403,
+        );
+        return { workspaces: [{ id: w.id, name: w.settings.name }] };
+      }
       requireThat(run.chatId === run.actor, "use_private_chat", 403);
       if (!args) {
         const choices = await sql.query(
-          "SELECT id,data->'settings'->>'name' AS name FROM workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
+          "SELECT id,data->'settings'->>'name' AS name FROM legacy_telegram_workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
           [run.actor],
         );
         return { workspaces: choices.rows };
       }
+      requireThat(
+        (
+          await sql.query(
+            "SELECT 1 FROM legacy_telegram_workspaces WHERE id=$1",
+            [args],
+          )
+        ).rowCount,
+        "access_denied",
+        403,
+      );
       const target = await this.store.read(args, sql);
       authorize(target, run.actor);
       await sql.query(
-        "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+        "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
         [run.actor, target.id],
       );
       return {
@@ -273,8 +291,26 @@ export class Ingress {
       })),
     };
   }
-  async accept(update: Update) {
-    const d = await this.store.deployment();
+  async accept(
+    update: Update,
+    workspaceId?: string,
+    expectedCredential?: string,
+  ) {
+    const d = await this.store.deployment(
+      undefined,
+      workspaceId ? { workspaceId } : false,
+    );
+    requireThat(
+      d.telegramWorkspaceId === workspaceId,
+      "bot_not_configured",
+      503,
+    );
+    if (expectedCredential)
+      requireThat(
+        d.credentials.bot === expectedCredential,
+        "polling_credentials_changed",
+        409,
+      );
     requireThat(d.bot, "bot_not_configured", 503);
     const botId = d.bot.id;
     const msg = update.message;
@@ -483,7 +519,7 @@ export class Ingress {
           return { ignored: true };
         }
         await sql.query(
-          "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO NOTHING",
+          "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO NOTHING",
           [actor, workspace.id],
         );
         await sql.query(
@@ -641,7 +677,7 @@ export class Ingress {
     });
     if (update.callback_query) {
       try {
-        const client = await this.setup.client();
+        const client = await this.setup.client(d);
         const fallback = update.callback_query.data?.startsWith("google_")
           ? "accepted" in result && result.accepted
             ? ""
@@ -703,7 +739,7 @@ export class Ingress {
     }
     if (update.widget_query) {
       try {
-        await (await this.setup.client()).call("answerWidgetQuery", {
+        await (await this.setup.client(d)).call("answerWidgetQuery", {
           widget_query_id: update.widget_query.id,
           data:
             "widgetQueryData" in result &&
@@ -745,7 +781,7 @@ export class Ingress {
         d.bot?.id,
         u.update_id,
         String(from.id),
-        w?.id ?? null,
+        w?.id ?? d.telegramWorkspaceId ?? null,
         chatId,
         message.message_thread_id ?? null,
       ],
@@ -766,6 +802,34 @@ export class Ingress {
       u.callback_query?.message?.chat ??
       u.widget_query?.chat;
     const cmd = message && d.bot ? command(message, d.bot) : undefined;
+    if (d.telegramWorkspaceId) {
+      const w = await this.store.read(d.telegramWorkspaceId, sql, true);
+      if (w.deletion) return;
+      const selection = u.callback_query?.data?.startsWith("workspace:")
+        ? u.callback_query.data.slice(10)
+        : cmd?.name === "workspace"
+          ? cmd.args
+          : undefined;
+      if (selection && selection !== w.id) return;
+      if (cmd?.name === "start" && cmd.args.startsWith("access_")) {
+        const claim = cmd.args.slice(7);
+        if (
+          claim !== w.id &&
+          (!d.bot ||
+            this.setup.accessLinks.resolve(claim, d.bot.id)?.workspaceId !==
+              w.id)
+        )
+          return;
+      }
+      if (
+        c &&
+        c.type !== "private" &&
+        cmd?.name !== "link" &&
+        !w.chats.some((chat) => chat.id === String(c.id) && chat.active)
+      )
+        return;
+      return w;
+    }
     let id: string | undefined;
     if (
       u.callback_query?.data?.startsWith("workspace:") &&
@@ -777,10 +841,19 @@ export class Ingress {
     ) {
       const selectedId = u.callback_query.data.slice(10);
       requireThat(/^[0-9a-f-]{36}$/.test(selectedId), "invalid_request");
+      if (
+        !(
+          await sql.query(
+            "SELECT 1 FROM legacy_telegram_workspaces WHERE id=$1",
+            [selectedId],
+          )
+        ).rowCount
+      )
+        return;
       const selected = await this.store.read(selectedId, sql, true);
       authorize(selected, String(actor));
       await sql.query(
-        "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+        "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
         [String(actor), selected.id],
       );
       return selected;
@@ -803,7 +876,7 @@ export class Ingress {
         ? Buffer.from(key, "base64url").toString("hex")
         : key;
       const row = await sql.query<{ id: string }>(
-        "SELECT id FROM workspaces WHERE data->'googleUsers'->$1->$2->>$3=$4 AND NOT (data ? 'deletion') FOR UPDATE",
+        "SELECT id FROM legacy_telegram_workspaces WHERE data->'googleUsers'->$1->$2->>$3=$4 AND NOT (data ? 'deletion') FOR UPDATE",
         [
           String(actor),
           confirmation ? "flow" : "properties",
@@ -826,7 +899,7 @@ export class Ingress {
           this.setup.accessLinks.resolve(requestedId, d.bot.id)?.workspaceId;
       if (!workspaceId) return;
       const row = await sql.query<{ id: string }>(
-        "SELECT id FROM workspaces WHERE id=$1 AND NOT (data ? 'deletion') FOR UPDATE",
+        "SELECT id FROM legacy_telegram_workspaces WHERE id=$1 AND NOT (data ? 'deletion') FOR UPDATE",
         [workspaceId],
       );
       return row.rows[0]?.id
@@ -840,7 +913,7 @@ export class Ingress {
     ) {
       const digest = hash(cmd.args.slice(7));
       const rows = await sql.query(
-        "SELECT id FROM workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'tokens') t WHERE t->>'hash'=$1 AND t->>'kind'='identity')",
+        "SELECT id FROM legacy_telegram_workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'tokens') t WHERE t->>'hash'=$1 AND t->>'kind'='identity')",
         [digest],
       );
       id = rows.rows[0]?.id;
@@ -848,14 +921,14 @@ export class Ingress {
       const digest = hash(cmd.args);
       id = (
         await sql.query(
-          "SELECT id FROM workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'tokens') t WHERE t->>'hash'=$1 AND t->>'kind'='group')",
+          "SELECT id FROM legacy_telegram_workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'tokens') t WHERE t->>'hash'=$1 AND t->>'kind'='group')",
           [digest],
         )
       ).rows[0]?.id;
     } else if (c && c.type !== "private")
       id = (
         await sql.query(
-          "SELECT workspace_id FROM chat_bindings WHERE chat_id=$1",
+          "SELECT workspace_id FROM chat_bindings JOIN legacy_telegram_workspaces w ON w.id=workspace_id WHERE chat_id=$1",
           [String(c.id)],
         )
       ).rows[0]?.workspace_id;
@@ -866,23 +939,32 @@ export class Ingress {
           cmd.args,
         )
       ) {
+        if (
+          !(
+            await sql.query(
+              "SELECT 1 FROM legacy_telegram_workspaces WHERE id=$1",
+              [cmd.args],
+            )
+          ).rowCount
+        )
+          return;
         const target = await this.store.read(cmd.args, sql);
         if (!eligible(target, String(actor))) return undefined;
         await sql.query(
-          "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+          "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
           [String(actor), target.id],
         );
         id = target.id;
       } else
         id = (
           await sql.query(
-            "SELECT workspace_id FROM telegram_selections WHERE actor=$1",
+            "SELECT workspace_id FROM telegram_selections JOIN legacy_telegram_workspaces w ON w.id=workspace_id WHERE actor=$1",
             [String(actor)],
           )
         ).rows[0]?.workspace_id;
       if (!id) {
         const rows = await sql.query(
-          "SELECT id FROM workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
+          "SELECT id FROM legacy_telegram_workspaces WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'id'=$1 AND m->>'active'='true') ORDER BY id",
           [String(actor)],
         );
         if (rows.rows.length === 1) id = rows.rows[0]?.id;
@@ -890,7 +972,7 @@ export class Ingress {
       if (!id && c?.type === "private") {
         // Only infer a tenant when there is exactly one configured workspace.
         const rows = await sql.query(
-          "SELECT id FROM workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'role'='owner' AND m->>'active'='true') LIMIT 2",
+          "SELECT id FROM legacy_telegram_workspaces WHERE NOT (data ? 'deletion') AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'role'='owner' AND m->>'active'='true') LIMIT 2",
         );
         if (rows.rows.length === 1) id = rows.rows[0]?.id;
       }
@@ -968,7 +1050,7 @@ export class Ingress {
       ]);
       await sql.query("DELETE FROM sessions WHERE admin_id=$1", [admin.id]);
       await sql.query(
-        "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+        "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
         [actor, w.id],
       );
       w.tokens = w.tokens.filter((t) => t !== entry);

@@ -229,7 +229,9 @@ export function codingExtension(
           }),
           execute: async (_id, args) =>
             operate(async (w, sql) => {
-              const deployment = await store.deployment(sql);
+              const deployment = await store.deployment(sql, {
+                workspaceId: w.id,
+              });
               requireThat(deployment.bot, "bot_not_configured", 409);
               const referenceRepositoryIds = Array.isArray(
                 args.referenceRepositoryIds,
@@ -335,7 +337,9 @@ export function codingExtension(
               args.repositoryId !== undefined &&
               Number(args.repositoryId) !== task.payload.repositoryId
             ) {
-              const deployment = await store.deployment(sql);
+              const deployment = await store.deployment(sql, {
+                workspaceId: w.id,
+              });
               requireThat(
                 deployment.bot?.id === task.botId,
                 "coding_bot_changed",

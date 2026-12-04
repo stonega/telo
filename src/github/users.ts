@@ -145,7 +145,11 @@ export class GitHubUsers {
         authorize(current, row.actor);
         requireThat(
           current.github?.revision === row.connection_revision &&
-            (await this.store.deployment(sql)).bot?.id === row.bot_id,
+            (
+              await this.store.deployment(sql, {
+                workspaceId: row.workspace_id,
+              })
+            ).bot?.id === row.bot_id,
           "github_connection_changed",
           409,
         );

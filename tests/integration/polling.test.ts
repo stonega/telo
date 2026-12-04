@@ -13,6 +13,8 @@ import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
 import { type Admin, settingsSchema } from "../../src/domain.ts";
 import { deliverAccessHelp } from "../../src/jobs/control.ts";
+import { DeliveryWorker } from "../../src/jobs/delivery.ts";
+import { taskReference } from "../../src/miniapp/auth.ts";
 import { encrypt } from "../../src/setup/credentials.ts";
 import { SetupService } from "../../src/setup/service.ts";
 import {
@@ -22,8 +24,9 @@ import {
 } from "../../src/telegram/client.ts";
 import { TelegramPoller } from "../../src/telegram/polling.ts";
 import { requestAccess } from "../../src/workspaces/access-requests.ts";
-import { newWorkspace } from "../../src/workspaces/service.ts";
+import { deliver, newWorkspace } from "../../src/workspaces/service.ts";
 import { workspace } from "../fixtures.ts";
+import { signedMiniAppData } from "../miniapp-fixture.ts";
 
 const rootUrl = process.env.TEST_DATABASE_URL;
 (rootUrl ? describe : describe.skip)(
@@ -152,6 +155,319 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         },
       };
     }
+    function botFixture(mode: "webhook" | "polling") {
+      const received: {
+        bot: string;
+        method: string;
+        params: Record<string, unknown>;
+      }[] = [];
+      const urls = new Map<string, string>();
+      const responses = new Map<string, unknown[]>();
+      const service = new SetupService(
+        store,
+        key,
+        "https://example.test",
+        (token) => ({
+          async call<T>(method: string, params: Record<string, unknown> = {}) {
+            const bot = token.split(":")[0] ?? "";
+            received.push({ bot, method, params });
+            if (method === "getMe")
+              return {
+                id: Number(bot),
+                is_bot: true,
+                username: `fixture_${bot}_bot`,
+              } as T;
+            if (method === "getUpdates") return (responses.get(bot) ?? []) as T;
+            if (method === "setWebhook") urls.set(bot, String(params.url));
+            if (method === "getWebhookInfo")
+              return { url: urls.get(bot) ?? "" } as T;
+            if (method === "sendMessage") return { message_id: 88 } as T;
+            return true as T;
+          },
+        }),
+        mode,
+      );
+      return { service, received, urls, responses };
+    }
+    async function additional(service: SetupService, name: string) {
+      return (
+        await service.createWorkspace(
+          admin,
+          settingsSchema.parse({ name, timezone: "UTC" }),
+        )
+      ).id;
+    }
+    const credential = (bot: string, version = 1) => ({
+      version,
+      botToken: `${bot}:fixture-workspace-bot-local-use-only`,
+    });
+    test("a bot identity can be claimed by one workspace, including concurrent saves and rotations", async () => {
+      const { service, received } = botFixture("webhook");
+      await seed();
+      const [a, b] = await Promise.all([
+        additional(service, "First dedicated"),
+        additional(service, "Second dedicated"),
+      ]);
+      await expect(
+        service.saveWorkspaceBot(
+          { ...admin, id: randomUUID() },
+          a,
+          credential("500"),
+        ),
+      ).rejects.toThrow("access_denied");
+      expect(received).toHaveLength(0);
+      await expect(
+        service.saveWorkspaceBot(admin, a, credential("999")),
+      ).rejects.toThrow("telegram_bot_already_assigned");
+      const claims = await Promise.allSettled(
+        [a, b].map((id) =>
+          service.saveWorkspaceBot(admin, id, credential("500")),
+        ),
+      );
+      expect(
+        claims.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(
+        claims.find((result) => result.status === "rejected"),
+      ).toMatchObject({ reason: { code: "telegram_bot_already_assigned" } });
+      const winner = claims[0]?.status === "fulfilled" ? a : b;
+      const loser = winner === a ? b : a;
+      expect(
+        (await store.deployment(undefined, { workspaceId: loser })).credentials
+          .bot,
+      ).toBeUndefined();
+      await expect(
+        service.saveWorkspaceBot(admin, winner, credential("501", 2)),
+      ).rejects.toThrow("workspace_bot_identity_locked");
+      await expect(
+        service.saveWorkspaceBot(admin, winner, credential("500", 1)),
+      ).rejects.toThrow("version_conflict");
+      await service.saveWorkspaceBot(admin, winner, {
+        version: 2,
+        botToken: "500:rotated-fixture-token-for-local-use",
+      });
+      const progress = await service.progress(admin);
+      expect(
+        progress.workspaces.find((w) => w.id === winner)?.telegram,
+      ).toMatchObject({ version: 3, bot: { id: "500" } });
+      expect(JSON.stringify(progress)).not.toContain("rotated-fixture");
+      expect((await store.deployment()).bot?.id).toBe("999");
+    });
+    test("webhooks isolate secrets, private messages, access buttons and outbound deliveries by workspace bot", async () => {
+      const { service, received, urls } = botFixture("webhook");
+      const original = await seed(false);
+      const a = await additional(service, "Private Alpha");
+      const b = await additional(service, "Private Beta");
+      const bindings = [
+        [a, "501"],
+        [b, "502"],
+      ] as const;
+      const app = createApp(store, service, "https://example.test");
+      const post = (path: string, secret: string, update: unknown) =>
+        app.request(path, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-telegram-bot-api-secret-token": secret,
+          },
+          body: JSON.stringify(update),
+        });
+      for (const [id, bot] of bindings) {
+        await service.saveWorkspaceBot(admin, id, credential(bot));
+        await service.allowMember(
+          admin,
+          id,
+          "101",
+          (await store.read(id)).memberVersion,
+        );
+        await service.register(admin, id);
+        expect(urls.get(bot)).toBe(
+          `https://example.test/telegram/webhook/${id}`,
+        );
+        expect(
+          (await store.deployment(undefined, { workspaceId: id })).active,
+        ).toBe(true);
+      }
+      const secretA = await service.webhookSecret(a);
+      const secretB = await service.webhookSecret(b);
+      if (!secretA || !secretB)
+        throw new Error("Missing workspace webhook secrets");
+      expect(secretA).not.toBe(secretB);
+      expect(
+        (
+          await post(
+            `/telegram/webhook/${b}`,
+            secretA,
+            message(31, "wrong secret"),
+          )
+        ).status,
+      ).toBe(401);
+      expect(
+        (await post("/telegram/webhook", secretB, message(31, "wrong secret")))
+          .status,
+      ).toBe(401);
+      expect(
+        (
+          await post(
+            `/telegram/webhook/${original.id}`,
+            "test-webhook-secret",
+            message(31, "wrong path"),
+          )
+        ).status,
+      ).toBe(401);
+      for (const [id, bot] of bindings) {
+        const secret = id === a ? secretA : secretB;
+        const path = `/telegram/webhook/${id}`;
+        const update = message(31, `/ask private ${bot}`);
+        expect(await (await post(path, secret, update)).json()).toMatchObject({
+          accepted: true,
+        });
+        expect(await (await post(path, secret, update)).json()).toMatchObject({
+          duplicate: true,
+        });
+        const w = await store.read(id);
+        expect(w.runs).toHaveLength(1);
+        expect(w.runs[0]).toMatchObject({
+          actor: "101",
+          task: `private ${bot}`,
+        });
+        expect(
+          w.threads?.find((t) => t.id === w.runs[0]?.threadId)?.botId,
+        ).toBe(bot);
+        const delivery = await store.change(id, (current) =>
+          deliver(current, "101", "101", `Reply from ${bot}`),
+        );
+        await new DeliveryWorker(store, service).send(id, delivery);
+        expect(
+          received
+            .filter((c) => c.params.text === `Reply from ${bot}`)
+            .map((c) => c.bot),
+        ).toEqual([bot]);
+      }
+      const callback = (target: string) => ({
+        id: "cb",
+        from: { id: 303, is_bot: false },
+        message: {
+          message_id: 3,
+          date: 1,
+          chat: { id: 303, type: "private" },
+          from: { id: 501, is_bot: true },
+        },
+        data: `request_access:${target}`,
+      });
+      await post(`/telegram/webhook/${a}`, secretA, {
+        update_id: 32,
+        callback_query: callback(b),
+      });
+      await post(`/telegram/webhook/${a}`, secretA, {
+        update_id: 33,
+        callback_query: callback(a),
+      });
+      expect((await service.access(admin, b)).requests).toHaveLength(0);
+      expect((await service.access(admin, a)).requests).toMatchObject([
+        { actor: "303" },
+      ]);
+      expect(
+        received
+          .filter((c) => c.method === "answerCallbackQuery")
+          .map((c) => c.bot),
+      ).toEqual(["501", "501"]);
+      expect((await store.read(original.id)).runs).toHaveLength(0);
+    });
+    test("Mini App launch data is verified with the target workspace bot", async () => {
+      const { service } = botFixture("webhook");
+      await seed();
+      const a = await additional(service, "Mini App Alpha");
+      const b = await additional(service, "Mini App Beta");
+      for (const [id, bot] of [
+        [a, "701"],
+        [b, "702"],
+      ] as const) {
+        await service.saveWorkspaceBot(admin, id, credential(bot));
+        await service.register(admin, id);
+        await service.allowMember(
+          admin,
+          id,
+          "101",
+          (await store.read(id)).memberVersion,
+        );
+      }
+      const origin = "https://example.test";
+      const app = createApp({
+        store,
+        setup: service,
+        origin,
+        encryptionKey: key,
+      });
+      const request = (path: string, initData: string, reference: string) =>
+        app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ initData, reference }),
+        });
+      const signedA = signedMiniAppData(credential("701").botToken);
+      const signedB = signedMiniAppData(credential("702").botToken);
+      const task = taskReference(b, randomUUID());
+      const browser = `browser_${b.replaceAll("-", "")}`;
+      expect((await request("/mini-api/history", signedA, task)).status).toBe(
+        401,
+      );
+      expect((await request("/mini-api/history", signedB, task)).status).toBe(
+        404,
+      );
+      expect(
+        (await request("/mini-api/browser/view", signedA, browser)).status,
+      ).toBe(401);
+      expect(
+        (await request("/mini-api/browser/view", signedB, browser)).status,
+      ).toBe(200);
+    });
+    test("polling the original and a dedicated bot keeps independent offsets and destinations for the same actor", async () => {
+      const { service, responses } = botFixture("polling");
+      const original = await seed(false);
+      const extra = await additional(service, "Second polling bot");
+      await service.saveWorkspaceBot(admin, extra, credential("503"));
+      const receiver = new TelegramPoller(store, service);
+      for (const [id, scope] of [
+        [original.id, undefined],
+        [extra, extra],
+      ] as const) {
+        await service.allowMember(
+          admin,
+          id,
+          "101",
+          (await store.read(id)).memberVersion,
+        );
+        await receiver.pollOnce(signal(), scope, 0);
+        expect(await service.autoActivate(admin.id, scope)).toBe(true);
+      }
+      responses.set("999", [message(14, "/ask first")]);
+      responses.set("503", [
+        message(14, "/ask second"),
+        message(25, "/ask second again"),
+      ]);
+      await Promise.all([
+        receiver.pollOnce(signal(), undefined, 0),
+        receiver.pollOnce(signal(), extra, 0),
+      ]);
+      expect((await store.read(original.id)).runs.map((r) => r.task)).toEqual([
+        "first",
+      ]);
+      expect((await store.read(extra)).runs.map((r) => r.task)).toEqual([
+        "second",
+        "second again",
+      ]);
+      expect(
+        (
+          await store.pool.query(
+            "SELECT bot_id,next_offset FROM telegram_polling ORDER BY bot_id",
+          )
+        ).rows,
+      ).toEqual([
+        { bot_id: "503", next_offset: "26" },
+        { bot_id: "999", next_offset: "15" },
+      ]);
+    });
     test("polls before activation, persists cursor across restart and deduplicates updates", async () => {
       updates = async () => [
         { update_id: 10 },

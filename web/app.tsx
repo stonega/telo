@@ -510,7 +510,10 @@ function Shell() {
                 )
               }
             />
-            <Route path="/admin/operations" element={<Operations />} />
+            <Route
+              path="/admin/operations"
+              element={<Operations key={chosen} workspaceId={chosen} />}
+            />
             <Route
               path="/admin/site"
               element={
@@ -519,7 +522,11 @@ function Shell() {
                     title="Site domain"
                     description="Set the public address for this admin panel and its connected services."
                   >
-                    <SiteDomain request={api} />
+                    <SiteDomain
+                      key={chosen}
+                      request={api}
+                      workspaceId={chosen}
+                    />
                   </Page>
                 ) : (
                   <Page title="Operator access required">

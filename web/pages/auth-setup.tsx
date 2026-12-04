@@ -170,7 +170,12 @@ export function Setup() {
   const otherTimeZones = (Intl.supportedValuesOf?.("timeZone") ?? []).filter(
     (zone) => !suggestedTimeZones.includes(zone),
   );
-  const connectedBot = data.credentials.bot ? data.bot : undefined;
+  const connection = workspace?.telegram;
+  const connectedBot = connection
+    ? connection.bot
+    : workspace && data.credentials.bot
+      ? data.bot
+      : undefined;
   const steps = [
     { id: "workspace", label: "Workspace", complete: !!workspace },
     { id: "model", label: "Model", complete: !!workspace?.chatModelConfigured },
@@ -379,24 +384,37 @@ export function Setup() {
           <h2>{connectedBot ? "Telegram connected" : "Connect Telegram"}</h2>
           {connectedBot ? (
             <p className="setup-bot-summary">
-              This workspace uses <strong>@{connectedBot.username}</strong>, the
-              Telegram bot shared by all workspaces on this deployment.
+              This workspace uses <strong>@{connectedBot.username}</strong>.
             </p>
-          ) : (
+          ) : workspace ? (
             <>
               <p className="muted">
-                {data.bot
-                  ? `Enter a BotFather token for @${data.bot.username}.`
-                  : "Enter the BotFather token for the bot all workspaces on this deployment will share."}
+                Create a new bot for {workspace.settings.name} in{" "}
+                <a
+                  href="https://t.me/BotFather"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @BotFather
+                </a>
+                , then enter its token here.
               </p>
               <TelegramCredentialForm
-                version={data.version}
+                key={workspace.id}
+                endpoint={
+                  connection
+                    ? `/api/setup/workspaces/${workspace.id}/telegram`
+                    : "/api/admin/operator/credentials"
+                }
+                version={connection?.version ?? data.version}
                 reload={reload}
                 onContinue={() => goToStep("github")}
                 saving={credentialSaving}
                 setSaving={setCredentialSaving}
               />
             </>
+          ) : (
+            <Notice>Save a workspace before connecting its bot.</Notice>
           )}
         </section>
       )}
@@ -471,7 +489,7 @@ export function Setup() {
           <button
             type="submit"
             form="setup-telegram-form"
-            disabled={credentialSaving}
+            disabled={credentialSaving || !workspace}
             aria-busy={credentialSaving}
           >
             {credentialSaving ? "Saving…" : "Continue to GitHub App"}
@@ -506,12 +524,14 @@ export function ModelSettings({ workspaceId }: { workspaceId: string }) {
   );
 }
 function TelegramCredentialForm({
+  endpoint,
   version,
   reload,
   onContinue,
   saving,
   setSaving,
 }: {
+  endpoint: string;
   version: number;
   reload: () => void;
   onContinue: () => void;
@@ -534,7 +554,7 @@ function TelegramCredentialForm({
         }
         setSaving(true);
         try {
-          await api("/api/admin/operator/credentials", "PUT", {
+          await api(endpoint, "PUT", {
             version,
             botToken: bot.trim(),
           });

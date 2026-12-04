@@ -139,13 +139,20 @@ export function createApp(
         : "ready";
     return c.json({ status }, status === "ready" ? 200 : 503);
   });
-  app.post("/telegram/webhook", async (c) => {
+  app.post("/telegram/webhook/:workspaceId?", async (c) => {
     requireThat(
       setup.telegramTransport === "webhook",
       "webhook_disabled_in_polling_mode",
       409,
     );
-    const secret = await setup.webhookSecret();
+    const workspaceId = c.req.param("workspaceId");
+    requireThat(
+      !workspaceId ||
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(workspaceId),
+      "unauthorized_webhook",
+      401,
+    );
+    const secret = await setup.webhookSecret(workspaceId);
     requireThat(
       secret &&
         equal(c.req.header("x-telegram-bot-api-secret-token") ?? "", secret),
@@ -153,7 +160,7 @@ export function createApp(
       401,
     );
     const update = updateSchema.parse(await c.req.json());
-    return c.json(await ingress.accept(update));
+    return c.json(await ingress.accept(update, workspaceId));
   });
   app.post("/browser-api/codex", async (c) => {
     c.header("Cache-Control", "no-store");

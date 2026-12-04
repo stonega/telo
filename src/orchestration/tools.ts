@@ -280,7 +280,7 @@ export function orchestrationTools(
             limit: 10,
           });
           requireThat(active.total < 10, "mission_capacity_reached", 429);
-          const deployment = await store.deployment(sql);
+          const deployment = await store.deployment(sql, { workspaceId: w.id });
           const goal = String(a.goal ?? r.task).trim();
           requireThat(goal.length > 0, "mission_goal_required");
           const cfg = workspaceAutonomy(w);
@@ -473,7 +473,7 @@ export function orchestrationTools(
             409,
           );
         } else {
-          const deployment = await store.deployment(sql);
+          const deployment = await store.deployment(sql, { workspaceId: w.id });
           const cfg = workspaceAutonomy(w);
           const repositoryId =
             r.repository?.id ?? r.groupRepository?.repositoryId;

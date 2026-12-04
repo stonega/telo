@@ -5,7 +5,26 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
-## Telegram setup for additional workspaces (2026-12-04)
+## Dedicated Telegram bots for new workspaces (2026-12-04)
+
+Each additional workspace has a separate bot registration, token, receiver and
+activation state. Setup verifies the identity with Telegram and enforces exclusive
+assignment. Existing workspaces continue to use the original bot. The worker,
+webhook receiver, outbound deliveries and Mini Apps resolve the bot by workspace.
+The polling and webhook integration fixtures exercise two bots with the same
+Telegram actor and update ID.
+
+The local candidate was verified against baseline `9998c73`. Changes to ingress,
+delivery and administration warranted a full browser run. All 499 scenarios
+passed. After extending the token-rotation assertions, all 17 admin scenarios
+also passed in both webhook and polling modes. The duplicate-bot error and
+saved identity were inspected at 390px and 1280px. With Bun 1.3.14 and disposable
+PostgreSQL, 1,923 tests passed and nine optional sandbox-image tests were skipped.
+Static checks, the production build, Compose validation and the Docker runtime
+contract passed. The built image migrated a fresh database and served healthy
+app, worker readiness and setup endpoints. Telegram interactions used fixtures.
+
+## Earlier shared-bot setup (superseded, 2026-12-04)
 
 The setup wizard shows the shared bot's username when a deployment already has
 a verified identity and a saved token. Continuing opens GitHub setup for the

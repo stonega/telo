@@ -32,7 +32,7 @@ import type { SearchConsoleService } from "../search-console/service.ts";
 export class TelegramPoller {
   private id = randomUUID();
   private ingress: Ingress;
-  private connected = false;
+  private connected = new Set<string>();
   constructor(
     private store: Store,
     private setup: SetupService,
@@ -51,10 +51,15 @@ export class TelegramPoller {
     );
   }
 
-  async pollOnce(signal: AbortSignal): Promise<void> {
+  async pollOnce(
+    signal: AbortSignal,
+    workspaceId?: string,
+    timeout = 25,
+  ): Promise<void> {
     requireThat(this.setup.telegramTransport === "polling", "polling_disabled");
     signal.throwIfAborted();
-    const d = await this.store.deployment();
+    const scope = workspaceId ? { workspaceId } : false;
+    const d = await this.store.deployment(undefined, scope);
     if (!d.bot || !d.credentials.bot) return;
     const botId = d.bot.id;
     const fingerprint = hash(d.credentials.bot);
@@ -99,7 +104,7 @@ export class TelegramPoller {
           "getUpdates",
           {
             ...(state?.offset == null ? {} : { offset: Number(state.offset) }),
-            timeout: 25,
+            timeout,
             limit: 100,
             allowed_updates: ALLOWED_UPDATES,
           },
@@ -108,13 +113,14 @@ export class TelegramPoller {
       );
       abort.throwIfAborted();
       requireThat(
-        (await this.store.deployment()).credentials.bot === d.credentials.bot,
+        (await this.store.deployment(undefined, scope)).credentials.bot ===
+          d.credentials.bot,
         "polling_credentials_changed",
         409,
       );
       for (const update of updates.sort((a, b) => a.update_id - b.update_id)) {
         abort.throwIfAborted();
-        await this.ingress.accept(update);
+        await this.ingress.accept(update, workspaceId, d.credentials.bot);
         abort.throwIfAborted();
         // Crash between acceptance and cursor save causes a replay; inbox deduplication handles it.
         await sql.query(
@@ -126,10 +132,13 @@ export class TelegramPoller {
         "UPDATE telegram_polling SET ready_at=now(), error=NULL, retry_at=NULL, owner_id=$2 WHERE bot_id=$1",
         [botId, this.id],
       );
-      if (!this.connected) this.store.log.write("telegram_polling_connected");
-      this.connected = true;
+      if (!this.connected.has(botId)) {
+        this.store.log.write("telegram_polling_connected", { workspaceId });
+        this.connected.add(botId);
+      }
       if (updates.length) this.store.log.write("telegram_updates_received");
     } catch (error) {
+      this.connected.delete(botId);
       if (locked && !connectionLost.signal.aborted) {
         await sql.query(
           "UPDATE telegram_polling SET ready_at=NULL, error=$2, retry_at=now()+($3 * interval '1 millisecond'), owner_id=$4 WHERE bot_id=$1",
@@ -158,16 +167,55 @@ export class TelegramPoller {
   }
 
   async run(signal: AbortSignal) {
+    // A long poll owns one database connection. Leave capacity for ingress and worker jobs.
+    const maxConcurrent = 3;
+    const running = new Map<string | undefined, Promise<void>>();
+    const nextPoll = new Map<string | undefined, number>();
     try {
       while (!signal.aborted) {
         let delay = 1000;
         try {
-          await this.pollOnce(signal);
-          await this.setup.autoActivate();
+          const scopes = [
+            undefined,
+            ...(await this.store.telegramWorkspaceIds()),
+          ];
+          const now = Date.now();
+          for (const scope of nextPoll.keys())
+            if (!scopes.includes(scope)) nextPoll.delete(scope);
+          // New and longest-waiting receivers get the next free slot.
+          const receivers = scopes
+            .map((workspaceId) => ({
+              workspaceId,
+              due: nextPoll.get(workspaceId) ?? 0,
+            }))
+            .sort((a, b) => a.due - b.due);
+          for (const { workspaceId, due } of receivers) {
+            if (running.size >= maxConcurrent || signal.aborted) break;
+            if (running.has(workspaceId) || due > now) continue;
+            const timeout = scopes.length <= maxConcurrent ? 25 : 0;
+            const poll = this.pollOnce(signal, workspaceId, timeout)
+              .then(() => this.setup.autoActivate(undefined, workspaceId))
+              .then(() => {
+                nextPoll.set(workspaceId, Date.now() + 1000);
+              })
+              .catch((error) => {
+                if (signal.aborted) return;
+                const retryDelayMs = pollingRetryDelay(error);
+                nextPoll.set(workspaceId, Date.now() + retryDelayMs);
+                this.store.log.write("telegram_polling_failed", {
+                  workspaceId,
+                  retryDelayMs,
+                  error: new Fault(pollingErrorCode(error)),
+                });
+              })
+              .finally(() => {
+                running.delete(workspaceId);
+              });
+            running.set(workspaceId, poll);
+          }
         } catch (error) {
           if (signal.aborted) break;
           delay = pollingRetryDelay(error);
-          this.connected = false;
           this.store.log.write("telegram_polling_failed", {
             error: new Fault(pollingErrorCode(error)),
             retryDelayMs: delay,
@@ -176,6 +224,7 @@ export class TelegramPoller {
         await sleep(delay, undefined, { signal }).catch(() => {});
       }
     } finally {
+      await Promise.all(running.values());
       await this.store.pool.query(
         "UPDATE telegram_polling SET ready_at=NULL WHERE owner_id=$1",
         [this.id],

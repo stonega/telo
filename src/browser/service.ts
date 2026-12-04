@@ -144,7 +144,9 @@ export class BrowserService {
     const initial = await this.store.read(owner.workspaceId);
     const guard = async () => {
       const w = await this.store.read(owner.workspaceId),
-        deployment = await this.store.deployment();
+        deployment = await this.store.deployment(undefined, {
+          workspaceId: owner.workspaceId,
+        });
       authorizeBrowserOwner(w, owner.actor, cleanup);
       requireThat(
         cleanup ||
@@ -305,7 +307,7 @@ export class BrowserService {
     const guard = async (phase: "active" | "waiting") => {
       const [w, d] = await Promise.all([
         this.store.read(owner.workspaceId),
-        this.store.deployment(),
+        this.store.deployment(undefined, { workspaceId: owner.workspaceId }),
       ]);
       authorizeBrowserOwner(w, owner.actor);
       requireThat(
@@ -356,7 +358,9 @@ export class BrowserService {
         409,
       );
     };
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, {
+      workspaceId: owner.workspaceId,
+    });
     requireThat(d.bot, "browser_consumer_unavailable", 503);
     const bot = d.bot;
     return {
@@ -1126,7 +1130,9 @@ export class BrowserService {
       });
       return;
     }
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, {
+      workspaceId: owner.workspaceId,
+    });
     if (!deployment.active || deployment.paused) return;
     state = await this.releaseFinishedLease(owner, state, signal);
     const input = state.input;

@@ -115,7 +115,7 @@ export class DevelopmentExecutor {
     checkDevelopment(w, task);
     requireThat(taskMemoryValid(w, task), "coding_memory_revoked", 409);
     requireThat(!w.settings.paused, "coding_workspace_paused", 409);
-    const deployment = await this.store.deployment(sql);
+    const deployment = await this.store.deployment(sql, { workspaceId: w.id });
     requireThat(
       deployment.active && !deployment.paused,
       "deployment_paused",

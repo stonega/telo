@@ -72,7 +72,7 @@ export class Executor {
     private chat = new Ingress(store, setup),
   ) {}
   async execute(workspaceId: string, runId: string, shutdown?: AbortSignal) {
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, { workspaceId });
     if (!deployment.active || deployment.paused) return;
     const extensionWorkspace = await this.store.read(workspaceId);
     const pluginRevision = extensionWorkspace.plugins?.revision ?? 0;
@@ -226,7 +226,7 @@ export class Executor {
     const LEASE_RENEWAL_INTERVAL_MS = 30_000;
     const guard = async () => {
       signal.throwIfAborted();
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId });
       requireThat(d.active && !d.paused, "deployment_paused", 409);
       if (claimed.searchProvider)
         await this.setup.search.current(claimed.searchProvider);
@@ -365,8 +365,8 @@ export class Executor {
       await guard();
       requireThat(
         !handedOff &&
-          (await this.store.deployment()).credentials.bot ===
-            deployment.credentials.bot,
+          (await this.store.deployment(undefined, { workspaceId })).credentials
+            .bot === deployment.credentials.bot,
         "run_revoked",
         409,
       );
@@ -660,7 +660,9 @@ export class Executor {
             () => this.setup.client(deployment),
             async () => {
               await guard();
-              const current = await this.store.deployment();
+              const current = await this.store.deployment(undefined, {
+                workspaceId,
+              });
               requireThat(
                 current.bot?.id === deployment.bot?.id &&
                   current.credentials.bot === deployment.credentials.bot,
@@ -771,7 +773,9 @@ export class Executor {
           () => this.setup.client(deployment),
           async () => {
             await guard();
-            const current = await this.store.deployment();
+            const current = await this.store.deployment(undefined, {
+              workspaceId,
+            });
             requireThat(
               current.bot?.id === deployment.bot?.id &&
                 current.credentials.bot === deployment.credentials.bot,

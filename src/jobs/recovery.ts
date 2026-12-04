@@ -7,11 +7,16 @@ import { audit, authorize } from "../workspaces/policy.ts";
 import { visibleRuns } from "../workspaces/service.ts";
 export async function recoverJobs(store: Store, boss: PgBoss) {
   const deployment = await store.deployment();
-  if (!deployment.active || deployment.paused) return;
+  if (deployment.paused) return;
   const rows = await store.pool.query(
     "SELECT id,workspace_id,target_id FROM outbox WHERE kind='run' AND dispatched_at IS NOT NULL",
   );
   for (const row of rows.rows) {
+    if (
+      !(await store.deployment(undefined, { workspaceId: row.workspace_id }))
+        .active
+    )
+      continue;
     const w = await store.read(row.workspace_id);
     const r = w.runs.find((r) => r.id === row.target_id);
     if (!r || !["queued", "running"].includes(r.status)) continue;

@@ -74,7 +74,9 @@ export class TaskConversationExecutor {
     );
     for (const actor of new Set(inputs.map((input) => input.actor)))
       checkDevelopment(w, task, actor);
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, {
+      workspaceId: task.workspaceId,
+    });
     requireThat(
       deployment.active &&
         !deployment.paused &&

@@ -18,8 +18,8 @@ function identity(d: Deployment) {
 
 /** Remove legacy menus once per worker/credential; chat actions authorize every request. */
 export class TelegramCommandMenu {
-  private registered?: string;
-  private retryAt = 0;
+  private registered = new Map<string, string>();
+  private retryAt = new Map<string, number>();
   private busy = false;
   constructor(
     private store: Store,
@@ -27,17 +27,25 @@ export class TelegramCommandMenu {
     private now = Date.now,
   ) {}
 
-  async sync(signal: AbortSignal) {
-    if (signal.aborted || this.busy || this.now() < this.retryAt) return;
+  async sync(signal: AbortSignal, workspaceId?: string) {
+    const scopeId = workspaceId ?? "";
+    if (
+      signal.aborted ||
+      this.busy ||
+      this.now() < (this.retryAt.get(scopeId) ?? 0)
+    )
+      return;
     this.busy = true;
     try {
-      const deployment = await this.store.deployment();
+      const botScope = workspaceId ? { workspaceId } : false;
+      const deployment = await this.store.deployment(undefined, botScope);
       const key = identity(deployment);
-      if (!key || this.registered === key) return;
+      if (!key || this.registered.get(scopeId) === key) return;
       const client = await this.setup.client(deployment);
       for (const scope of commandScopes) {
         signal.throwIfAborted();
-        if (identity(await this.store.deployment()) !== key) return;
+        if (identity(await this.store.deployment(undefined, botScope)) !== key)
+          return;
         await client.call(
           "deleteMyCommands",
           { scope, language_code: "" },
@@ -47,17 +55,19 @@ export class TelegramCommandMenu {
           },
         );
       }
-      if (identity(await this.store.deployment()) === key)
-        this.registered = key;
+      if (identity(await this.store.deployment(undefined, botScope)) === key)
+        this.registered.set(scopeId, key);
     } catch (error) {
-      this.retryAt =
+      this.retryAt.set(
+        scopeId,
         this.now() +
-        Math.max(
-          60000,
-          error instanceof TelegramError && error.disposition === "retry"
-            ? error.retryAfter * 1000
-            : 0,
-        );
+          Math.max(
+            60000,
+            error instanceof TelegramError && error.disposition === "retry"
+              ? error.retryAfter * 1000
+              : 0,
+          ),
+      );
       throw error;
     } finally {
       this.busy = false;

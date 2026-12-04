@@ -49,13 +49,19 @@ export function operatorRoutes(deps: AdminRouteDeps) {
     });
   });
   app.post("/api/admin/operator/bot-settings/sync", async (c) =>
-    c.json(await setup.syncBotSettings(c.get("session").admin)),
+    c.json(
+      await setup.syncBotSettings(
+        c.get("session").admin,
+        z.uuid().optional().parse(c.req.query("workspace")),
+      ),
+    ),
   );
   app.put("/api/admin/operator/bot-settings", async (c) =>
     c.json(
       await setup.saveBotSettings(
         c.get("session").admin,
         botSettingsSchema.parse(await c.req.json()),
+        z.uuid().optional().parse(c.req.query("workspace")),
       ),
     ),
   );

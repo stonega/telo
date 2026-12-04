@@ -902,6 +902,8 @@ export interface DeploymentBot {
   hasTopicSidebar?: boolean;
 }
 export interface Deployment extends ModelOptions {
+  /** Present only on a runtime view of a dedicated workspace bot. */
+  telegramWorkspaceId?: string;
   searchProviders?: SearchProvider[];
   transcriptionProviders?: TranscriptionProvider[];
   modelProviders?: ModelProvider[];

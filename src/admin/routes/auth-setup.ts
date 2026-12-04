@@ -85,12 +85,22 @@ export function authSetupRoutes(deps: AdminRouteDeps) {
     return c.json(result);
   });
   app.get("/api/admin/operator/site", async (c) =>
-    c.json(await site.view(c.get("session").admin, setup.telegramTransport)),
+    c.json(
+      await site.view(
+        c.get("session").admin,
+        setup.telegramTransport,
+        z.uuid().optional().parse(c.req.query("workspace")),
+      ),
+    ),
   );
   app.put("/api/admin/operator/site", async (c) => {
     await site.save(c.get("session").admin, await c.req.json());
     return c.json(
-      await site.view(c.get("session").admin, setup.telegramTransport),
+      await site.view(
+        c.get("session").admin,
+        setup.telegramTransport,
+        z.uuid().optional().parse(c.req.query("workspace")),
+      ),
     );
   });
   app.post("/api/admin/auth/logout", async (c) => {
@@ -104,6 +114,26 @@ export function authSetupRoutes(deps: AdminRouteDeps) {
   });
   app.get("/api/setup/progress", async (c) =>
     c.json(await setup.progress(c.get("session").admin)),
+  );
+  app.put("/api/setup/workspaces/:id/telegram", async (c) => {
+    const input = credentialsSchema
+      .pick({ version: true, botToken: true })
+      .required()
+      .strict()
+      .parse(await c.req.json());
+    requireThat(input.botToken, "invalid_request");
+    return c.json(
+      await setup.saveWorkspaceBot(
+        c.get("session").admin,
+        validId(c.req.param("id")),
+        input,
+      ),
+    );
+  });
+  app.post("/api/setup/workspaces/:id/telegram/webhook", async (c) =>
+    c.json(
+      await setup.register(c.get("session").admin, validId(c.req.param("id"))),
+    ),
   );
   app.get("/api/admin/operator/model-providers", async (c) =>
     c.json(await setup.models.catalog(c.get("session").admin)),

@@ -119,7 +119,9 @@ export class DeliveryPolicyRegistry {
       workspace,
       delivery,
       deployment: () => {
-        cachedDeployment ??= store.deployment(sql);
+        cachedDeployment ??= store.deployment(sql, {
+          workspaceId: workspace.id,
+        });
         return cachedDeployment;
       },
     };

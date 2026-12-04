@@ -274,7 +274,7 @@ export async function workspaceOverview(
 
   const [deployment, tasks, missionsPage, queues, usage7dRaw] =
     await Promise.all([
-      store.deployment(),
+      store.deployment(undefined, { workspaceId: w.id }),
       operatorView ? taskList(store.pool, w.id) : Promise.resolve([]),
       missionList(store.pool, w.id, { limit: 25, offset: 0 }),
       listRepoQueues(store.pool, w, operatorOnly),

@@ -414,7 +414,39 @@ export class Store {
       throw new Fault("browser_private_storage_unavailable", 503);
     this.privateStateKey = key;
   }
-  async deployment(sql: Sql = this.pool, lock = false): Promise<Deployment> {
+  async deployment(
+    sql: Sql = this.pool,
+    options: boolean | { workspaceId: string } = false,
+  ): Promise<Deployment> {
+    if (typeof options === "object") {
+      const {
+        rows: [row],
+      } = await sql.query(
+        `SELECT d.data, w.data ? 'deletion' AS deleted, b.workspace_id, b.bot, b.credential, b.webhook_secret,
+                b.webhook_ready, b.active, b.version
+         FROM deployment d CROSS JOIN workspaces w
+         LEFT JOIN workspace_telegram_bots b ON b.workspace_id=w.id
+         WHERE w.id=$1 AND d.id=true`,
+        [options.workspaceId],
+      );
+      if (!row) throw new Fault("not_found", 404);
+      const d: Deployment = row.data;
+      if (!row.workspace_id) return d;
+      delete d.credentials.bot;
+      delete d.credentials.webhook;
+      if (!row.deleted && row.credential) d.credentials.bot = row.credential;
+      if (!row.deleted && row.webhook_secret)
+        d.credentials.webhook = row.webhook_secret;
+      return {
+        ...d,
+        telegramWorkspaceId: row.workspace_id,
+        bot: row.bot ?? undefined,
+        active: !row.deleted && row.active,
+        webhookReady: !row.deleted && row.webhook_ready,
+        version: row.version,
+      };
+    }
+    const lock = options;
     const row = (
       await sql.query(
         "SELECT data FROM deployment WHERE id=true" +
@@ -425,9 +457,18 @@ export class Store {
     return row.data;
   }
   async saveDeployment(sql: Sql, value: Deployment) {
+    if (value.telegramWorkspaceId)
+      throw new Fault("workspace_bot_in_global_save", 500);
     await sql.query("UPDATE deployment SET data=$1 WHERE id=true", [
       JSON.stringify(value),
     ]);
+  }
+  async telegramWorkspaceIds() {
+    const { rows } = await this.pool.query<{ workspace_id: string }>(
+      `SELECT b.workspace_id FROM workspace_telegram_bots b JOIN workspaces w ON w.id=b.workspace_id
+       WHERE b.bot IS NOT NULL AND NOT (w.data ? 'deletion') ORDER BY b.workspace_id`,
+    );
+    return rows.map((row) => row.workspace_id);
   }
   async read(
     id: string,

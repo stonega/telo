@@ -138,11 +138,32 @@ export class SetupService {
   async progress(admin: Admin) {
     operator(admin);
     const d = await this.store.deployment();
+    const { rows: bots } = await this.store.pool.query<{
+      workspace_id: string;
+      version: number;
+      bot: Deployment["bot"] | null;
+      webhook_ready: boolean;
+    }>(
+      `SELECT b.workspace_id,b.version,b.bot,b.webhook_ready FROM workspace_telegram_bots b
+       JOIN workspaces w ON w.id=b.workspace_id WHERE w.operator_id=$1`,
+      [admin.id],
+    );
+    const workspaceBots = new Map(
+      bots.map((b) => [
+        b.workspace_id,
+        {
+          version: b.version,
+          bot: b.bot ?? undefined,
+          webhookReady: b.webhook_ready,
+        },
+      ]),
+    );
     const workspaces = (await this.store.all())
       .filter((w) => w.operatorId === admin.id)
       .map((w) => ({
         id: w.id,
         version: w.version,
+        telegram: workspaceBots.get(w.id),
         settings: w.settings,
         ownerVerified: w.members.some((m) => m.role === "owner"),
         skills: w.skills.map((s) => ({
@@ -177,10 +198,18 @@ export class SetupService {
     operator(admin);
     const w = newWorkspace(admin.id, settings);
     await transaction(this.store.pool, async (sql) => {
+      await this.store.deployment(sql, true);
+      const existing = await sql.query("SELECT 1 FROM workspaces LIMIT 1");
       await sql.query(
         "INSERT INTO workspaces(id,operator_id,data) VALUES($1,$2,$3)",
         [w.id, admin.id, JSON.stringify(coreWorkspaceData(w))],
       );
+      if (existing.rowCount) {
+        await sql.query(
+          "INSERT INTO workspace_telegram_bots(workspace_id) VALUES($1)",
+          [w.id],
+        );
+      }
       await sql.query(
         "INSERT INTO operator_audit(actor,action,target) VALUES($1,'workspace.created',$2)",
         [admin.id, w.id],
@@ -190,8 +219,73 @@ export class SetupService {
   }
   async saveChatModel(admin: Admin, id: string, input: unknown) {
     await this.models.saveChat(admin, id, input);
-    await this.autoActivate(admin.id);
+    await this.autoActivate(admin.id, id);
     return this.models.workspace(admin, id);
+  }
+  private async workspaceBotAdmin(
+    admin: Admin,
+    id: string,
+    sql: Sql = this.store.pool,
+  ) {
+    operator(admin);
+    const result = await sql.query(
+      "SELECT 1 FROM workspaces WHERE id=$1 AND operator_id=$2 AND NOT (data ? 'deletion')",
+      [id, admin.id],
+    );
+    requireThat(result.rowCount, "access_denied", 403);
+    return this.store.deployment(sql, { workspaceId: id });
+  }
+  async saveWorkspaceBot(
+    admin: Admin,
+    id: string,
+    input: { version: number; botToken: string },
+  ) {
+    const saved = await this.workspaceBotAdmin(admin, id);
+    requireThat(saved.version === input.version, "version_conflict", 409);
+    if (!saved.telegramWorkspaceId) return this.saveCredentials(admin, input);
+    const identity = await this.transport(input.botToken).call<BotIdentity>(
+      "getMe",
+    );
+    requireThat(identity.is_bot && identity.username, "invalid_bot");
+    const bot = botSnapshot(identity);
+    await transaction(this.store.pool, async (sql) => {
+      // Serialize identity claims with first-run setup and rotations of the original bot.
+      const deployment = await this.store.deployment(sql, true);
+      const current = await this.workspaceBotAdmin(admin, id, sql);
+      requireThat(current.version === input.version, "version_conflict", 409);
+      requireThat(
+        !current.bot || current.bot.id === bot.id,
+        "workspace_bot_identity_locked",
+        409,
+      );
+      const claimed = await sql.query(
+        "SELECT 1 FROM workspace_telegram_bots WHERE bot->>'id'=$1 AND workspace_id<>$2",
+        [bot.id, id],
+      );
+      requireThat(
+        deployment.bot?.id !== bot.id && !claimed.rowCount,
+        "telegram_bot_already_assigned",
+        409,
+      );
+      const result = await sql.query(
+        `UPDATE workspace_telegram_bots SET bot=$2,credential=$3,
+         webhook_secret=coalesce(webhook_secret,$4),webhook_ready=false,active=false,version=version+1
+         WHERE workspace_id=$1 AND version=$5`,
+        [
+          id,
+          JSON.stringify(bot),
+          encrypt(this.key, "bot", input.botToken),
+          encrypt(this.key, "webhook", token()),
+          input.version,
+        ],
+      );
+      requireThat(result.rowCount, "version_conflict", 409);
+      await sql.query(
+        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'bot.credentials_updated',$2)",
+        [admin.id, id],
+      );
+    });
+    return this.progress(admin);
   }
   async saveCredentials(
     admin: Admin,
@@ -239,6 +333,11 @@ export class SetupService {
           modelLimits,
         });
       if (identity && input.botToken) {
+        const claimed = await sql.query(
+          "SELECT 1 FROM workspace_telegram_bots WHERE bot->>'id'=$1",
+          [String(identity.id)],
+        );
+        requireThat(!claimed.rowCount, "telegram_bot_already_assigned", 409);
         requireThat(
           !d.bot || d.bot.id === String(identity.id),
           "bot_identity_change_requires_new_deployment",
@@ -290,7 +389,7 @@ export class SetupService {
         expiresAt: new Date(Date.now() + 900000).toISOString(),
       });
     });
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId: id });
     requireThat(d.bot, "bot_not_configured", 409);
     return {
       command: `/start verify_${raw}`,
@@ -302,7 +401,7 @@ export class SetupService {
     operator(admin);
     const w = await this.store.read(id);
     requireThat(w.operatorId === admin.id && !w.deletion, "access_denied", 403);
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId: id });
     return {
       version: w.memberVersion,
       members: w.members
@@ -381,7 +480,7 @@ export class SetupService {
       );
       if (request.status === "approved")
         await sql.query(
-          "INSERT INTO telegram_selections(actor,workspace_id) VALUES($1,$2) ON CONFLICT(actor) DO NOTHING",
+          "INSERT INTO telegram_selections(actor,workspace_id) SELECT $1,id FROM legacy_telegram_workspaces WHERE id=$2 ON CONFLICT(actor) DO NOTHING",
           [request.actor, w.id],
         );
     });
@@ -419,40 +518,80 @@ export class SetupService {
         [operatorAdmin.id, accountId],
       );
     });
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId });
     requireThat(d.bot, "bot_not_configured", 409);
     return {
       url: `https://t.me/${d.bot.username}?start=verify_${raw}`,
       command: `/start verify_${raw}`,
     };
   }
-  async register(admin: Admin) {
+  async register(admin: Admin, workspaceId?: string) {
     operator(admin);
     requireThat(
       this.telegramTransport === "webhook",
       "webhook_disabled_in_polling_mode",
       409,
     );
-    const d = await this.store.deployment();
+    const d = workspaceId
+      ? await this.workspaceBotAdmin(admin, workspaceId)
+      : await this.store.deployment();
     const origin = deploymentOrigin(d, this.origin);
     requireThat(new URL(origin).protocol === "https:", "https_origin_required");
     requireThat(d.credentials.webhook, "bot_not_configured", 409);
     const result = await registerWebhook(
-      await this.client(),
+      await this.client(d),
       origin,
       decrypt(this.key, "webhook", d.credentials.webhook),
+      d.telegramWorkspaceId,
     );
     await transaction(this.store.pool, async (sql) => {
+      if (d.telegramWorkspaceId) {
+        const deployment = await this.store.deployment(sql, true);
+        requireThat(
+          deploymentOrigin(deployment, this.origin) === origin,
+          "version_conflict",
+          409,
+        );
+        const updated = await sql.query(
+          "UPDATE workspace_telegram_bots SET webhook_ready=true,version=version+1 WHERE workspace_id=$1 AND version=$2",
+          [workspaceId, d.version],
+        );
+        requireThat(updated.rowCount, "version_conflict", 409);
+        return;
+      }
       const current = await this.store.deployment(sql, true);
       requireThat(current.version === d.version, "version_conflict", 409);
       current.webhookReady = true;
       current.version++;
       await this.store.saveDeployment(sql, current);
     });
-    await this.autoActivate(admin.id);
+    await this.autoActivate(admin.id, workspaceId);
     return result;
   }
-  async autoActivate(operatorId?: string) {
+  async autoActivate(operatorId?: string, workspaceId?: string) {
+    if (workspaceId) {
+      const d = await this.store.deployment(undefined, { workspaceId });
+      if (d.telegramWorkspaceId) {
+        if (d.active) return true;
+        if (!d.bot || !(await this.receiverStatus(d)).ready) return false;
+        const result = await transaction(this.store.pool, async (sql) => {
+          const w = await this.store.read(workspaceId, sql, true);
+          if (
+            w.deletion ||
+            (operatorId && w.operatorId !== operatorId) ||
+            !activationModelReady(d, w) ||
+            !w.skills.some((s) => s.enabled && s.published.length)
+          )
+            return false;
+          const updated = await sql.query(
+            "UPDATE workspace_telegram_bots SET active=true WHERE workspace_id=$1 AND version=$2",
+            [workspaceId, d.version],
+          );
+          return !!updated.rowCount;
+        });
+        return result;
+      }
+    }
     if ((await this.store.deployment()).active) return true;
     return transaction(this.store.pool, async (sql) => {
       const d = await this.store.deployment(sql, true);
@@ -464,7 +603,7 @@ export class SetupService {
       )
         return false;
       const rows = await sql.query<{ data: Workspace }>(
-        "SELECT w.data FROM workspaces w JOIN admins a ON a.id=w.operator_id WHERE a.operator=true AND ($1::uuid IS NULL OR w.operator_id=$1) ORDER BY w.id FOR UPDATE OF w",
+        "SELECT w.data FROM legacy_telegram_workspaces w JOIN admins a ON a.id=w.operator_id WHERE a.operator=true AND ($1::uuid IS NULL OR w.operator_id=$1) ORDER BY w.id FOR UPDATE OF w",
         [operatorId ?? null],
       );
       const ready = rows.rows
@@ -495,39 +634,26 @@ export class SetupService {
     operator(admin);
     await transaction(this.store.pool, async (sql) => {
       const d = await this.store.deployment(sql, true);
+      const rows = await sql.query<{ data: Workspace }>(
+        "SELECT data FROM legacy_telegram_workspaces WHERE operator_id=$1 FOR UPDATE",
+        [admin.id],
+      );
+      const live = rows.rows.map((row) => row.data).filter((w) => !w.deletion);
       requireThat(
         d.bot &&
           d.credentials.bot &&
-          (d.credentials.model ||
-            (await this.store.all()).some(
-              (w) => !w.deletion && w.operatorId === admin.id && w.chatModel,
-            )) &&
+          (d.credentials.model || live.some((w) => w.chatModel)) &&
           (await this.receiverStatus(d, sql)).ready,
         "setup_incomplete",
         409,
       );
       if (d.credentials.model) selectedModel(d.model, d);
-      for (const w of (await this.store.all()).filter(
-        (w) => !w.deletion && w.operatorId === admin.id && w.chatModel,
-      )) {
+      for (const w of live.filter((w) => w.chatModel)) {
         const selected = await this.models.chat(w);
         if (selected) selectedModel(selected.model, selected.options);
       }
-      const rows = await sql.query(
-        "SELECT data FROM workspaces WHERE operator_id=$1 FOR UPDATE",
-        [admin.id],
-      );
       requireThat(
-        rows.rows.some((r) => {
-          const w = r.data;
-          return (
-            !w.deletion &&
-            w.skills.some(
-              (s: { enabled: boolean; published: unknown[] }) =>
-                s.enabled && s.published.length,
-            )
-          );
-        }),
+        live.some((w) => w.skills.some((s) => s.enabled && s.published.length)),
         "workspace_and_skill_required",
         409,
       );
@@ -548,9 +674,43 @@ export class SetupService {
     });
     return this.progress(admin);
   }
-  async syncBotSettings(admin: Admin) {
+  private async persistBotSettings(
+    admin: Admin,
+    d: Deployment,
+    identity: BotIdentity,
+    action: "bot.settings_synced" | "bot.settings_updated",
+  ) {
+    await transaction(this.store.pool, async (sql) => {
+      const bot = botSnapshot(identity);
+      if (d.telegramWorkspaceId) {
+        const saved = await sql.query(
+          "UPDATE workspace_telegram_bots SET bot=$2,version=version+1 WHERE workspace_id=$1 AND version=$3",
+          [d.telegramWorkspaceId, JSON.stringify(bot), d.version],
+        );
+        requireThat(saved.rowCount, "version_conflict", 409);
+      } else {
+        const current = await this.store.deployment(sql, true);
+        requireThat(
+          current.bot?.id === bot.id &&
+            (action === "bot.settings_synced" || current.version === d.version),
+          "version_conflict",
+          409,
+        );
+        current.bot = bot;
+        current.version++;
+        await this.store.saveDeployment(sql, current);
+      }
+      await sql.query(
+        "INSERT INTO operator_audit(actor,action,target) VALUES($1,$2,$3)",
+        [admin.id, action, d.telegramWorkspaceId ?? "deployment"],
+      );
+    });
+  }
+  async syncBotSettings(admin: Admin, workspaceId?: string) {
     operator(admin);
-    const d = await this.store.deployment();
+    const d = workspaceId
+      ? await this.workspaceBotAdmin(admin, workspaceId)
+      : await this.store.deployment();
     requireThat(d.bot && d.credentials.bot, "bot_not_configured", 409);
     const client = await this.client(d);
     const identity = await client.call<BotIdentity>("getMe");
@@ -559,27 +719,19 @@ export class SetupService {
       "invalid_bot",
       502,
     );
-    await transaction(this.store.pool, async (sql) => {
-      const current = await this.store.deployment(sql, true);
-      requireThat(
-        current.bot?.id === String(identity.id),
-        "version_conflict",
-        409,
-      );
-      current.bot = botSnapshot(identity);
-      current.version++;
-      await this.store.saveDeployment(sql, current);
-      await sql.query(
-        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'bot.settings_synced','deployment')",
-        [admin.id],
-      );
-    });
+    await this.persistBotSettings(admin, d, identity, "bot.settings_synced");
     return this.progress(admin);
   }
-  async saveBotSettings(admin: Admin, raw: z.infer<typeof botSettingsSchema>) {
+  async saveBotSettings(
+    admin: Admin,
+    raw: z.infer<typeof botSettingsSchema>,
+    workspaceId?: string,
+  ) {
     operator(admin);
     const input = botSettingsSchema.parse(raw);
-    const d = await this.store.deployment();
+    const d = workspaceId
+      ? await this.workspaceBotAdmin(admin, workspaceId)
+      : await this.store.deployment();
     requireThat(d.bot && d.credentials.bot, "bot_not_configured", 409);
     requireThat(d.version === input.version, "version_conflict", 409);
     const params: Record<string, unknown> = {
@@ -604,21 +756,15 @@ export class SetupService {
       "invalid_bot",
       502,
     );
-    await transaction(this.store.pool, async (sql) => {
-      const current = await this.store.deployment(sql, true);
-      requireThat(current.version === input.version, "version_conflict", 409);
-      current.bot = botSnapshot(identity);
-      current.version++;
-      await this.store.saveDeployment(sql, current);
-      await sql.query(
-        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'bot.settings_updated','deployment')",
-        [admin.id],
-      );
-    });
+    await this.persistBotSettings(admin, d, identity, "bot.settings_updated");
     return this.progress(admin);
   }
-  async webhookSecret() {
-    const d = await this.store.deployment();
+  async webhookSecret(workspaceId?: string) {
+    const d = await this.store.deployment(
+      undefined,
+      workspaceId ? { workspaceId } : false,
+    );
+    if (d.telegramWorkspaceId !== workspaceId) return;
     return d.credentials.webhook
       ? decrypt(this.key, "webhook", d.credentials.webhook)
       : undefined;

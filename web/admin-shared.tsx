@@ -69,8 +69,12 @@ export async function api<T>(
     );
   });
   const apiErrorMessages: Record<string, string> = {
+    telegram_bot_already_assigned:
+      "This bot is already connected to another workspace. Create a new bot with @BotFather and enter its token.",
+    workspace_bot_identity_locked:
+      "This token belongs to a different Telegram bot. Enter a new token for the bot already connected to this workspace.",
     bot_identity_change_requires_new_deployment:
-      "This token belongs to a different Telegram bot. Use a token for the connected bot. A different bot needs its own Telo deployment.",
+      "This token belongs to a different Telegram bot. Enter a token for the connected bot. To use a different bot, create a workspace.",
     github_member_not_found:
       "GitHub could not find this account. Check the username and try again.",
     github_personal_account_required:
@@ -371,6 +375,7 @@ export interface Progress {
     settings: Settings;
     ownerVerified: boolean;
     chatModelConfigured?: boolean;
+    telegram?: { version: number; bot?: DeploymentBot; webhookReady: boolean };
     skills: {
       id: string;
       name: string;

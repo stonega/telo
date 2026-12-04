@@ -64,11 +64,14 @@ as active, including while paused. Inactive deployments retain the entry to resu
 setup; it stays absent while the activation state is unknown. Navigation rechecks
 that state, including when leaving the wizard. **New** in the workspace dropdown
 and direct `/setup` links remain available.
-On first connection the Telegram step verifies and saves the deployment's bot token.
-When adding another workspace, the same step shows the connected bot's username.
-**Continue to GitHub App** opens GitHub setup for the selected workspace without
-submitting credentials. Use **Overview → Manage bot** to rotate a token for the
-same bot. A different Telegram bot requires its own deployment.
+Each additional workspace requires its own bot from BotFather. The Telegram step
+verifies the token with `getMe`, rejects identities already assigned elsewhere
+and shows the saved username when setup resumes. **Overview → Manage bot** rotates
+the selected bot’s token. In polling mode the worker discovers configured bots
+and keeps a cursor for each identity. In webhook mode select the workspace and
+register its URL in **Site domain**. Each dedicated bot uses a distinct secret
+and `/telegram/webhook/<workspace-id>`. The original bot keeps `/telegram/webhook`
+and serves workspaces created before the database upgrade.
 Bot and model credentials are write-only and encrypted
 with AES-256-GCM; the database does not contain the runtime encryption key.
 
@@ -128,9 +131,9 @@ call. Stop its previous deployment and deliberately remove that webhook via Tele
 `deleteWebhook` method with `drop_pending_updates=false` before switching. Stop any
 other application polling the same token. Return to webhook mode by stopping the
 polling worker, setting `TELEGRAM_TRANSPORT=webhook`, restarting app/worker, and explicitly
-registering a public HTTPS webhook in Setup.
+registering each bot’s public HTTPS webhook under **Site domain**.
 
-The worker serializes polling through a PostgreSQL session advisory lock. It persists
+The worker polls each bot independently with a PostgreSQL session advisory lock per bot. It persists
 the next update offset only after the existing transactional ingress accepts the
 update. Replayed updates are deduplicated; failed ingestion never advances the cursor.
 Offsets are scoped to the bot and reset after seven days without received updates,
@@ -167,6 +170,7 @@ Webhook remains the default transport; polling starts only when explicitly confi
    `setWebhook` without dropping pending updates. Only verification/control interactions
    work until activation. Alternatively, explicitly run
    `REGISTER_STAGING_WEBHOOK=yes bun run register:webhook` with host configuration.
+   For a dedicated workspace bot, set `TELEGRAM_WORKSPACE_ID` to its workspace UUID.
 4. Configure the OpenAI-compatible model base URL, API key, model ID and thinking
    level under **Model settings**. The default base URL is
    `https://api.openai.com/v1`, model `gpt-4.1-mini`, and thinking `off`.

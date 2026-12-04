@@ -372,7 +372,7 @@ export class GitHubPullRequests {
       if (a?.decision !== "approved" || a.pullRequest) return false;
       try {
         checkPullApproval(w, a);
-        const deployment = await this.store.deployment(sql);
+        const deployment = await this.store.deployment(sql, { workspaceId });
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",

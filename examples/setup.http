@@ -25,10 +25,28 @@ Content-Type: application/json
 @telegramUserId = REPLACE_TELEGRAM_USER_ID
 @requestId = REPLACE_REQUEST_UUID
 
-### Check the shared Telegram bot before setting up another workspace.
-### When bot.username and credentials.bot are present, continue with this bot.
+### Read the selected workspace’s telegram.version and verified bot username.
 GET {{baseUrl}}/api/setup/progress
 Cookie: telo_session={{session}}
+
+### Connect an additional workspace with its own new bot from @BotFather.
+### Use the selected workspace's telegram.version from progress.
+PUT {{baseUrl}}/api/setup/workspaces/{{workspaceId}}/telegram
+Origin: {{baseUrl}}
+Cookie: telo_session={{session}}
+X-CSRF-Token: {{csrf}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "botToken": "REPLACE_WITH_NEW_BOT_TOKEN"
+}
+
+### Register this workspace’s receiver when the deployment uses webhook mode.
+POST {{baseUrl}}/api/setup/workspaces/{{workspaceId}}/telegram/webhook
+Origin: {{baseUrl}}
+Cookie: telo_session={{session}}
+X-CSRF-Token: {{csrf}}
 
 ### Malformed bot-token example: HTTP 400 invalid_request with a botToken issue.
 ### The issue explains @BotFather and the expected format; no Telegram call or save occurs.

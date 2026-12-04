@@ -224,7 +224,9 @@ export function applicationTools(
             409,
           );
           if (name === "send_telegram_widget") {
-            const deployment = await store.deployment(sql);
+            const deployment = await store.deployment(sql, {
+              workspaceId: w.id,
+            });
             requireThat(
               deployment.active && !deployment.paused,
               "deployment_paused",
@@ -337,7 +339,7 @@ export function applicationTools(
           "use_private_chat",
           403,
         );
-        const deployment = await store.deployment(sql);
+        const deployment = await store.deployment(sql, { workspaceId: w.id });
         requireThat(
           deployment.active &&
             !deployment.paused &&
@@ -435,7 +437,7 @@ export function applicationTools(
           "use_private_chat",
           403,
         );
-        const deployment = await store.deployment(sql);
+        const deployment = await store.deployment(sql, { workspaceId: w.id });
         requireThat(
           deployment.active &&
             !deployment.paused &&
@@ -487,7 +489,7 @@ export function applicationTools(
       ),
       async (w, r, a, sql) => {
         requireThat(r.chatId === r.actor, "use_private_chat", 403);
-        const d = await store.deployment(sql);
+        const d = await store.deployment(sql, { workspaceId: w.id });
         requireThat(
           d.active &&
             !d.paused &&
@@ -560,7 +562,7 @@ export function applicationTools(
       "Stage one self-contained interactive HTML widget for this private conversation or scheduled private answer, including private Topics. Load the Telegram widgets skill rendering guide first. Requires a useful plain-text caption. Inline CSS/JS only, max 32 KiB HTML and 4 KiB zlib; no network, inputs, bot callbacks, sharing or wallet. Publishes with a successful answer; staging does not confirm delivery. Destination is fixed by the application. Local policy errors are Telo refusals, not Telegram API rejections.",
       widgetParameters,
       async (w, r, a, sql) => {
-        const deployment = await store.deployment(sql);
+        const deployment = await store.deployment(sql, { workspaceId: w.id });
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",
@@ -575,7 +577,7 @@ export function applicationTools(
       "Optionally react to the current requester's message with one emoji. Use sparingly when their mood fits, e.g. thanks or a confirmed win; skip failures, risks, approvals and formal reports. The application fixes the target. Queued does not mean sent. Continue the normal reply without announcing the reaction.",
       reactionParameters,
       async (w, r, a, sql) => {
-        const deployment = await store.deployment(sql);
+        const deployment = await store.deployment(sql, { workspaceId: w.id });
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",

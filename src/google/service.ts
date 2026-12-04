@@ -206,8 +206,8 @@ export class GoogleService {
     });
     return this.view(admin, id);
   }
-  async assertBot(botId: string) {
-    const d = await this.store.deployment();
+  async assertBot(botId: string, workspaceId: string) {
+    const d = await this.store.deployment(undefined, { workspaceId });
     requireThat(
       d.active && !d.paused && d.bot?.id === botId,
       "google_connection_changed",
@@ -217,7 +217,7 @@ export class GoogleService {
   async begin(w: Workspace, actor: string, botId: string, topicId?: number) {
     authorize(w, actor);
     requireThat(!w.settings.paused, "workspace_paused", 409);
-    await this.assertBot(botId);
+    await this.assertBot(botId, w.id);
     const config = w.plugins?.google?.google;
     requireThat(
       config?.settings.enabled && config.clientId && config.clientSecret,
@@ -287,7 +287,7 @@ export class GoogleService {
     };
     const claimed = await this.store.change(id, async (w) => {
       const current = check(w);
-      await this.assertBot(current.user.botId);
+      await this.assertBot(current.user.botId, id);
       requireThat(
         !current.flow.exchanging,
         "google_authorization_expired",
@@ -303,7 +303,7 @@ export class GoogleService {
         "google_authorization_expired",
         409,
       );
-      await this.assertBot(current.user.botId);
+      await this.assertBot(current.user.botId, id);
       requireThat(!current.flow.candidate, "google_authorization_expired", 409);
     };
     try {
@@ -362,7 +362,7 @@ export class GoogleService {
       );
       await this.store.change(id, async (w) => {
         const { flow, user } = check(w);
-        await this.assertBot(user.botId);
+        await this.assertBot(user.botId, id);
         requireThat(!flow.candidate, "google_authorization_expired", 409);
         flow.candidate = {
           id: randomUUID(),
@@ -426,7 +426,7 @@ export class GoogleService {
     accept: boolean,
   ) {
     authorize(w, actor);
-    await this.assertBot(botId);
+    await this.assertBot(botId, w.id);
     requireThat(!w.settings.paused, "workspace_paused", 409);
     const user = w.googleUsers?.[actor];
     const flow = user?.flow;
@@ -472,7 +472,7 @@ export class GoogleService {
     await guard();
     const snapshot = locked ?? (await this.store.read(id));
     const { config, user, connection: c } = googleUserScope(snapshot, actor);
-    await this.assertBot(user.botId);
+    await this.assertBot(user.botId, id);
     requireThat(
       !c.refresh,
       Date.parse(c.refresh?.at ?? "") + 30000 < Date.now()
@@ -482,7 +482,7 @@ export class GoogleService {
     );
     const check = async () => {
       await guard();
-      await this.assertBot(user.botId);
+      await this.assertBot(user.botId, id);
     };
     const change = async (action: (w: Workspace) => void) =>
       locked ? action(locked) : this.store.change(id, action);
@@ -595,7 +595,7 @@ export class GoogleService {
         "google_connection_changed",
         409,
       );
-      await this.assertBot(current.user.botId);
+      await this.assertBot(current.user.botId, id);
       signal?.throwIfAborted();
     };
     await guard();

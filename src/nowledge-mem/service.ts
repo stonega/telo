@@ -141,7 +141,9 @@ export class NowledgeService {
     entries?: PluginRecord[],
   ) {
     const input = nowledgeSave.parse(value);
-    const deployment = await this.store.deployment();
+    const deployment = await this.store.deployment(undefined, {
+      workspaceId: id,
+    });
     await this.store.change(id, (w) => {
       authority(admin, w);
       requireThat(
@@ -220,7 +222,7 @@ export class NowledgeService {
       await guard();
       const w = await this.store.read(id);
       const current = scope(w, runId, actor, fence, revision);
-      const d = await this.store.deployment();
+      const d = await this.store.deployment(undefined, { workspaceId: id });
       requireThat(
         d.active && !d.paused && d.bot?.id === current.config.botId,
         "deployment_paused",

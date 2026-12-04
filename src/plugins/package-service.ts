@@ -886,7 +886,7 @@ export class PluginPackages {
           "tool_policy_denied",
           403,
         );
-        const deployment = await this.store.deployment(sql);
+        const deployment = await this.store.deployment(sql, { workspaceId });
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",

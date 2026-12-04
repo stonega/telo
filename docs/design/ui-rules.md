@@ -2019,6 +2019,10 @@ when implementing or reviewing a change.
 - **Scope:** Operator creation of additional workspaces in the admin panel.
 - **Source:** 2026-09-29 — user requested reusing the setup page when adding a new
   workspace.
+- **Source update:** 2026-12-04 — the owner requested a new Telegram bot for
+  every new workspace. The Telegram step prompts for the workspace's own
+  BotFather token, explains duplicate identities and shows the saved username
+  on return. Workspaces created before this change retain their existing bot.
 - **Exceptions:** The first workspace still starts from initial setup after the
   administrator account is created.
 

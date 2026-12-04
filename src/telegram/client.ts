@@ -188,8 +188,9 @@ export async function registerWebhook(
   client: Telegram,
   origin: string,
   secret: string,
+  workspaceId?: string,
 ) {
-  const url = `${origin}/telegram/webhook`;
+  const url = `${origin}/telegram/webhook${workspaceId ? `/${workspaceId}` : ""}`;
   const current = await client.call<{
     url: string;
     allowed_updates?: string[];

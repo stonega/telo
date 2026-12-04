@@ -88,7 +88,8 @@ export function miniAppRoutes(
       .strict()
       .parse(await c.req.json());
     requireThat(!(input.before && input.after), "miniapp_cursor_invalid", 400);
-    const deployment = await store.deployment();
+    const { workspaceId, taskId } = resolveTaskReference(input.reference);
+    const deployment = await store.deployment(undefined, { workspaceId });
     requireThat(
       deployment.credentials.bot && deployment.bot,
       "miniapp_unavailable",
@@ -98,12 +99,12 @@ export function miniAppRoutes(
       input.initData,
       decrypt(encryptionKey, "bot", deployment.credentials.bot),
     );
-    const { workspaceId, taskId } = resolveTaskReference(input.reference);
+
     let w = await store.read(workspaceId);
     let task = await taskGet(store.pool, workspaceId, taskId);
     historyAudience(w, task, actor, deployment.bot.id);
     if (task.chatId !== task.actor) {
-      const member = await (await setup.client()).call<{
+      const member = await (await setup.client(deployment)).call<{
         status: string;
         is_member?: boolean;
       }>("getChatMember", { chat_id: task.chatId, user_id: actor });
@@ -115,7 +116,12 @@ export function miniAppRoutes(
       );
       w = await store.read(workspaceId);
       task = await taskGet(store.pool, workspaceId, taskId);
-      historyAudience(w, task, actor, (await store.deployment()).bot?.id);
+      historyAudience(
+        w,
+        task,
+        actor,
+        (await store.deployment(undefined, { workspaceId })).bot?.id,
+      );
     }
     const inputs = await taskInputs(store.pool, task);
     const refs =

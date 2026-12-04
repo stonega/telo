@@ -16,7 +16,7 @@ import { RecordForm } from "../record-form.tsx";
 import { Skeleton } from "../skeleton.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 
-export function Operations() {
+export function Operations({ workspaceId }: { workspaceId: string }) {
   const { data, error, reload, loading } = useData<{
     workers: number;
     failed_runs: number;
@@ -27,6 +27,11 @@ export function Operations() {
     audit: Record<string, unknown>[];
   }>("/api/admin/operator/health");
   const progress = useData<Progress>("/api/setup/progress");
+  const connection = progress.data?.workspaces.find(
+    (w) => w.id === workspaceId,
+  )?.telegram;
+  const currentBot = connection ? connection.bot : progress.data?.bot;
+  const botQuery = connection ? `?workspace=${workspaceId}` : "";
   const [accountResult, setAccountResult] = useState<unknown>();
   const [verificationResult, setVerificationResult] = useState<unknown>();
   const [diagnostic, setDiagnostic] = useState<unknown>();
@@ -151,12 +156,15 @@ export function Operations() {
             <button
               type="button"
               className="secondary"
-              disabled={!progress.data?.bot || syncingBot || progress.loading}
+              disabled={!currentBot || syncingBot || progress.loading}
               onClick={async () => {
                 setSyncingBot(true);
                 setBotSyncError("");
                 try {
-                  await api("/api/admin/operator/bot-settings/sync", "POST");
+                  await api(
+                    `/api/admin/operator/bot-settings/sync${botQuery}`,
+                    "POST",
+                  );
                   notify("Bot settings synced from Telegram.");
                   refresh();
                 } catch (e) {
@@ -172,13 +180,13 @@ export function Operations() {
               icon="edit"
               label="Edit bot settings"
               showLabel
-              disabled={!progress.data?.bot || syncingBot || progress.loading}
+              disabled={!currentBot || syncingBot || progress.loading}
               onClick={() => {
-                const bot = progress.data?.bot;
+                const bot = currentBot;
                 if (!bot || !progress.data) return;
                 setBotError("");
                 setBotDraft({
-                  version: progress.data.version,
+                  version: connection?.version ?? progress.data.version,
                   canJoinGroups: bot.canJoinGroups ?? true,
                   visibleAll: bot.visibleAll,
                   hasTopicsEnabled: bot.hasTopicsEnabled ?? false,
@@ -191,45 +199,45 @@ export function Operations() {
             />
           </div>
         </div>
-        {progress.data?.bot ? (
+        {currentBot ? (
           <dl className="plugin-summary">
             {[
-              ["Primary username", `@${progress.data.bot.username}`],
+              ["Primary username", `@${currentBot.username}`],
               [
                 "Active usernames",
-                progress.data.bot.activeUsernames?.length
-                  ? progress.data.bot.activeUsernames
+                currentBot.activeUsernames?.length
+                  ? currentBot.activeUsernames
                       .map((name) => `@${name}`)
                       .join(", ")
-                  : `@${progress.data.bot.username}`,
+                  : `@${currentBot.username}`,
               ],
               [
                 "Group privacy mode",
-                progress.data.bot.visibleAll
+                currentBot.visibleAll
                   ? "Disabled (sees all group messages)"
                   : "Enabled (directed messages only)",
               ],
               [
                 "Join groups",
-                progress.data.bot.canJoinGroups === undefined
+                currentBot.canJoinGroups === undefined
                   ? "Not synced"
-                  : progress.data.bot.canJoinGroups
+                  : currentBot.canJoinGroups
                     ? "Allowed"
                     : "Disabled",
               ],
               [
                 "Private chat topics",
-                progress.data.bot.hasTopicsEnabled === undefined
+                currentBot.hasTopicsEnabled === undefined
                   ? "Not synced"
-                  : progress.data.bot.hasTopicsEnabled
+                  : currentBot.hasTopicsEnabled
                     ? "Enabled"
                     : "Disabled",
               ],
               [
                 "Topic sidebar",
-                progress.data.bot.hasTopicSidebar === undefined
+                currentBot.hasTopicSidebar === undefined
                   ? "Not synced"
-                  : progress.data.bot.hasTopicSidebar
+                  : currentBot.hasTopicSidebar
                     ? "Shown"
                     : "Hidden",
               ],
@@ -589,7 +597,11 @@ export function Operations() {
               onError={setBotError}
               onClick={async () => {
                 setBotError("");
-                await api("/api/admin/operator/bot-settings", "PUT", botDraft);
+                await api(
+                  `/api/admin/operator/bot-settings${botQuery}`,
+                  "PUT",
+                  botDraft,
+                );
                 closeEditor();
                 notify("Telegram bot settings updated.");
                 refresh();

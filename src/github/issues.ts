@@ -157,7 +157,7 @@ export class GitHubIssues {
       if (a?.decision !== "approved" || a.issue) return;
       try {
         const payload = checkIssueApproval(w, a);
-        const deployment = await this.store.deployment(sql);
+        const deployment = await this.store.deployment(sql, { workspaceId });
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",

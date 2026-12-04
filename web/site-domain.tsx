@@ -7,9 +7,15 @@ import { Skeleton } from "./skeleton.tsx";
 import { ErrorToast, useToast } from "./toast.tsx";
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
-const endpoint = "/api/admin/operator/site";
 
-export function SiteDomain({ request }: { request: Request }) {
+export function SiteDomain({
+  request,
+  workspaceId,
+}: {
+  request: Request;
+  workspaceId: string;
+}) {
+  const endpoint = `/api/admin/operator/site${workspaceId ? `?workspace=${workspaceId}` : ""}`;
   const [site, setSite] = useState<SiteView>();
   const [domain, setDomain] = useState("");
   const [editing, setEditing] = useState(false);
@@ -32,7 +38,7 @@ export function SiteDomain({ request }: { request: Request }) {
     return () => {
       live = false;
     };
-  }, [request, reload]);
+  }, [request, reload, endpoint]);
 
   const save = async (value: string | null) => {
     if (!site || busy) return;
@@ -250,7 +256,13 @@ export function SiteDomain({ request }: { request: Request }) {
                   setBusy(true);
                   setError("");
                   try {
-                    await request("/api/setup/webhook", "POST", {});
+                    await request(
+                      site.telegramWorkspaceId
+                        ? `/api/setup/workspaces/${site.telegramWorkspaceId}/telegram/webhook`
+                        : "/api/setup/webhook",
+                      "POST",
+                      {},
+                    );
                     setSite(await request<SiteView>(endpoint));
                     notify("Telegram webhook registered.");
                   } catch (error) {

@@ -1356,26 +1356,48 @@ test.describe
         "gpt-4.1-mini",
       );
       await page.getByRole("button", { name: "Continue to Telegram" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Telegram connected" }),
-      ).toBeVisible();
       const secondId = new URL(page.url()).searchParams.get("workspace");
       if (!secondId) throw Error("missing created workspace ID");
       await expect(page).not.toHaveURL(/new=1/);
       await page.reload();
-      const sharedBot = page.getByText(/This workspace uses @fixture_bot/);
+      const field = page.getByLabel("Bot token", { exact: true });
       const next = page.getByRole("button", { name: "Continue to GitHub App" });
+      await expect(field).toBeEmpty();
+      await expect(
+        page.getByText(/Create a new bot for Independent team/),
+      ).toBeVisible();
+      await field.fill("999:fixture-token-for-the-first-bot");
+      await next.click();
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 844 });
-        await expect(sharedBot).toBeVisible();
-        await expect(page.getByLabel(/Bot token/i)).toHaveCount(0);
-        await expect(next).toBeEnabled();
+        await expect(page.getByRole("alert")).toContainText(
+          "already connected to another workspace",
+        );
+        await expect(field).toHaveValue("999:fixture-token-for-the-first-bot");
         await expect(page.locator("body")).toHaveJSProperty(
           "scrollWidth",
           width,
         );
         await page.screenshot({
-          path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/telegram-shared-bot-${width}.png`,
+          path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/workspace-bot-error-${width}.png`,
+          fullPage: true,
+        });
+      }
+      await field.fill("888:fixture-token-for-the-second-bot");
+      await next.click();
+      await expect(
+        page.getByRole("heading", { name: "Connect GitHub" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.reload();
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(
+          page.getByText(/This workspace uses @other_fixture_bot/),
+        ).toBeVisible();
+        await expect(field).toHaveCount(0);
+        await page.screenshot({
+          path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/workspace-bot-saved-${width}.png`,
           fullPage: true,
         });
       }
@@ -1389,6 +1411,38 @@ test.describe
       await expect(page).toHaveURL(
         new RegExp(`/admin\\?workspace=${secondId}`),
       );
+      const telegram = page.getByRole("region", {
+        name: "Telegram bot",
+        exact: true,
+      });
+      await expect(
+        telegram.getByRole("link", { name: "@other_fixture_bot" }),
+      ).toBeVisible();
+      await telegram.getByRole("button", { name: "Manage bot" }).click();
+      const botEditor = page.getByRole("dialog", {
+        name: "Manage Telegram bot",
+      });
+      await expect(botEditor).toContainText("Current bot: @other_fixture_bot");
+      await botEditor
+        .getByLabel("New bot token")
+        .fill("888:rotated-fixture-for-the-second-bot");
+      await botEditor.getByRole("button", { name: "Save token" }).click();
+      await expect(botEditor).toHaveCount(0);
+      expect(credentialWrites).toBe(0);
+      await page.goto(`/admin/site?workspace=${secondId}`);
+      if (process.env.BROWSER_TELEGRAM_TRANSPORT === "polling") {
+        await expect(
+          page.getByText("Telegram uses polling.", { exact: false }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          page.getByText(new RegExp(`/telegram/webhook/${secondId}$`)),
+        ).toBeVisible();
+      }
+      await page.goto(`/admin?workspace=${workspaceId}`);
+      await expect(
+        telegram.getByRole("link", { name: "@fixture_bot" }),
+      ).toBeVisible();
       await page.goto(`/admin/plugins?workspace=${secondId}`);
       await expect(picker).toContainText("Independent team");
       await picker.click();

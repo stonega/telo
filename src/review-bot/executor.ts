@@ -83,7 +83,7 @@ export class ReviewExecutor {
       "review_configuration_changed",
       409,
     );
-    const d = await this.store.deployment();
+    const d = await this.store.deployment(undefined, { workspaceId });
     requireThat(d.active && !d.paused, "deployment_paused", 409);
     return w;
   }
@@ -164,7 +164,7 @@ export class ReviewExecutor {
         409,
       );
 
-      const d = await this.store.deployment(sql);
+      const d = await this.store.deployment(sql, { workspaceId });
       requireThat(d.active && !d.paused, "deployment_paused", 409);
       t.state = state;
       if (state === "publishing") t.publicationReserved = true;
@@ -212,7 +212,7 @@ export class ReviewExecutor {
         );
         if (development.rowCount) return;
       }
-      const d = await this.store.deployment(sql);
+      const d = await this.store.deployment(sql, { workspaceId });
       if (!d.active || d.paused || w.settings.paused) {
         if (
           ["queued", "waiting", "auth_required"].includes(t.state) ||
@@ -1039,7 +1039,7 @@ export class ReviewExecutor {
       const t = w.reviewTasks?.find((t) => t.id === task.id);
       if (!t || t.lease !== lease || !t.progress) return false;
       checkReview(w, { ...t, cancelRequested: false });
-      const d = await this.store.deployment(sql);
+      const d = await this.store.deployment(sql, { workspaceId });
       requireThat(d.active && !d.paused, "deployment_paused", 409);
       t.progress.state = "sending";
       return true;

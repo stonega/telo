@@ -52,7 +52,7 @@ export class CodexBrowsers {
     if (!this.browser.configured) return;
     const w = await this.store.read(workspaceId),
       task = await taskGet(this.store.pool, workspaceId, taskId),
-      d = await this.store.deployment();
+      d = await this.store.deployment(undefined, { workspaceId });
     if (
       !browserEnabled(w) ||
       task.chatId !== task.actor ||
@@ -120,12 +120,16 @@ export class CodexBrowsers {
     configuration: number,
     epoch: number,
   ): Promise<BrowserConsumer> {
-    let botId = (await this.store.deployment()).bot?.id;
+    let botId = (
+      await this.store.deployment(undefined, { workspaceId: owner.workspaceId })
+    ).bot?.id;
     requireThat(botId, "browser_consumer_unavailable", 503);
     const guard = async (phase: "active" | "waiting") => {
       const w = await this.store.read(owner.workspaceId),
         task = await taskGet(this.store.pool, owner.workspaceId, controller.id),
-        d = await this.store.deployment();
+        d = await this.store.deployment(undefined, {
+          workspaceId: owner.workspaceId,
+        });
       authorizeBrowserOwner(w, owner.actor);
       checkDevelopment(w, task);
       requireThat(
@@ -202,7 +206,9 @@ export class CodexBrowsers {
           );
           t.browserWait = { ...request, callId };
           await taskSave(sql, t);
-          const d = await this.store.deployment(sql);
+          const d = await this.store.deployment(sql, {
+            workspaceId: owner.workspaceId,
+          });
           if (d.bot?.username) {
             const id = deliver(
               w,
