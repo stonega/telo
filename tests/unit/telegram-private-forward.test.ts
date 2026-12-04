@@ -1,10 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { privateForwardAnchor } from "../../src/telegram/private-forward.ts";
 import type { Message } from "../../src/telegram/router.ts";
 import { createRun } from "../../src/workspaces/service.ts";
 import { workspace } from "../fixtures.ts";
 
 const now = Date.parse("2026-10-29T09:00:00Z");
+// Thread context checks retention against the current clock when loading sources.
+beforeEach(() => setSystemTime(new Date(now)));
+afterEach(() => setSystemTime());
+
 function fixture(forwardFirst = true) {
   const w = workspace();
   const prior = createRun(
