@@ -950,6 +950,22 @@ when implementing or reviewing a change.
   When Plugins is unavailable to an administrator, Settings follows the remaining
   workspace navigation.
 
+### Workspace deletion belongs in Settings with name confirmation
+
+- **Preference:** Provide a dedicated **Delete workspace** card in Workspace
+  settings. Clicking **Delete workspace** opens a confirmation modal that
+  explains the irreversible consequences and requires typing the exact workspace
+  name before enabling the destructive **Delete workspace** button, followed by
+  **Cancel**. Keep validation and request errors inside the open dialog, lock
+  dismissal while pending, and show a toast confirmation after deletion while
+  switching away from the removed workspace.
+- **Scope:** Workspace settings in the admin panel on desktop and mobile in
+  light and dark themes.
+- **Source:** 2026-12-05 — user requested supporting workspace deletion in
+  Workspace settings with a confirmation dialog that requires typing the
+  workspace name.
+- **Exceptions:** Privacy & removal retains its existing deletion-approval flow.
+
 ### Coding repository selectors support search
 
 - **Preference:** Search connected repositories by owner or repository name inside

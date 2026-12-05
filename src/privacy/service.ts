@@ -9,7 +9,7 @@ import { fingerprint } from "../setup/credentials.ts";
 import { pruneSkillSources } from "../skills/proposals.ts";
 import { discardFollowup } from "../telegram/followup.ts";
 import { validMemory } from "../workspaces/conversation-memory.ts";
-import { audit, authorize } from "../workspaces/policy.ts";
+import { audit, authorize, revokeWork } from "../workspaces/policy.ts";
 import { retainedSource } from "../workspaces/threads.ts";
 export function requestDeletion(w: Workspace, actor: string) {
   authorize(w, actor, true);
@@ -28,6 +28,24 @@ export function requestDeletion(w: Workspace, actor: string) {
   w.approvals.push(approval);
   audit(w, actor, "deletion.requested", w.id);
   return approval;
+}
+export function deleteWorkspace(
+  w: Workspace,
+  actor: string,
+  expectedName: string,
+  now = new Date(),
+) {
+  authorize(w, actor, true);
+  requireThat(!w.deletion, "deletion_pending", 409);
+  requireThat(expectedName === w.settings.name, "workspace_name_mismatch", 400);
+  w.deletion = {
+    requestedAt: now.toISOString(),
+    providerState:
+      "No provider-hosted sessions created. Provider abuse-monitoring retention is governed by its account policy.",
+  };
+  revokeWork(w, now);
+  audit(w, actor, "workspace.deleted", w.id, w.version, now);
+  return w.deletion;
 }
 export function sweep(w: Workspace, now = new Date()) {
   if (w.deletion) {

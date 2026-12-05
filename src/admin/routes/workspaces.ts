@@ -14,7 +14,7 @@ import {
 import { type GitHubMember, githubUsernameSchema } from "../../github/app.ts";
 import { assignGitHubAccount } from "../../github/member-account.ts";
 import { reconcileCharge, resolveDelivery } from "../../jobs/recovery.ts";
-import { requestDeletion } from "../../privacy/service.ts";
+import { deleteWorkspace, requestDeletion } from "../../privacy/service.ts";
 import { fingerprint } from "../../setup/credentials.ts";
 import {
   changeSkill,
@@ -87,9 +87,10 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     if (actor === admin.id) {
       const resource = c.req.path.split("/").slice(5).join("/");
       requireThat(
-        /^(overview|settings|members|access-requests|chats|skills|workflows|autonomy|missions|queues|model-usage)(\/.*)?$/.test(
-          resource,
-        ) ||
+        (resource === "" && c.req.method === "DELETE") ||
+          /^(overview|settings|members|access-requests|chats|skills|workflows|autonomy|missions|queues|model-usage)(\/.*)?$/.test(
+            resource,
+          ) ||
           (resource === "self-check" && c.req.method === "POST") ||
           (c.req.method === "GET" && resource === "approvals") ||
           (c.req.method === "POST" && /^approvals\/[^/]+$/.test(resource)) ||
@@ -973,6 +974,25 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         });
       }),
       201,
+    );
+  });
+  app.delete("/api/admin/workspaces/:id", async (c) => {
+    const input = z
+      .object({
+        version,
+        name: z.string().min(1).max(80),
+      })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(
+      await change(c, async (w, actor, sql) => {
+        requireThat(w.version === input.version, "version_conflict", 409);
+        const deletion = deleteWorkspace(w, actor, input.name);
+        await sql.query("DELETE FROM chat_bindings WHERE workspace_id=$1", [
+          w.id,
+        ]);
+        return { ok: true, deletion };
+      }),
     );
   });
   app.post("/api/admin/workspaces/:id/deletion", async (c) =>

@@ -83,6 +83,8 @@ export async function api<T>(
       "This GitHub account is already associated with another workspace member.",
     github_verified_account_requires_member_reconnect:
       "The member must change their verified account with /github connect in Telegram.",
+    workspace_name_mismatch:
+      "Workspace name does not match. Enter the exact workspace name to confirm deletion.",
   };
   if (!response.ok)
     throw new ApiError(

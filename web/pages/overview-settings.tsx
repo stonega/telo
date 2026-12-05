@@ -41,14 +41,19 @@ export function WorkspacePage({
   id,
   resource,
   admin,
+  onWorkspaceDeleted,
 }: {
   id: string;
   resource: string;
   admin: Session["admin"];
+  onWorkspaceDeleted?: (deletedId: string) => Promise<void> | void;
 }) {
   if (resource === "usage") return <Usage id={id} request={api} />;
   if (resource === "model-usage") return <ModelUsagePage key={id} id={id} />;
-  if (resource === "settings") return <SettingsPage key={id} id={id} />;
+  if (resource === "settings")
+    return (
+      <SettingsPage key={id} id={id} onWorkspaceDeleted={onWorkspaceDeleted} />
+    );
   if (resource === "skills") return <SkillsPage id={id} />;
   if (resource === "missions") return <MissionsPage key={id} id={id} />;
   if (resource === "workflows") return <WorkflowsPage id={id} />;
@@ -434,13 +439,20 @@ export function TelegramBotDialog({
     </Modal>
   );
 }
-export function SettingsPage({ id }: { id: string }) {
+export function SettingsPage({
+  id,
+  onWorkspaceDeleted,
+}: {
+  id: string;
+  onWorkspaceDeleted?: (deletedId: string) => Promise<void> | void;
+}) {
   const { data, error, reload, loading } = useData<{
     version: number;
     settings: Settings;
   }>(`/api/admin/workspaces/${id}/settings`);
   const [current, setCurrent] = useState<typeof data>();
   const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editingTeam, setEditingTeam] = useState(false);
   const [editingCurrency, setEditingCurrency] = useState(false);
   const notify = useToast();
@@ -452,7 +464,7 @@ export function SettingsPage({ id }: { id: string }) {
   return (
     <Page
       title="Workspace settings"
-      description="Manage team configuration, preferred currency and workspace activity."
+      description="Manage team configuration, preferred currency, workspace activity and deletion."
     >
       <ErrorToast message={error}>
         <button type="button" disabled={loading} onClick={reload}>
@@ -619,7 +631,117 @@ export function SettingsPage({ id }: { id: string }) {
           </ModalActions>
         </Modal>
       )}
+      <section
+        className="card"
+        aria-label="Delete workspace"
+        aria-busy={loading}
+      >
+        <h2>Delete workspace</h2>
+        <p className="muted">
+          Permanently delete this workspace. Access is revoked immediately,
+          active and pending work is cancelled, and stored content is purged.
+        </p>
+        <button
+          type="button"
+          className="danger"
+          disabled={!current || loading || !!error}
+          onClick={() => setDeleting(true)}
+        >
+          Delete workspace
+        </button>
+      </section>
+      {deleting && current && (
+        <DeleteWorkspaceModal
+          id={id}
+          current={current}
+          onClose={() => setDeleting(false)}
+          onConflict={() => {
+            setDeleting(false);
+            reload();
+          }}
+          onDeleted={async () => {
+            setDeleting(false);
+            notify("Workspace deleted.");
+            await onWorkspaceDeleted?.(id);
+          }}
+        />
+      )}
     </Page>
+  );
+}
+function DeleteWorkspaceModal({
+  id,
+  current,
+  onClose,
+  onConflict,
+  onDeleted,
+}: {
+  id: string;
+  current: { version: number; settings: Settings };
+  onClose: () => void;
+  onConflict: () => void;
+  onDeleted: () => Promise<void>;
+}) {
+  const [confirmation, setConfirmation] = useState("");
+  const [formError, setFormError] = useState("");
+  const name = current.settings.name;
+  const matches = confirmation === name;
+  return (
+    <Modal title="Delete workspace?" onClose={onClose}>
+      <form onSubmit={(event) => event.preventDefault()}>
+        <p>
+          Permanently delete <strong>{name}</strong>? This revokes workspace
+          access immediately, cancels queued or running work and pending
+          deliveries, and purges stored content. This action cannot be undone.
+        </p>
+        <div className="field">
+          <label htmlFor="delete-workspace-name">
+            Type <strong>{name}</strong> to confirm
+          </label>
+          <input
+            id="delete-workspace-name"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={confirmation}
+            placeholder={name}
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+              setFormError("");
+            }}
+          />
+        </div>
+        {formError && (
+          <Notice error>
+            {formError}
+            {formError.includes("version_conflict") && (
+              <button type="button" className="secondary" onClick={onConflict}>
+                Reload current version
+              </button>
+            )}
+          </Notice>
+        )}
+        <ModalActions>
+          <Action
+            type="submit"
+            danger
+            disabled={!matches}
+            resetKey={confirmation}
+            onError={setFormError}
+            onClick={async () => {
+              await api(`/api/admin/workspaces/${id}`, "DELETE", {
+                version: current.version,
+                name: confirmation,
+              });
+              await onDeleted();
+            }}
+          >
+            Delete workspace
+          </Action>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }
 function settingValue(key: keyof Settings, value: Settings[keyof Settings]) {

@@ -282,7 +282,27 @@ function Shell() {
       live = false;
     };
   }, [current, location.key]);
-  const chosen = workspace || workspaces[0]?.id || "";
+  const chosen =
+    (workspace && workspaces.some((w) => w.id === workspace)
+      ? workspace
+      : workspaces[0]?.id) || "";
+  const handleWorkspaceDeleted = useCallback(
+    async (deletedId: string) => {
+      let available = workspaces.filter((w) => w.id !== deletedId);
+      try {
+        available = await api<{ id: string; name: string }[]>(
+          "/api/admin/workspaces",
+        );
+      } catch {}
+      setWorkspaces(available);
+      const next = available[0]?.id ?? "";
+      setWorkspace(next);
+      navigate(next ? `/admin/overview?workspace=${next}` : "/admin", {
+        replace: true,
+      });
+    },
+    [navigate, workspaces],
+  );
   const selectWorkspace = (id: string) => {
     setWorkspace(id);
     const params = new URLSearchParams(location.search);
@@ -697,6 +717,7 @@ function Shell() {
                       id={chosen}
                       resource={path ?? "overview"}
                       admin={current.admin}
+                      onWorkspaceDeleted={handleWorkspaceDeleted}
                     />
                   ) : (
                     <Setup />
