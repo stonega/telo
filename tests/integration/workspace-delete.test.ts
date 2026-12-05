@@ -36,7 +36,18 @@ describeDb("DELETE /api/admin/workspaces/:id", () => {
     pool = database(parsed.toString());
     await migrate(pool);
     store = new Store(pool, undefined, encryptionKey);
-    setup = new SetupService(store, encryptionKey, origin);
+    setup = new SetupService(store, encryptionKey, origin, (token) => ({
+      async call<T>(method: string) {
+        const botId = token.split(":")[0] ?? "100";
+        if (method === "getMe")
+          return {
+            id: Number(botId),
+            is_bot: true,
+            username: `fixture_${botId}_bot`,
+          } as T;
+        return true as T;
+      },
+    }));
     app = createApp({ store, setup, origin, encryptionKey });
     await claim(pool, "delete-admin", "a long test password");
     adminId = (await pool.query("SELECT id FROM admins LIMIT 1")).rows[0].id;
@@ -136,5 +147,116 @@ describeDb("DELETE /api/admin/workspaces/:id", () => {
 
     const stored = await store.read(id);
     expect(stored.deletion?.requestedAt).toBe(payload.deletion.requestedAt);
+  });
+
+  test("releases dedicated workspace bot on deletion and allows a new workspace to reuse it", async () => {
+    const admin = { id: adminId, username: "delete-admin", operator: true };
+    const first = await setup.createWorkspace(
+      admin,
+      settingsSchema.parse({ name: "Bot Owner", timezone: "UTC" }),
+    );
+    await setup.saveWorkspaceBot(admin, first.id, {
+      version: 1,
+      botToken: "7001:fixture-bot-token",
+    });
+
+    const second = await setup.createWorkspace(
+      admin,
+      settingsSchema.parse({ name: "Bot Replacement", timezone: "UTC" }),
+    );
+    await expect(
+      setup.saveWorkspaceBot(admin, second.id, {
+        version: 1,
+        botToken: "7001:fixture-bot-token",
+      }),
+    ).rejects.toThrow("telegram_bot_already_assigned");
+
+    const del = await request(`/api/admin/workspaces/${first.id}`, "DELETE", {
+      version: (await store.read(first.id)).version,
+      name: "Bot Owner",
+    });
+    expect(del.status).toBe(200);
+
+    const released = await pool.query<{
+      bot: unknown;
+      credential: string | null;
+      webhook_secret: string | null;
+      active: boolean;
+      webhook_ready: boolean;
+    }>(
+      "SELECT bot, credential, webhook_secret, active, webhook_ready FROM workspace_telegram_bots WHERE workspace_id=$1",
+      [first.id],
+    );
+    expect(released.rows[0]).toEqual({
+      bot: null,
+      credential: null,
+      webhook_secret: null,
+      active: false,
+      webhook_ready: false,
+    });
+
+    await setup.saveWorkspaceBot(admin, second.id, {
+      version: 1,
+      botToken: "7001:fixture-bot-token",
+    });
+    const reassigned = await store.deployment(undefined, {
+      workspaceId: second.id,
+    });
+    expect(reassigned.bot?.id).toBe("7001");
+  });
+
+  test("reclaims bot from an already-deleted workspace row and from a deleted legacy workspace", async () => {
+    const admin = { id: adminId, username: "delete-admin", operator: true };
+    const staleDedicated = await setup.createWorkspace(
+      admin,
+      settingsSchema.parse({ name: "Stale Dedicated", timezone: "UTC" }),
+    );
+    await setup.saveWorkspaceBot(admin, staleDedicated.id, {
+      version: 1,
+      botToken: "7002:fixture-bot-token",
+    });
+    // Simulate a workspace already marked deleted without clearing workspace_telegram_bots
+    // (e.g., Telegram-approved deletion before sweep, or pre-fix deleted workspace).
+    await store.change(staleDedicated.id, (w) => {
+      w.deletion = {
+        requestedAt: new Date().toISOString(),
+        providerState: "none",
+      };
+    });
+
+    const replacement = await setup.createWorkspace(
+      admin,
+      settingsSchema.parse({ name: "Fresh Dedicated", timezone: "UTC" }),
+    );
+    await setup.saveWorkspaceBot(admin, replacement.id, {
+      version: 1,
+      botToken: "7002:fixture-bot-token",
+    });
+    expect(
+      (await store.deployment(undefined, { workspaceId: replacement.id })).bot
+        ?.id,
+    ).toBe("7002");
+
+    // Simulate a pre-fix deleted legacy workspace whose bot still sits on global deployment.
+    const d = await store.deployment();
+    await setup.saveCredentials(admin, {
+      version: d.version,
+      botToken: "7003:fixture-legacy-bot-token",
+    });
+    expect((await store.deployment()).bot?.id).toBe("7003");
+
+    const next = await setup.createWorkspace(
+      admin,
+      settingsSchema.parse({ name: "After Legacy Delete", timezone: "UTC" }),
+    );
+    await setup.saveWorkspaceBot(admin, next.id, {
+      version: 1,
+      botToken: "7003:fixture-legacy-bot-token",
+    });
+    expect(
+      (await store.deployment(undefined, { workspaceId: next.id })).bot?.id,
+    ).toBe("7003");
+    expect((await store.deployment()).bot).toBeUndefined();
+    expect((await store.deployment()).credentials.bot).toBeUndefined();
   });
 });

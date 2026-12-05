@@ -984,16 +984,17 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
       })
       .strict()
       .parse(await c.req.json());
-    return c.json(
-      await change(c, async (w, actor, sql) => {
-        requireThat(w.version === input.version, "version_conflict", 409);
-        const deletion = deleteWorkspace(w, actor, input.name);
-        await sql.query("DELETE FROM chat_bindings WHERE workspace_id=$1", [
-          w.id,
-        ]);
-        return { ok: true, deletion };
-      }),
-    );
+    const result = await change(c, async (w, actor, sql) => {
+      requireThat(w.version === input.version, "version_conflict", 409);
+      const deletion = deleteWorkspace(w, actor, input.name);
+      await sql.query("DELETE FROM chat_bindings WHERE workspace_id=$1", [
+        w.id,
+      ]);
+      await store.releaseWorkspaceTelegramBot(sql, w.id);
+      return { ok: true, deletion };
+    });
+    await store.releaseDeletedDeploymentBot();
+    return c.json(result);
   });
   app.post("/api/admin/workspaces/:id/deletion", async (c) =>
     c.json(await change(c, (w, actor) => requestDeletion(w, actor)), 201),

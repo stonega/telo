@@ -470,6 +470,56 @@ export class Store {
     );
     return rows.map((row) => row.workspace_id);
   }
+  async releaseWorkspaceTelegramBot(sql: Sql, workspaceId: string) {
+    await sql.query(
+      `UPDATE workspace_telegram_bots
+       SET bot=NULL,credential=NULL,webhook_secret=NULL,webhook_ready=false,active=false,version=version+1
+       WHERE workspace_id=$1
+         AND (bot IS NOT NULL OR credential IS NOT NULL OR webhook_secret IS NOT NULL OR webhook_ready OR active)`,
+      [workspaceId],
+    );
+  }
+  async releaseDeletedWorkspaceBots(sql: Sql) {
+    await sql.query(
+      `UPDATE workspace_telegram_bots b
+       SET bot=NULL,credential=NULL,webhook_secret=NULL,webhook_ready=false,active=false,version=version+1
+       FROM workspaces w
+       WHERE b.workspace_id=w.id
+         AND (w.data ? 'deletion')
+         AND (b.bot IS NOT NULL OR b.credential IS NOT NULL OR b.webhook_secret IS NOT NULL OR b.webhook_ready OR b.active)`,
+    );
+  }
+  async releaseDeletedDeploymentBot(sql?: Sql): Promise<boolean> {
+    const run = async (db: Sql) => {
+      const d = await this.deployment(db, true);
+      if (
+        !d.bot &&
+        !d.credentials.bot &&
+        !d.credentials.webhook &&
+        !d.webhookReady &&
+        !d.active
+      )
+        return false;
+      const {
+        rows: [state],
+      } = await db.query<{ has_live: boolean; has_deleted: boolean }>(
+        `SELECT
+           EXISTS (SELECT 1 FROM legacy_telegram_workspaces WHERE NOT (data ? 'deletion')) AS has_live,
+           EXISTS (SELECT 1 FROM legacy_telegram_workspaces WHERE data ? 'deletion') AS has_deleted`,
+      );
+      if (!state || state.has_live || !state.has_deleted) return false;
+      delete d.bot;
+      delete d.credentials.bot;
+      delete d.credentials.webhook;
+      d.webhookReady = false;
+      d.active = false;
+      d.ownerVerified = false;
+      d.version++;
+      await this.saveDeployment(db, d);
+      return true;
+    };
+    return sql ? run(sql) : transaction(this.pool, run);
+  }
   async read(
     id: string,
     sql: Sql = this.pool,

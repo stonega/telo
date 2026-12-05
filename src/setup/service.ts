@@ -254,6 +254,8 @@ export class SetupService {
     const bot = botSnapshot(identity);
     await transaction(this.store.pool, async (sql) => {
       // Serialize identity claims with first-run setup and rotations of the original bot.
+      await this.store.releaseDeletedDeploymentBot(sql);
+      await this.store.releaseDeletedWorkspaceBots(sql);
       const deployment = await this.store.deployment(sql, true);
       const current = await this.workspaceBotAdmin(admin, id, sql);
       requireThat(current.version === input.version, "version_conflict", 409);
@@ -337,6 +339,7 @@ export class SetupService {
           modelLimits,
         });
       if (identity && input.botToken) {
+        await this.store.releaseDeletedWorkspaceBots(sql);
         const claimed = await sql.query(
           "SELECT 1 FROM workspace_telegram_bots WHERE bot->>'id'=$1",
           [String(identity.id)],

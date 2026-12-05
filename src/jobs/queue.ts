@@ -373,6 +373,7 @@ export async function startWorker(
         }
       }
       await setup.autoActivate();
+      let sawDeleted = false;
       for (const workspaceId of await store.ids()) {
         const d = await store.deployment(undefined, { workspaceId });
         if (d.telegramWorkspaceId && d.bot && !d.active)
@@ -381,6 +382,8 @@ export async function startWorker(
           sweep(w);
           await pruneDevelopment(sql, w);
           if (w.deletion) {
+            sawDeleted = true;
+            await store.releaseWorkspaceTelegramBot(sql, w.id);
             await sql.query(
               "DELETE FROM github_user_flows WHERE workspace_id=$1",
               [w.id],
@@ -496,6 +499,7 @@ export async function startWorker(
           )
             await delivery.send(workspaceId, intent.id);
       }
+      if (sawDeleted) await store.releaseDeletedDeploymentBot();
       await store.pool.query(
         "DELETE FROM plugin_notification_events WHERE created_at<now()-interval '30 days'",
       );
