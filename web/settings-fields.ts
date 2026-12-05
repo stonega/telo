@@ -11,19 +11,18 @@ interface WorkspaceField {
   options?: readonly string[];
 }
 
-export const currencyField: WorkspaceField = {
-  key: "currency",
-  label: "Team currency",
-  help: "Choose the default currency for assistant responses. Budgets and usage accounting use USD; amounts are not automatically converted.",
-  options: currencies,
-};
-
 export const workspaceFields: WorkspaceField[] = [
   { key: "name", label: "Workspace name", help: "1–80 characters." },
   {
     key: "timezone",
     label: "Timezone",
     help: "IANA timezone, for example Asia/Taipei.",
+  },
+  {
+    key: "currency",
+    label: "Team currency",
+    help: "Choose the default currency for assistant responses. Budgets and usage accounting use USD; amounts are not automatically converted.",
+    options: currencies,
   },
   {
     key: "runBudgetUsd",

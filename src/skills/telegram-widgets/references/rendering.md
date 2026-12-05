@@ -35,14 +35,71 @@ You may revise the staged widget with a new tool call before finishing. Only the
 latest presentation publishes. New user input makes the previous presentation
 stale: stage a revision for the latest message if it still needs a widget.
 
+## Visual design guideline
+
+Widgets should look like purposeful, native Telegram micro-interfaces rather than
+bare unstyled HTML. Apply these rules to every widget:
+
+1. **Clear visual hierarchy (3–4 compact bands):**
+   - **Header:** Pair a short muted eyebrow (`11px`, uppercase, `letter-spacing: .05em`,
+     `--tg-theme-hint-color`) and concise title (`15px–16px`, `font-weight: 600`) with
+     an optional right-aligned context pill (unit, timeframe, or snapshot label).
+   - **Focal visual:** Lead with one clear centerpiece — a hero KPI panel (`24px–28px`,
+     `font-weight: 700`), a clean inline SVG chart, proportional bar rows, or a compact
+     comparison grid/table.
+   - **Interactive controls:** Place segmented mode tabs, preset chips, or `−` / `+`
+     stepper buttons directly beneath the visual they control.
+   - **Footnote:** End with a compact `12px` muted `--tg-theme-hint-color` line noting
+     assumptions and that local controls are previews only.
+2. **Bubble-native surfaces (no nested outer card or AI slop):**
+   - Telegram's chat bubble is already the outer card. Leave `body` background
+     transparent and default margins intact; never wrap the whole widget in an extra
+     bordered/shadowed box.
+   - Use `--tg-theme-secondary-bg-color` (`rgba(128,128,128,.09)` fallback) for *inner*
+     inset surfaces (KPI panel, metric tiles, segmented-control track, table header)
+     with `border-radius: 10px–12px` and subtle `1px solid var(--tg-theme-section-separator-color, rgba(128,128,128,.2))` hairlines.
+   - Do not add decorative accent stripes, gradient edge bars, heavy drop shadows,
+     glowing borders, or cluttered emoji bullets.
+3. **Theme tokens & accessible color:**
+   - Derive all UI chrome from Telegram's live CSS variables with safe fallbacks so
+     light and dark themes switch cleanly:
+     - Text: `--tg-theme-text-color`, `--tg-theme-subtitle-text-color`, `--tg-theme-hint-color`
+     - Surfaces & dividers: `--tg-theme-secondary-bg-color`, `--tg-theme-section-bg-color`, `--tg-theme-section-separator-color`
+     - Actions & emphasis: `--tg-theme-button-color`, `--tg-theme-button-text-color`, `--tg-theme-accent-text-color`, `--tg-theme-destructive-text-color`
+   - For multi-series charts or stacked bars, pick 2–4 distinct, balanced hues that
+     remain legible on both light and dark surfaces (e.g. `#3b82f6`, `#10b981`,
+     `#f59e0b`, `#8b5cf6`) and always pair color with direct text labels and values.
+4. **Typography & tabular numbers:**
+   - Use `system-ui, -apple-system, sans-serif` (`ui-monospace, monospace` only for
+     IDs or code snippets).
+   - Apply `font-variant-numeric: tabular-nums` to KPIs, currency amounts, counts,
+     percentages, and table columns so numbers align and stay steady during updates.
+   - Set `box-sizing: border-box` and `min-width: 0` on flex/grid children so labels
+     never overflow at `320px`.
+5. **Polished, tactile controls:**
+   - Never leave `<button>` with raw browser borders. Style buttons explicitly with
+     `font: inherit`, `font-weight: 600`, `border-radius: 10px`, `min-height: 44px`,
+     and subtle `:active` feedback (disabled under `prefers-reduced-motion: reduce`).
+   - Differentiate control roles:
+     - **Primary / active:** `--tg-theme-button-color` background with `--tg-theme-button-text-color` text and `border: 0`.
+     - **Secondary / stepper:** `--tg-theme-secondary-bg-color` background with `--tg-theme-text-color` text and a `1px` hairline border.
+     - **Segmented tabs / preset chips:** Equal-width buttons inside a compact `3px`-padded `--tg-theme-secondary-bg-color` track (`min-height: 36px` inside a `44px` total row or `44px` standalone) with the active choice highlighted in `--tg-theme-button-color` and `aria-pressed="true"`.
+     - **Disabled bounds:** Set `disabled` and `opacity: .4` when a stepper reaches its min/max.
+6. **Match the pattern to the answer:**
+   - **Calculators & estimates:** Hero KPI panel + proportional scale bar + preset chips and/or `−`/`+` steppers + compact breakdown rows.
+   - **Plan & option comparisons:** Compact 2–3 column grid or hairline table with aligned numbers, a subtle highlight pill on the best/selected option, and an optional mode toggle (e.g. Monthly / Annual).
+   - **Charts & breakdowns:** Horizontal bar rows (label + value on the top line, `6px–8px` rounded bar track below) or crisp inline SVG sparkline/bar/donut chart with direct value labels (no hover-only tooltips).
+   - **Diagrams & flows:** Clean inline SVG nodes (`rx="10"`, `--tg-theme-secondary-bg-color` fill, hairline stroke) connected by crisp arrows and `12px–13px` labels.
+
 ## Observable design checks
 
 - Render the first state synchronously. At 320px bubble width, stay comfortably
   below 560px high (Telegram clips at 600px); no internal scrolling or fullscreen.
   Test the same layout at 430px. Use %, flex/grid, em, and system fonts. No vh.
 - Use --tg-theme-text-color, --tg-theme-hint-color, --tg-theme-button-color,
-  --tg-theme-button-text-color and --tg-theme-secondary-bg-color, without a
-  fixed page background. Telegram updates these variables with the chat theme.
+  --tg-theme-button-text-color, --tg-theme-secondary-bg-color and
+  --tg-theme-section-separator-color, without a fixed page background. Telegram
+  updates these variables with the chat theme.
 - Leave body defaults intact for native padding. A caption below the widget
   keeps the timestamp off its controls. Do not create an extra nested card.
 - Use clear text labels and comfortably sized tap targets. Do not rely on
@@ -59,25 +116,74 @@ All controls adjust a local estimate and make no bot/backend calls.
 
 ```html
 <style>
-body{font-family:system-ui;color:var(--tg-theme-text-color)}
-h3{margin:0 0 .5em}p{margin:.6em 0}
-.controls{display:flex;gap:.5em}.controls button{min-height:44px;flex:1}
-.hint{color:var(--tg-theme-hint-color)}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;color:var(--tg-theme-text-color);line-height:1.35}
+.w{display:grid;gap:10px}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.ey{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--tg-theme-hint-color)}
+h3{margin:2px 0 0;font-size:16px;font-weight:600}
+.pill{font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.12));color:var(--tg-theme-subtitle-text-color,var(--tg-theme-hint-color));white-space:nowrap}
+.kpi{padding:12px 14px;border-radius:12px;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.09));border:1px solid var(--tg-theme-section-separator-color,rgba(128,128,128,.2));display:grid;gap:6px}
+.amt{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums}
+.amt strong{font-size:26px;font-weight:700;line-height:1.1}
+.amt span{font-size:13px;color:var(--tg-theme-hint-color)}
+.sub{margin:0;font-size:13px;color:var(--tg-theme-subtitle-text-color,var(--tg-theme-hint-color));font-variant-numeric:tabular-nums}
+.track{height:6px;border-radius:999px;background:var(--tg-theme-section-separator-color,rgba(128,128,128,.22));overflow:hidden;margin-top:2px}
+.fill{height:100%;border-radius:999px;background:var(--tg-theme-button-color,#3390ec);transition:width .18s ease}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:3px;border-radius:10px;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.1))}
+.seg button{min-height:38px;border:0;border-radius:8px;background:transparent;color:var(--tg-theme-text-color);font:600 13px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--tg-theme-button-color,#3390ec);color:var(--tg-theme-button-text-color,#fff)}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ctl button{min-height:44px;border-radius:10px;font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer;padding:0 12px}
+.sec{background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.12));color:var(--tg-theme-text-color);border:1px solid var(--tg-theme-section-separator-color,rgba(128,128,128,.22))}
+.pri{background:var(--tg-theme-button-color,#3390ec);color:var(--tg-theme-button-text-color,#fff);border:0}
+button:active:not(:disabled){transform:scale(.98);opacity:.88}
+button:disabled{opacity:.4;cursor:default}
+.hint{margin:0;font-size:12px;color:var(--tg-theme-hint-color)}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}button:active:not(:disabled){transform:none}}
 </style>
-<h3>Local estimate</h3>
-<p id="value">3 seats × USD 10 = USD 30</p>
-<div class="controls"><button id="less">− seat</button><button id="more">+ seat</button></div>
-<p class="hint">Preview only. Nothing is saved.</p>
+<div class="w">
+  <div class="hd">
+    <div><div class="ey">Local estimate</div><h3>Monthly seat cost</h3></div>
+    <span class="pill">USD 10 / seat</span>
+  </div>
+  <div class="kpi">
+    <div class="amt"><strong id="total">USD 30</strong><span>/ mo</span></div>
+    <p class="sub" id="value">3 seats × USD 10 = USD 30</p>
+    <div class="track" aria-hidden="true"><div class="fill" id="bar" style="width:15%"></div></div>
+  </div>
+  <div class="seg" role="group" aria-label="Seat presets">
+    <button type="button" data-n="1">1</button>
+    <button type="button" data-n="3" aria-pressed="true">3</button>
+    <button type="button" data-n="6">6</button>
+    <button type="button" data-n="10">10</button>
+  </div>
+  <div class="ctl">
+    <button type="button" class="sec" id="less">− seat</button>
+    <button type="button" class="pri" id="more">+ seat</button>
+  </div>
+  <p class="hint">Preview only. Nothing is saved.</p>
+</div>
 <script>
-let seats=3;
-function draw(){document.getElementById('value').textContent=seats+(seats===1?' seat':' seats')+' × USD 10 = USD '+(seats*10)}
-document.getElementById('less').onclick=function(){seats=Math.max(1,seats-1);draw()};
-document.getElementById('more').onclick=function(){seats=Math.min(100,seats+1);draw()};
+let seats=3;const rate=10,max=20;
+const total=document.getElementById('total'),val=document.getElementById('value'),bar=document.getElementById('bar'),less=document.getElementById('less'),more=document.getElementById('more'),chips=document.querySelectorAll('[data-n]');
+function draw(){
+  const sum=seats*rate;
+  total.textContent='USD '+sum;
+  val.textContent=seats+(seats===1?' seat':' seats')+' × USD '+rate+' = USD '+sum;
+  bar.style.width=Math.min(100,Math.round((seats/max)*100))+'%';
+  less.disabled=seats<=1;
+  more.disabled=seats>=100;
+  chips.forEach(function(b){b.setAttribute('aria-pressed',String(Number(b.dataset.n)===seats))});
+}
+less.onclick=function(){seats=Math.max(1,seats-1);draw()};
+more.onclick=function(){seats=Math.min(100,seats+1);draw()};
+chips.forEach(function(b){b.onclick=function(){seats=Number(b.dataset.n);draw()}});
 draw();
 </script>
 ```
 
-Caption: “Local estimate: 3 seats at USD 10 each totals USD 30. Buttons preview
+Caption: “Local estimate: 3 seats at USD 10 each totals USD 30/mo. Buttons preview
 different seat counts; no purchase or saved change.”
 
 A desktop browser can check layout and clicks with stand-in theme variables,

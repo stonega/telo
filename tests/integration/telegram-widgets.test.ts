@@ -25,6 +25,7 @@ import { createRun } from "../../src/workspaces/service.ts";
 import {
   originalTelegramWidgetSpec,
   proactiveTelegramWidgetSpec,
+  scheduledTelegramWidgetSpec,
 } from "../fixtures/telegram-widgets.ts";
 import { spec, workspace } from "../fixtures.ts";
 
@@ -348,7 +349,11 @@ const args = {
         (await store.read(w.id)).deliveries.find((d) => d.id === id())?.state,
       ).toBe("delivery_unknown");
     });
-    test.each([originalTelegramWidgetSpec, proactiveTelegramWidgetSpec])(
+    test.each([
+      originalTelegramWidgetSpec,
+      proactiveTelegramWidgetSpec,
+      scheduledTelegramWidgetSpec,
+    ])(
       "stored previous presets upgrade idempotently without changing existing run pins or enablement: %p",
       async (previousSpec) => {
         for (const enabled of [true, false]) {

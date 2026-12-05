@@ -67,12 +67,18 @@ for (const width of [1280, 390]) {
       const f = await fixture(page);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       const card = page.getByRole("region", {
-        name: "Team currency",
+        name: "Team",
         exact: true,
       });
-      const edit = card.getByRole("button", { name: "Edit team currency" });
+      const currencyItem = card
+        .getByRole("listitem")
+        .filter({ hasText: "Team currency" });
+      const currencyValue = currencyItem.locator(".settings-item-value");
+      const edit = card.getByRole("button", {
+        name: "Edit team configuration",
+      });
       const dialog = page.getByRole("dialog", {
-        name: "Edit team currency",
+        name: "Edit team configuration",
         exact: true,
       });
       const currency = dialog.getByRole("combobox", {
@@ -86,10 +92,7 @@ for (const width of [1280, 390]) {
       const checkCardLayout = async () => {
         const bounds = await card.boundingBox();
         const editBounds = await edit.boundingBox();
-        const lastBounds = await card
-          .locator(":scope > p")
-          .last()
-          .boundingBox();
+        const listBounds = await card.locator(".settings-list").boundingBox();
         const inset = await card.evaluate((element) => {
           const style = getComputedStyle(element);
           return {
@@ -104,7 +107,7 @@ for (const width of [1280, 390]) {
               Number.parseFloat(style.borderBottomWidth),
           };
         });
-        if (!bounds || !editBounds || !lastBounds)
+        if (!bounds || !editBounds || !listBounds)
           throw Error("Card must be visible");
         // Content follows the card's responsive padding without extra margins.
         expect(
@@ -121,14 +124,17 @@ for (const width of [1280, 390]) {
           Math.abs(
             bounds.y +
               bounds.height -
-              lastBounds.y -
-              lastBounds.height -
+              listBounds.y -
+              listBounds.height -
               inset.bottom,
           ),
         ).toBeLessThan(2);
       };
       await expect(
-        card.getByRole("heading", { name: "Team currency" }),
+        page.getByRole("region", { name: "Team currency", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        currencyItem.getByRole("heading", { name: "Team currency" }),
       ).toBeVisible();
       await expect(edit).toBeDisabled();
       await expect(card.getByRole("combobox")).toHaveCount(0);
@@ -141,7 +147,7 @@ for (const width of [1280, 390]) {
       await f.loads
         .shift()
         ?.fulfill({ status: 503, json: { error: "Settings unavailable" } });
-      await expect(card).toContainText("Unavailable");
+      await expect(currencyValue).toHaveText("Unavailable");
       await expect(edit).toBeDisabled();
       await checkCardLayout();
       await page.screenshot({
@@ -152,9 +158,9 @@ for (const width of [1280, 390]) {
       await expect.poll(() => f.loads.length).toBe(1);
       await f.loads.shift()?.fulfill({ json: f.saved });
       f.releaseLoads();
-      await expect(card.locator(".settings-item-value")).toHaveText("USD");
+      await expect(currencyValue).toHaveText("USD");
       await edit.click();
-      await expect(currency).toBeFocused();
+      await expect(currency).toBeVisible();
       await chooseOption(currency, "TWD");
       await currency.click();
       await page.screenshot({
@@ -165,7 +171,7 @@ for (const width of [1280, 390]) {
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await expect(edit).toBeFocused();
-      await expect(card.locator(".settings-item-value")).toHaveText("USD");
+      await expect(currencyValue).toHaveText("USD");
       expect(f.saves).toHaveLength(0);
       await edit.click();
       await expect(currency).toHaveAttribute("value", "USD");
@@ -179,7 +185,7 @@ for (const width of [1280, 390]) {
       ).toBeDisabled();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeVisible();
-      await expect(card.locator(".settings-item-value")).toHaveText("USD");
+      await expect(currencyValue).toHaveText("USD");
       await page.screenshot({
         path: test.info().outputPath("pending.png"),
         fullPage: true,
@@ -207,12 +213,12 @@ for (const width of [1280, 390]) {
       f.saved.version++;
       await request?.fulfill({ json: f.saved });
       await expect(dialog).toHaveCount(0);
-      await expect(card.locator(".settings-item-value")).toHaveText("TWD");
+      await expect(currencyValue).toHaveText("TWD");
       await expect(page.getByRole("status")).toContainText(
-        "Team currency saved.",
+        "Team configuration saved.",
       );
       await page.reload();
-      await expect(card.locator(".settings-item-value")).toHaveText("TWD");
+      await expect(currencyValue).toHaveText("TWD");
       await expect(card.getByRole("combobox")).toHaveCount(0);
       await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
       await checkCardLayout();
@@ -234,7 +240,7 @@ for (const width of [1280, 390]) {
         .getByRole("button", { name: "Reload current version" })
         .click();
       await expect(dialog).toHaveCount(0);
-      await expect(card.locator(".settings-item-value")).toHaveText("JPY");
+      await expect(currencyValue).toHaveText("JPY");
       await edit.click();
       await expect(currency).toHaveAttribute("value", "JPY");
       await page.keyboard.press("Escape");

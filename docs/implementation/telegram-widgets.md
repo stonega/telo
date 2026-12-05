@@ -20,14 +20,15 @@ workflow destination, and a pinned widget skill granting the tool and its
 rendering guide. The guide is loaded after the assistant decides a widget helps;
 it is not included in every prompt.
 
-On workspace reads, unchanged application-owned November 10 and November 11
-presets receive a new immutable published snapshot and a revision increment.
-Their IDs and enabled states are preserved, including when the catalog is full.
-Existing runs and workflows keep their exact pins; future runs use the latest
-enabled snapshot. Custom slug collisions, changed instructions,
-imported/conversation-created skills, archived records and deleting workspaces
-are not upgraded. Repeated reads are idempotent, and the snapshot is persisted
-on the next workspace change.
+On workspace reads, unchanged application-owned November 10, November 11 and
+November 12 presets receive a new immutable published snapshot and a revision
+increment (including the November 24 visual design guideline update in
+`references/rendering.md`). Their IDs and enabled states are preserved,
+including when the catalog is full. Existing runs and workflows keep their exact
+pins; future runs use the latest enabled snapshot. Custom slug collisions,
+changed instructions, imported/conversation-created skills, archived records
+and deleting workspaces are not upgraded. Repeated reads are idempotent, and the
+snapshot is persisted on the next workspace change.
 
 The skill's Markdown and supporting guide are bundled into
 `dist/telegram-widgets` by the build. No external dependency, service lookup or

@@ -23,7 +23,7 @@ import {
   OverviewDashboard,
 } from "../overview-dashboard.tsx";
 import { Select } from "../select.tsx";
-import { currencyField, workspaceFields } from "../settings-fields.ts";
+import { workspaceFields } from "../settings-fields.ts";
 import { Skeleton } from "../skeleton.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 import { Usage } from "../usage.tsx";
@@ -454,7 +454,6 @@ export function SettingsPage({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editingTeam, setEditingTeam] = useState(false);
-  const [editingCurrency, setEditingCurrency] = useState(false);
   const notify = useToast();
   useEffect(() => {
     if (data) setCurrent(data);
@@ -520,53 +519,6 @@ export function SettingsPage({
             setCurrent(updated);
             setEditingTeam(false);
             notify("Team configuration saved.");
-            reload();
-          }}
-        />
-      )}
-      <section
-        className="card team-currency-card"
-        aria-label="Team currency"
-        aria-busy={loading}
-      >
-        <div className="card-heading">
-          <h2>Team currency</h2>
-          <IconButton
-            icon="edit"
-            label="Edit team currency"
-            disabled={!current || loading || !!error}
-            onClick={() => setEditingCurrency(true)}
-          />
-        </div>
-        <p className="settings-item-value">
-          {current ? (
-            (current.settings.currency ?? "USD")
-          ) : loading ? (
-            <Skeleton width="4em" />
-          ) : (
-            "Unavailable"
-          )}
-        </p>
-        <p className="muted">
-          Default currency for assistant responses when no currency is
-          specified. Budgets and usage accounting use USD.
-        </p>
-      </section>
-      {editingCurrency && current && (
-        <WorkspaceSettingsEditor
-          id={id}
-          current={current}
-          title="Edit team currency"
-          fields={[currencyField]}
-          onClose={() => setEditingCurrency(false)}
-          onConflict={() => {
-            setEditingCurrency(false);
-            reload();
-          }}
-          onSaved={(updated) => {
-            setCurrent(updated);
-            setEditingCurrency(false);
-            notify("Team currency saved.");
             reload();
           }}
         />
@@ -745,6 +697,7 @@ function DeleteWorkspaceModal({
   );
 }
 function settingValue(key: keyof Settings, value: Settings[keyof Settings]) {
+  if (key === "currency") return String(value ?? "USD");
   if (key === "runBudgetUsd" || key === "monthlyBudgetUsd")
     return value === null ? "None" : `$${String(value)}`;
   const units: Partial<Record<keyof Settings, string>> = {
@@ -760,24 +713,20 @@ export function WorkspaceSettingsEditor({
   onClose,
   onConflict,
   onSaved,
-  title = "Edit team configuration",
-  fields = workspaceFields,
 }: {
   id: string;
   current: { version: number; settings: Settings };
   onClose: () => void;
   onConflict: () => void;
   onSaved: (updated: { version: number; settings: Settings }) => void;
-  title?: string;
-  fields?: typeof workspaceFields;
 }) {
   const [draft, setDraft] = useState<Settings>(current.settings);
   const [issues, setIssues] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   return (
-    <Modal title={title} onClose={onClose}>
+    <Modal title="Edit team configuration" onClose={onClose}>
       <form onSubmit={(event) => event.preventDefault()}>
-        {fields.map((field) => {
+        {workspaceFields.map((field) => {
           const fieldId = `settings-${field.key}`;
           const value = draft[field.key];
           const issue = issues[field.key];

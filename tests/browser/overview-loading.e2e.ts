@@ -362,6 +362,9 @@ for (const width of [1280, 390]) {
         team.getByText("Workspace name", { exact: true }),
       ).toBeVisible();
       await expect(team.getByText("Timezone", { exact: true })).toBeVisible();
+      await expect(
+        team.getByText("Team currency", { exact: true }),
+      ).toBeVisible();
       await checkTeamCardLayout();
       await loads.shift()?.fulfill({
         status: 503,
@@ -388,7 +391,7 @@ for (const width of [1280, 390]) {
         .evaluateAll((elements) =>
           elements.map((el) => el.getAttribute("aria-label")),
         );
-      expect(cards).toEqual(["Team", "Team currency", "Workspace activity"]);
+      expect(cards).toEqual(["Team", "Workspace activity", "Delete workspace"]);
       await page.screenshot({
         path: test.info().outputPath(`settings-loaded-${theme}.png`),
         fullPage: true,

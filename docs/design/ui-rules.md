@@ -30,6 +30,7 @@ when implementing or reviewing a change.
 | Feedback and loading | [Toasts and error placement](#routine-action-confirmations-and-request-errors-use-toasts), [visible loading layout](#loading-keeps-the-layout-visible) |
 | Log pagination and density | [Shared pagination and compact log text](#logs-reuse-run-pagination-with-compact-text), [refresh menu](#logs-use-an-auto-refresh-menu) |
 | Telegram Mini App experience | [Official Telegram guidance](#telegram-mini-apps-follow-official-guidance) |
+| Telegram bot widgets | [Widget visual design guideline](#telegram-widgets-follow-a-polished-visual-design-guideline) |
 
 ## Maintenance
 
@@ -43,6 +44,34 @@ when implementing or reviewing a change.
 - Keep illustrative examples separate from established preferences.
 
 ## Recorded preferences
+
+### Telegram widgets follow a polished visual design guideline
+
+- **Preference:** Bot-generated interactive Telegram widgets should look refined
+  and native to Telegram rather than bare unstyled HTML. Follow the bundled visual
+  design guideline in `src/skills/telegram-widgets/references/rendering.md`:
+  structure content into 3–4 compact bands (eyebrow/title header with optional
+  context pill, focal KPI/chart/comparison visual, styled interactive controls,
+  and a subtle preview footnote); use live `--tg-theme-*` tokens with safe
+  fallbacks; apply `font-variant-numeric: tabular-nums` to figures; style buttons,
+  segmented tabs and disabled states explicitly (`min-height: 44px` for standalone
+  actions); and match the visual pattern (calculator, comparison grid/table,
+  proportional bars, inline SVG chart/diagram) to the answer. Avoid nested outer
+  cards, decorative accent stripes, gradient edge bars or unstyled browser buttons.
+- **Scope:** All bot-generated Telegram widgets (`send_telegram_widget`) and the
+  bundled `telegram-widgets` preset skill (`SKILL.md` and `references/rendering.md`),
+  at 320px–430px bubble widths in both light and dark Telegram themes.
+- **Source:** 2026-11-24 — user noted the current bot widget style is too simple
+  and requested improving the style and adding a design guideline.
+- **Acceptance:** `references/rendering.md` documents the visual design guideline
+  and provides a polished runnable HTML example that fits within Telegram's 4096-byte
+  zlib-9 compressed limit and 560px height at 320px and 430px in both light and
+  dark themes, with zero network requests and no horizontal overflow. Existing
+  unchanged `telegram-widgets` presets upgrade cleanly while preserving disablement
+  and existing run pins.
+- **Exceptions:** Telegram's restricted HTML/CSS/JS renderer profile governs what
+  elements and CSS properties are allowed; native desktop and mobile Telegram
+  clients remain the final visual compatibility check.
 
 ### Avoid decorative accent bars and gradient edge stripes
 
@@ -1569,29 +1598,34 @@ when implementing or reviewing a change.
 
 ### Team currency is managed in Settings
 
-- **Preference:** Let administrators set the team's preferred currency on
-  `/admin/settings`. Show the saved currency and explanation in a card, with one
-  Edit action opening a focused modal using the shared dropdown.
+- **Preference:** Let administrators set the team's preferred currency inside the
+  Team configuration card on `/admin/settings`. Show the saved currency in the
+  configuration grid and edit it in the shared Team configuration modal using
+  the shared dropdown, with the explanation kept inside the editor.
 - **Scope:** Team currency in Workspace settings. This is the assistant's default
   when a request and its sources leave currency unspecified. Preserve explicit
   source currencies; budget and usage accounting continue to use USD.
 - **Source:** 2026-10-25 — user requested support for setting team currency in
   `/admin/settings`.
-- **Acceptance:** Existing teams show USD. Cancel discards changes, failed saves
-  retain the draft, pending saves lock dismissal and duplicate submission, and
-  conflicts offer current-settings recovery. Check saved display, editor,
-  loading, pending and error states at desktop/mobile widths in both themes.
+- **Source update:** 2026-12-05 — user shared a screenshot of the separate Team
+  configuration and Team currency cards on `/admin/settings` and requested
+  merging them into one card and editor.
+- **Acceptance:** Existing teams show USD in the Team configuration grid with no
+  separate Team currency card. Cancel discards changes, failed saves retain the
+  draft, pending saves lock dismissal and duplicate submission, and conflicts
+  offer current-settings recovery. Check saved display, editor, loading, pending
+  and error states at desktop/mobile widths in both themes.
 - **Exceptions:** Model-price currency remains an independent price override.
   Changing team currency does not convert monetary amounts or fetch exchange rates.
 
 ### Team configuration uses one Settings editor
 
-- **Preference:** Show saved workspace configuration in the Team configuration
-  card on Workspace settings (`/admin/settings`), rather than on Overview.
-  Present the labels and values in a compact responsive grid; keep explanations
-  in the editor. Place one Edit icon action at the top right of the card and
-  edit all changeable settings together in one modal dialog with one save
-  action. Keep fixed policy values visible and read-only.
+- **Preference:** Show saved workspace configuration (including Team currency)
+  in one Team configuration card on Workspace settings (`/admin/settings`),
+  rather than on Overview. Present the labels and values in a compact responsive
+  grid; keep explanations in the editor. Place one Edit icon action at the top
+  right of the card and edit all changeable settings together in one modal
+  dialog with one save action. Keep fixed policy values visible and read-only.
 - **Scope:** Workspace settings (`/admin/settings`) for authorized administrators
   on desktop and mobile, in both light and dark themes. Overview retains counts
   and connected services without the Team configuration card.
@@ -1599,18 +1633,18 @@ when implementing or reviewing a change.
   to show its values in one team card, with one edit button and one form, then
   asked for a compact grid layout.
 - **Source update:** 2026-11-22 — user shared the Team configuration card and
-  requested moving it to the Settings page, removing it from Overview while
-  keeping Team currency as its own separate card below it.
+  requested moving it to the Settings page, removing it from Overview.
+- **Source update:** 2026-12-05 — user requested merging the separate Team
+  currency card into the Team configuration card and its single modal editor.
 - **Acceptance:** Overview shows no Team configuration card or Edit team
-  configuration button. Settings shows the Team configuration card above Team
-  currency and Pause workspace, with no inline form controls, a top-right Edit
-  icon staying aligned on mobile, compact grid values, and modal editing with
-  Cancel discard, pending locks, in-dialog errors, conflict reload and toast
-  confirmation. Verify loading/error/saved states and card spacing at desktop
-  and mobile widths in both themes.
+  configuration button. Settings shows one Team configuration card (including
+  Team currency) above Pause workspace, with no separate Team currency card, no
+  inline form controls, a top-right Edit icon staying aligned on mobile, compact
+  grid values, and modal editing with Cancel discard, pending locks, in-dialog
+  errors, conflict reload and toast confirmation. Verify loading/error/saved
+  states and card spacing at desktop and mobile widths in both themes.
 - **Exceptions:** Pause is managed separately on Workspace settings with
-  confirmation. Team currency has its own Settings card and focused editor.
-  Model capacity is available in deployment Model settings.
+  confirmation. Model capacity is available in deployment Model settings.
 
 ### Model configuration uses a summary card and one editor
 

@@ -27,6 +27,22 @@ export function telegramWidgetSpec() {
     resources: [{ path: "references/rendering.md", body: rendering }],
   });
 }
+const PREVIOUS_RENDERING_SHA256 =
+  "9e392a4212530774e878067346347499d1c819c3362de71e4410bdfcdc4870f7";
+
+function isKnownRenderingResource(
+  resources: Workspace["skills"][number]["draft"]["resources"],
+) {
+  if (resources?.length !== 1) return false;
+  const [resource] = resources;
+  if (resource?.path !== "references/rendering.md") return false;
+  if (resource.body === rendering) return true;
+  return (
+    createHash("sha256").update(resource.body).digest("hex") ===
+    PREVIOUS_RENDERING_SHA256
+  );
+}
+
 /** Upgrade unchanged application-owned presets; existing pins stay immutable. */
 function upgradeTelegramWidgetSkill(skill: Workspace["skills"][number]) {
   const description =
@@ -36,24 +52,30 @@ function upgradeTelegramWidgetSkill(skill: Workspace["skills"][number]) {
   if (!skill.preset || skill.archived || skill.origin || skill.githubSource)
     return;
   const spec = telegramWidgetSpec();
+  if (
+    isDeepStrictEqual(skill.draft, spec) ||
+    !isDeepStrictEqual(skill.draft, skill.published.at(-1)) ||
+    !isKnownRenderingResource(skill.draft.resources)
+  )
+    return;
+  const scheduledBody = spec.body.replace(
+    "Follow its limits, visual design guideline and example;",
+    "Follow its limits and example;",
+  );
   const previous = [
-    { ...spec, description, body },
+    { ...spec, resources: skill.draft.resources, description, body },
     {
       ...spec,
-      body: spec.body.replace(
+      resources: skill.draft.resources,
+      body: scheduledBody.replace(
         "Widgets are available in private conversations and scheduled private answers, including private Topics; groups use text.",
         "Widgets are available only in ordinary private conversations, including private Topics; groups and scheduled answers use text.",
       ),
     },
+    { ...spec, resources: skill.draft.resources, body: scheduledBody },
+    { ...spec, resources: skill.draft.resources },
   ];
-  if (
-    isDeepStrictEqual(skill.draft, spec) ||
-    !previous.some(
-      (original) =>
-        isDeepStrictEqual(skill.draft, original) &&
-        isDeepStrictEqual(skill.published.at(-1), original),
-    )
-  )
+  if (!previous.some((original) => isDeepStrictEqual(skill.draft, original)))
     return;
   skill.draft = spec;
   skill.published.push(structuredClone(spec));

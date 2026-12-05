@@ -25,6 +25,7 @@ import { createRun } from "../../src/workspaces/service.ts";
 import {
   originalTelegramWidgetSpec,
   proactiveTelegramWidgetSpec,
+  scheduledTelegramWidgetSpec,
 } from "../fixtures/telegram-widgets.ts";
 import { spec, workspace } from "../fixtures.ts";
 
@@ -571,7 +572,11 @@ test("preset upgrade is stable and preserves disablement, collisions and existin
   ensureTelegramWidgetSkill(w);
   expect(w.skills.at(-1)).toBe(preset);
 });
-test.each([originalTelegramWidgetSpec, proactiveTelegramWidgetSpec])(
+test.each([
+  originalTelegramWidgetSpec,
+  proactiveTelegramWidgetSpec,
+  scheduledTelegramWidgetSpec,
+])(
   "previous presets upgrade once at catalog capacity, preserving disablement, versions and run pins: %p",
   (previousSpec) => {
     for (const enabled of [true, false]) {
@@ -646,6 +651,11 @@ test("automatic preset updates preserve custom collisions, changed instructions 
     },
     (skill: Workspace["skills"][number]) => {
       required(skill.published[0]).tools = [];
+    },
+    (skill: Workspace["skills"][number]) => {
+      const resource = required(skill.draft.resources?.[0]);
+      resource.body += "\nCustom style override.";
+      required(skill.published[0]).resources = [structuredClone(resource)];
     },
   ]) {
     const w = workspace();
