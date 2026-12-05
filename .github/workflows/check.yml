@@ -13,19 +13,10 @@ concurrency:
 
 jobs:
   quality:
-    name: Quality and database tests
+    name: Quality and unit tests
     runs-on: [self-hosted, linux, x64]
-    # The full database suite can exceed 25 minutes on the shared VPS runners.
-    timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
-        env:
-          POSTGRES_PASSWORD: test-only
-        ports: [5432:5432]
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    timeout-minutes: 30
     env:
-      TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/postgres
       NO_PROXY: localhost,127.0.0.1
     steps:
       - uses: actions/checkout@v4
@@ -56,9 +47,45 @@ jobs:
         run: |
           node -e 'console.log(JSON.stringify({code:"ci_typecheck_memory",node:process.version,constrainedBytes:process.constrainedMemory(),availableBytes:process.availableMemory()}))'
           bun run typecheck
-      - run: bun test --timeout 60000 ./tests
+      - run: bun test --timeout 60000 ./tests/app.test.ts ./tests/unit
       - run: bun run build
       - run: bun run test:runtime
+
+  integration:
+    name: Database tests (${{ matrix.shard }}/2)
+    needs: quality
+    runs-on: [self-hosted, linux, x64]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports: [5432:5432]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/postgres
+      NO_PROXY: localhost,127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Install Code Truth integration test dependencies
+        run: bun install --cwd services/code-truth --frozen-lockfile
+      - name: Run PostgreSQL integration tests (shard ${{ matrix.shard }}/2)
+        run: |
+          mapfile -t files < <(find tests/integration -maxdepth 1 -name '*.test.ts' | sort | awk -v shard=${{ matrix.shard }} '(NR - 1) % 2 == shard - 1')
+          echo "Running ${#files[@]} integration test files for shard ${{ matrix.shard }}/2"
+          bun test --timeout 60000 "${files[@]}"
 
   browser:
     name: Browser (${{ matrix.shard }}/2)
@@ -177,7 +204,7 @@ jobs:
   # Preserve the existing required check and fail if any job fails or is skipped.
   checks:
     if: ${{ always() }}
-    needs: [quality, browser, containers]
+    needs: [quality, integration, browser, containers]
     runs-on: [self-hosted, linux, x64]
     steps:
       - name: Require every verification job to pass

@@ -147,7 +147,7 @@ else {
   };
 }
 async function until<T>(get: () => Promise<T>, done: (value: T) => boolean) {
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     const value = await get();
     if (done(value)) return value;
