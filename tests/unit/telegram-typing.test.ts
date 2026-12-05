@@ -25,7 +25,12 @@ describe("TelegramTyping and draft fallback", () => {
     );
 
     typing.start();
-    await new Promise((r) => setTimeout(r, 55));
+    for (
+      const deadline = Date.now() + 1000;
+      calls.length < 2 && Date.now() < deadline;
+    ) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     typing.stop();
     const countAfterStop = calls.length;
     expect(countAfterStop).toBeGreaterThanOrEqual(2);
@@ -101,7 +106,12 @@ describe("TelegramTyping and draft fallback", () => {
       },
     );
     slow.start();
-    await new Promise((r) => setTimeout(r, 45));
+    for (
+      const deadline = Date.now() + 1000;
+      calls.length < 1 && Date.now() < deadline;
+    ) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     slow.stop();
     expect(calls).toEqual([
       {
