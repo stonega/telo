@@ -236,10 +236,10 @@ export class GitHubRepositories {
     private encryptionKey?: string,
   ) {}
 
-  private async app(operatorId: string) {
+  private async app(operatorId: string, workspaceId: string) {
     const app =
       this.apps instanceof GitHubApps
-        ? await this.apps.get(operatorId)
+        ? await this.apps.get(operatorId, workspaceId)
         : this.apps;
     requireThat(app, "github_app_not_configured", 409);
     return app;
@@ -501,7 +501,7 @@ export class GitHubRepositories {
     const w = await this.store.read(workspaceId);
     const initial = check(w);
     if (initial.prior) return initial.prior.id;
-    const app = await this.app(w.operatorId);
+    const app = await this.app(w.operatorId, w.id);
     const verified = await this.verifyAuthority(
       w,
       initial.run.actor,
@@ -610,7 +610,7 @@ export class GitHubRepositories {
     let payload: RepositoryCreatePayload;
     try {
       payload = checkRepositoryCreateApproval(w, candidate);
-      app = await this.app(w.operatorId);
+      app = await this.app(w.operatorId, w.id);
       const {
         installationId,
         ownerType,

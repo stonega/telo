@@ -5,6 +5,31 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Dedicated GitHub Apps for new workspaces (2026-12-05)
+
+Each additional workspace created through setup gets a dedicated GitHub App slot
+in `workspace_github_apps` (`migrations/032_workspace_github_apps.sql`) instead
+of reusing the operator's shared `github_apps` configuration. Existing
+workspaces continue to use the operator-level GitHub App and
+`/github/webhook/:operatorId` endpoint without migration disruption. New
+workspaces register their own GitHub App via manifest conversion, use a
+workspace-scoped webhook URL (`/github/webhook/workspace/:workspaceId`) and
+isolated webhook secret/recovery state (`workspace_github_webhook_recovery`),
+and resolve their dedicated app across OAuth, repository sync, Review Bot,
+notifications, Codex, Antigravity, skills, plugins, releases, and Telegram
+member links.
+
+Local verification on Bun 1.4.4, Node 22.22.3, and disposable PostgreSQL 17:
+`bun run check` (only the nine pre-existing incident-script warnings),
+`bun run typecheck`, `bun run build`, and `bun run test:runtime` (zero external
+startup calls) passed. Selected PostgreSQL integration suites (147 tests across
+10 files, including the new dedicated GitHub App registration, OAuth,
+installation isolation, and webhook isolation test) and selected Playwright
+browser suites (38 tests across `admin`, `setup-navigation`,
+`github-repository-sync`, and `github-notifications`, against baseline `7d34d61`,
+no reused results) passed. This is bounded browser coverage; live GitHub App
+creation and production cutover remain outside local verification.
+
 ## Public GitHub repositories in Codex (2026-12-05)
 
 An explicit private-chat request can start a read-only Codex investigation of a

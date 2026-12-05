@@ -661,4 +661,305 @@ const url = process.env.TEST_DATABASE_URL;
       await server.stop(true);
     }
   });
+
+  test("new workspaces created through setup get a dedicated GitHub App and isolated webhooks", async () => {
+    // Configure the operator-level GitHub App on the existing workspace first.
+    const firstPending = await start();
+    await service.registrationResult(
+      admin,
+      hash(auth.raw),
+      stateOf(firstPending),
+      "fixture-manifest-code",
+    );
+    expect(await service.view(admin, id, hash(auth.raw))).toMatchObject({
+      configured: true,
+      canRegister: false,
+      dedicatedApp: false,
+      appSlug: "telo-fixture",
+    });
+
+    // Create a new workspace via SetupService; it must NOT inherit the operator's GitHub App.
+    const setup = new SetupService(store, key, "https://telo.example.com");
+    const { id: secondId } = await setup.createWorkspace(admin, {
+      name: "Second Workspace",
+      timezone: "UTC",
+      currency: "USD",
+      retentionDays: 30,
+      monthlyBudgetUsd: null,
+      runBudgetUsd: null,
+      missedRunMinutes: 5,
+      paused: false,
+    });
+    const secondWebhookSecret = "second-workspace-webhook-secret-1234567890";
+    const upstream = githubTransport();
+    const secondApps = new GitHubApps(store, key, undefined, (async (
+      u,
+      init,
+    ) => {
+      if (String(u).endsWith("/conversions")) {
+        const res = await upstream(
+          "https://api.github.com/app-manifests/fixture-manifest-code/conversions",
+          init,
+        );
+        const body = (await res.json()) as Record<string, unknown>;
+        return Response.json({
+          ...body,
+          id: 456,
+          slug: "telo-second",
+          client_id: "Iv1.second12345678",
+          client_secret: "second-client-secret",
+          webhook_secret: secondWebhookSecret,
+        });
+      }
+      if (String(u) === "https://github.com/login/oauth/access_token") {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        if (
+          parsed.client_id === "Iv1.second12345678" &&
+          parsed.client_secret === "second-client-secret"
+        ) {
+          return Response.json({ access_token: "ghu_fixture_user_secret" });
+        }
+      }
+      if (String(u).startsWith("https://api.github.com/user/installations?")) {
+        return Response.json({
+          installations: [
+            {
+              id: 501,
+              app_id: 123,
+              account: { login: "example" },
+              suspended_at: null,
+            },
+            {
+              id: 502,
+              app_id: 456,
+              account: { login: "second-org" },
+              suspended_at: null,
+            },
+          ],
+        });
+      }
+      if (
+        String(u).startsWith(
+          "https://api.github.com/user/installations/502/repositories?",
+        ) ||
+        String(u) ===
+          "https://api.github.com/app/installations/502/access_tokens"
+      ) {
+        if (String(u).endsWith("/access_tokens")) {
+          return Response.json({ token: "ghs_second_installation_secret" });
+        }
+        return Response.json({
+          repositories: [
+            {
+              id: 8001,
+              full_name: "second-org/app",
+              private: true,
+              archived: false,
+              disabled: false,
+            },
+          ],
+        });
+      }
+      return upstream(u, init);
+    }) as typeof fetch);
+    const httpsOrigin = "https://telo.example.com";
+    const secondService = new GitHubService(
+      store,
+      key,
+      httpsOrigin,
+      secondApps,
+    );
+    const secondReview = new ReviewService(store, secondApps, key, httpsOrigin);
+    const secondHttp = createApp(
+      store,
+      setup,
+      httpsOrigin,
+      undefined,
+      secondService,
+      key,
+      undefined,
+      secondReview,
+    );
+
+    const beforeView = await secondService.view(
+      admin,
+      secondId,
+      hash(auth.raw),
+    );
+    expect(beforeView).toMatchObject({
+      configured: false,
+      canRegister: true,
+      dedicatedApp: true,
+      appSlug: undefined,
+    });
+
+    // Manifest registration for the new workspace uses a workspace-scoped webhook URL.
+    const reg = await secondService.register(admin, secondId, hash(auth.raw), {
+      owner: "personal",
+      name: "Telo Second",
+      public: false,
+      source: "setup",
+    });
+    expect(reg.manifest.hook_attributes).toEqual({
+      url: `${httpsOrigin}/github/webhook/workspace/${secondId}`,
+      active: true,
+    });
+
+    const createdId = await secondService.registrationResult(
+      admin,
+      hash(auth.raw),
+      stateOf(reg),
+      "fixture-second-code",
+    );
+    expect(createdId).toBe(secondId);
+
+    // First workspace keeps its original app; second workspace uses its dedicated app.
+    expect((await secondApps.get(admin.id, id))?.config.id).toBe(123);
+    expect((await secondApps.get(admin.id, secondId))?.config.id).toBe(456);
+    expect(
+      await secondService.view(admin, secondId, hash(auth.raw)),
+    ).toMatchObject({
+      configured: true,
+      canRegister: false,
+      dedicatedApp: true,
+      appSlug: "telo-second",
+    });
+    expect(await secondService.view(admin, id, hash(auth.raw))).toMatchObject({
+      configured: true,
+      canRegister: false,
+      dedicatedApp: false,
+      appSlug: "telo-fixture",
+    });
+
+    // Second registration attempt for the same workspace is rejected.
+    await expect(
+      secondService.register(admin, secondId, hash(auth.raw), {
+        owner: "personal",
+        name: "Telo Duplicate",
+        public: false,
+      }),
+    ).rejects.toMatchObject({ code: "github_app_already_configured" });
+
+    // Review and notifications views expose the workspace-scoped webhook URL and bot handle.
+    const reviewView = await secondReview.view(admin, secondId);
+    expect(reviewView.webhookUrl).toBe(
+      `${httpsOrigin}/github/webhook/workspace/${secondId}`,
+    );
+    expect(reviewView.botHandle).toBe("telo-second[bot]");
+    expect(reviewView.webhookConfigured).toBe(true);
+
+    const notifRes = await secondHttp.request(
+      `/api/admin/workspaces/${secondId}/github/notifications`,
+      {
+        headers: {
+          cookie: `telo_session=${auth.raw}`,
+          origin: httpsOrigin,
+        },
+      },
+    );
+    expect(notifRes.status).toBe(200);
+    const notifBody = (await notifRes.json()) as {
+      webhookUrl: string;
+      appPermissionsUrl?: string;
+    };
+    expect(notifBody.webhookUrl).toBe(
+      `${httpsOrigin}/github/webhook/workspace/${secondId}`,
+    );
+    expect(notifBody.appPermissionsUrl).toContain(
+      "/apps/telo-second/permissions",
+    );
+
+    // Webhook endpoints enforce strict secret isolation between legacy and dedicated apps.
+    const pingBody = JSON.stringify({ zen: "isolated" });
+    const sendHook = (path: string, secret: string) =>
+      secondHttp.request(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-github-event": "ping",
+          "x-github-delivery": randomUUID(),
+          "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(pingBody).digest("hex")}`,
+        },
+        body: pingBody,
+      });
+
+    expect(
+      (
+        await sendHook(
+          `/github/webhook/workspace/${secondId}`,
+          githubFixtureWebhookSecret,
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await sendHook(
+          `/github/webhook/workspace/${secondId}`,
+          secondWebhookSecret,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await sendHook(`/github/webhook/${admin.id}`, secondWebhookSecret))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await sendHook(
+          `/github/webhook/${admin.id}`,
+          githubFixtureWebhookSecret,
+        )
+      ).status,
+    ).toBe(200);
+
+    // Custom webhook secret override for the dedicated workspace does not touch review_bot_hooks.
+    const rotated = "rotated-second-workspace-secret-0123456789";
+    await secondService.webhooks.configure(admin, secondId, {
+      secret: rotated,
+    });
+    expect(
+      (await store.pool.query("SELECT count(*) FROM review_bot_hooks")).rows[0]
+        .count,
+    ).toBe("0");
+    expect(
+      (
+        await sendHook(
+          `/github/webhook/workspace/${secondId}`,
+          secondWebhookSecret,
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await sendHook(`/github/webhook/workspace/${secondId}`, rotated)).status,
+    ).toBe(200);
+
+    // Dedicated workspace can connect its own repositories via its dedicated App.
+    const begin = await secondService.begin(admin, secondId, hash(auth.raw));
+    expect(begin.url).toContain("client_id=Iv1.second12345678");
+    const oauthState = new URL(begin.url).searchParams.get("state") ?? "";
+    const cbWorkspace = await secondService.callbackResult(
+      admin,
+      hash(auth.raw),
+      oauthState,
+      "fixture-oauth-code",
+    );
+    expect(cbWorkspace).toBe(secondId);
+    // Installation 501 belongs to the first app (123) and must be rejected by the second app (456).
+    await expect(
+      secondService.connect(admin, secondId, hash(auth.raw), {
+        revision: 0,
+        installationId: 501,
+        allRepositories: true,
+      }),
+    ).rejects.toMatchObject({ code: "github_access_denied" });
+    const connected = await secondService.connect(
+      admin,
+      secondId,
+      hash(auth.raw),
+      { revision: 0, installationId: 502, allRepositories: true },
+    );
+    expect(connected.connection?.installationId).toBe(502);
+    expect(connected.connection?.account).toBe("second-org");
+    expect(connected.appSlug).toBe("telo-second");
+  });
 });

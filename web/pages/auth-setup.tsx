@@ -427,6 +427,7 @@ export function Setup() {
           </p>
           {workspace ? (
             <GitHubSetup
+              key={workspace.id}
               request={api}
               workspaceId={workspace.id}
               onConnected={() =>

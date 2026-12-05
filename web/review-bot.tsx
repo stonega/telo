@@ -545,9 +545,8 @@ export function ReviewBot({
           ) : (
             <form onSubmit={(e) => void configureHook(e)}>
               <p>
-                This secret applies to this GitHub App across your workspaces.
-                Updating it replaces the previous secret; update GitHub to
-                resume deliveries.
+                This secret applies to this GitHub App. Updating it replaces the
+                previous secret; update GitHub to resume deliveries.
               </p>
               <div className="field">
                 <label htmlFor="review-hook-secret">

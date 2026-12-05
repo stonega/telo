@@ -38,6 +38,7 @@ export function githubRepositoryScopeCurrent(
 export interface GitHubPage {
   configured: boolean;
   canRegister?: boolean;
+  dedicatedApp?: boolean;
   appSlug?: string;
   appSettingsUrl?: string;
   installUrl?: string;

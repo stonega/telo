@@ -259,10 +259,10 @@ export function githubRoutes(deps: AdminRouteDeps) {
         w,
         admin.telegramId,
         d.bot?.id,
-        !!(await github.webhooks.configured(w.operatorId)),
+        !!(await github.webhooks.configured(w.operatorId, w.id)),
       ),
-      webhookUrl: `${deploymentOrigin(d, origin)}/github/webhook/${w.operatorId}`,
-      appPermissionsUrl: await github.appPermissionsUrl(w.operatorId),
+      webhookUrl: `${deploymentOrigin(d, origin)}${await github.webhookPath(w.operatorId, w.id)}`,
+      appPermissionsUrl: await github.appPermissionsUrl(w.operatorId, w.id),
       canConfigureWebhook: admin.operator && admin.id === w.operatorId,
     });
   });
@@ -288,10 +288,10 @@ export function githubRoutes(deps: AdminRouteDeps) {
         w,
         admin.telegramId,
         d.bot?.id,
-        !!(await github.webhooks.configured(w.operatorId)),
+        !!(await github.webhooks.configured(w.operatorId, w.id)),
       ),
-      webhookUrl: `${deploymentOrigin(d, origin)}/github/webhook/${w.operatorId}`,
-      appPermissionsUrl: await github.appPermissionsUrl(w.operatorId),
+      webhookUrl: `${deploymentOrigin(d, origin)}${await github.webhookPath(w.operatorId, w.id)}`,
+      appPermissionsUrl: await github.appPermissionsUrl(w.operatorId, w.id),
       canConfigureWebhook: admin.operator && admin.id === w.operatorId,
     });
   });
@@ -314,10 +314,10 @@ export function githubRoutes(deps: AdminRouteDeps) {
           w,
           admin.telegramId,
           d.bot?.id,
-          !!(await github.webhooks.configured(w.operatorId)),
+          !!(await github.webhooks.configured(w.operatorId, w.id)),
         ),
-        webhookUrl: `${deploymentOrigin(d, origin)}/github/webhook/${w.operatorId}`,
-        appPermissionsUrl: await github.appPermissionsUrl(w.operatorId),
+        webhookUrl: `${deploymentOrigin(d, origin)}${await github.webhookPath(w.operatorId, w.id)}`,
+        appPermissionsUrl: await github.appPermissionsUrl(w.operatorId, w.id),
         canConfigureWebhook: admin.operator && admin.id === w.operatorId,
       });
     },

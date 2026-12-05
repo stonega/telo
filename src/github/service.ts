@@ -78,19 +78,28 @@ export class GitHubService {
   private async callback() {
     return `${await publicOrigin(this.store, this.origin)}/api/admin/github/callback`;
   }
-  async appPermissionsUrl(operatorId: string): Promise<string | undefined> {
-    const app = await this.apps.get(operatorId);
+  async appPermissionsUrl(
+    operatorId: string,
+    workspaceId?: string,
+  ): Promise<string | undefined> {
+    const app = await this.apps.get(operatorId, workspaceId);
     if (!app) return undefined;
     return `https://github.com/${app.config.organization ? `organizations/${encodeURIComponent(app.config.organization)}/settings` : "settings"}/apps/${encodeURIComponent(app.config.slug)}/permissions`;
   }
-  async appForOperator(operatorId: string): Promise<GitHubApp | undefined> {
-    return this.apps.get(operatorId);
+  async appForOperator(
+    operatorId: string,
+    workspaceId?: string,
+  ): Promise<GitHubApp | undefined> {
+    return this.apps.get(operatorId, workspaceId);
+  }
+  async webhookPath(operatorId: string, workspaceId?: string): Promise<string> {
+    return this.apps.webhookPath(operatorId, workspaceId);
   }
   async memberDirectory(w: Workspace): Promise<GitHubMemberDirectory> {
     const revision = w.github?.revision ?? 0;
     if (!w.github?.installationId)
       return { connected: false, revision, members: [] };
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     return {
       connected: true,
@@ -99,7 +108,7 @@ export class GitHubService {
     };
   }
   async memberAccount(w: Workspace, username: string) {
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     return app.member(username);
   }
@@ -132,7 +141,9 @@ export class GitHubService {
       admin,
       id,
     );
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
+    const dedicatedApp = await this.apps.isDedicated(w.id);
+    const canRegister = !app && (await this.apps.canRegisterFor(w.id));
     await this.store.pool.query(
       "DELETE FROM github_flows WHERE expires_at<=now()",
     );
@@ -157,7 +168,8 @@ export class GitHubService {
     const notifSettings = githubNotificationSettings(w);
     return {
       configured: !!app,
-      canRegister: !app && this.apps.canRegister,
+      canRegister,
+      dedicatedApp,
       appSlug: app?.config.slug,
       appSettingsUrl: app
         ? `https://github.com/${app.config.organization ? `organizations/${encodeURIComponent(app.config.organization)}/settings` : "settings"}/apps/${encodeURIComponent(app.config.slug)}`
@@ -185,7 +197,7 @@ export class GitHubService {
   }
   async begin(admin: Admin, id: string, sessionHash: string, source?: "setup") {
     const w = await this.workspace(admin, id);
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     await throttle(this.store.pool, `github:${admin.id}`);
     const state = flowState(source),
@@ -223,7 +235,7 @@ export class GitHubService {
     requireThat(row, "github_authorization_expired", 409);
     try {
       const w = await this.workspace(admin, row.workspace_id);
-      const app = await this.apps.get(w.operatorId);
+      const app = await this.apps.get(w.operatorId, w.id);
       requireThat(app, "github_app_not_configured", 409);
       requireThat(code, "github_authorization_cancelled", 400);
       const identity = await app.exchange(
@@ -264,10 +276,11 @@ export class GitHubService {
     sessionHash: string,
     value: unknown,
   ) {
-    await this.workspace(admin, id);
+    const w = await this.workspace(admin, id);
     const input = registrationInput.parse(value);
     requireThat(
-      this.apps.canRegister && !(await this.apps.get(admin.id)),
+      (await this.apps.canRegisterFor(w.id)) &&
+        !(await this.apps.get(w.operatorId, w.id)),
       "github_app_already_configured",
       409,
     );
@@ -289,6 +302,7 @@ export class GitHubService {
     const site = new URL(origin);
     const webhookActive =
       site.protocol === "https:" && siteDomain.safeParse(site.hostname).success;
+    const webhookPath = await this.apps.webhookPath(w.operatorId, w.id);
     return {
       url: `https://github.com${path}?state=${state}`,
       manifest: {
@@ -299,7 +313,7 @@ export class GitHubService {
         // GitHub rejects local webhook URLs even when delivery is disabled.
         hook_attributes: {
           url: webhookActive
-            ? `${origin}/github/webhook/${admin.id}`
+            ? `${origin}${webhookPath}`
             : "https://example.com/github/webhook",
           active: webhookActive,
         },
@@ -330,9 +344,10 @@ export class GitHubService {
     ).rows[0];
     requireThat(row, "github_authorization_expired", 409);
     try {
-      await this.workspace(admin, row.workspace_id);
+      const w = await this.workspace(admin, row.workspace_id);
       requireThat(
-        this.apps.canRegister && !(await this.apps.get(admin.id)),
+        (await this.apps.canRegisterFor(w.id)) &&
+          !(await this.apps.get(w.operatorId, w.id)),
         "github_app_already_configured",
         409,
       );
@@ -345,7 +360,7 @@ export class GitHubService {
           [hash(state), sessionHash],
         );
         requireThat(consumed.rowCount, "github_authorization_expired", 409);
-        await this.apps.save(sql, admin.id, config);
+        await this.apps.save(sql, w.operatorId, config, w.id);
         audit(w, admin.id, "github.app_created", String(config.id));
       });
       return row.workspace_id as string;
@@ -364,14 +379,14 @@ export class GitHubService {
     installationId: number,
   ) {
     const pending = await this.flow(admin, id, sessionHash);
-    const app = await this.apps.get(admin.id);
+    const app = await this.apps.get(admin.id, id);
     requireThat(app, "github_app_not_configured", 409);
     return app.repositories(pending.token, installationId);
   }
   async connect(admin: Admin, id: string, sessionHash: string, value: unknown) {
     const input = selectionSchema.parse(value);
     const pending = await this.flow(admin, id, sessionHash);
-    const app = await this.apps.get(admin.id);
+    const app = await this.apps.get(admin.id, id);
     requireThat(app, "github_app_not_configured", 409);
     const installation = (await app.installations(pending.token)).find(
       (i) => i.id === input.installationId,

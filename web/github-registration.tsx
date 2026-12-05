@@ -25,11 +25,13 @@ export function GitHubRegistration({
   endpoint,
   onError,
   source,
+  dedicatedApp,
 }: {
   request: Request;
   endpoint: string;
   onError: (error: unknown) => void;
   source?: "setup";
+  dedicatedApp?: boolean;
 }) {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
@@ -103,8 +105,10 @@ export function GitHubRegistration({
               repository code, issues and pull requests for coding tasks. The
               App also reads organization members for member account selection.
               Webhooks for PR reviews and tagged requests are preconfigured for
-              deployments with a public HTTPS domain. It will be available to
-              your workspaces; each workspace chooses its own repositories.
+              deployments with a public HTTPS domain.{" "}
+              {dedicatedApp
+                ? "This App will belong only to this workspace."
+                : "It will be available to your workspaces; each workspace chooses its own repositories."}
             </p>
             <fieldset disabled={busy} className="plugin-fields">
               <label className="field">

@@ -669,15 +669,26 @@ export class GitHubNotifications {
     appId: number,
     deliveryId: string,
     payload: NotificationPayload,
+    workspaceId?: string,
   ) {
-    const candidates = await this.store.pool.query(
-      "SELECT id FROM workspaces WHERE operator_id=$1 AND data->'deletion' IS NULL AND data#>>'{github,installationId}'=$2 AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true' AND s->>'repositoryId'=$3) OR (COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND r->>'id'=$3 AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true'))))",
-      [
-        operatorId,
-        String(payload.installationId),
-        String(payload.repositoryId),
-      ],
-    );
+    const candidates = workspaceId
+      ? await this.store.pool.query(
+          "SELECT id FROM workspaces WHERE id=$4 AND operator_id=$1 AND data->'deletion' IS NULL AND data#>>'{github,installationId}'=$2 AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true' AND s->>'repositoryId'=$3) OR (COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND r->>'id'=$3 AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true'))))",
+          [
+            operatorId,
+            String(payload.installationId),
+            String(payload.repositoryId),
+            workspaceId,
+          ],
+        )
+      : await this.store.pool.query(
+          "SELECT id FROM workspaces WHERE operator_id=$1 AND data->'deletion' IS NULL AND NOT EXISTS (SELECT 1 FROM workspace_github_apps g WHERE g.workspace_id=workspaces.id) AND data#>>'{github,installationId}'=$2 AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true' AND s->>'repositoryId'=$3) OR (COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND r->>'id'=$3 AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true'))))",
+          [
+            operatorId,
+            String(payload.installationId),
+            String(payload.repositoryId),
+          ],
+        );
     for (const { id } of candidates.rows as { id: string }[]) {
       await this.store.change(id, async (w, sql) => {
         if (

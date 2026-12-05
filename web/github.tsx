@@ -211,6 +211,12 @@ export function GitHubSetup({
         </p>
       )}
       {!data && !error && <SkeletonRows label="GitHub connection" rows={1} />}
+      {data && !data.configured && data.canRegister && data.dedicatedApp && (
+        <p className="muted">
+          This workspace uses its own GitHub App. Continue to GitHub to create
+          and connect it.
+        </p>
+      )}
       {data?.pending && !completed.current && (
         <p className="muted" role="status">
           {needsInstallationSelection
@@ -572,6 +578,7 @@ export function GitHubConnection({
                 endpoint={endpoint}
                 onError={(error) => setError(explain(error))}
                 source={source}
+                dedicatedApp={data.dedicatedApp}
               />
             )}
             {data && !data.configured && !data.canRegister && (

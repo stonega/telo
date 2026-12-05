@@ -89,7 +89,7 @@ export class ReviewExecutor {
   }
   private async github(workspaceId: string, task: ReviewTask, write = false) {
     const w = await this.guard(workspaceId, task);
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     const token = await app.installationToken(
       task.payload.installationId,
@@ -793,7 +793,7 @@ export class ReviewExecutor {
       const issue = await github.issue(task.number);
       requireThat(issue.state === "open", "coding_issue_closed", 409);
       if (task.mode === "fix") {
-        const app = await this.apps.get(w.operatorId);
+        const app = await this.apps.get(w.operatorId, w.id);
         requireThat(app, "github_app_not_configured", 409);
         const token = await app.installationToken(
           task.payload.installationId,
@@ -885,7 +885,7 @@ export class ReviewExecutor {
         "coding_pr_target_changed",
         409,
       );
-      const app = await this.apps.get(w.operatorId);
+      const app = await this.apps.get(w.operatorId, w.id);
       requireThat(app, "github_app_not_configured", 409);
       const token = await app.installationToken(
         task.payload.installationId,

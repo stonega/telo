@@ -161,7 +161,7 @@ export class RepositoryReleases {
         409,
       );
       const w = await this.store.read(workspaceId);
-      const app = await this.apps.get(w.operatorId);
+      const app = await this.apps.get(w.operatorId, w.id);
       requireThat(app, "github_app_not_configured", 409);
       const credential = await app.installationToken(
         task.payload.installationId,

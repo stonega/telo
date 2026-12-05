@@ -393,6 +393,14 @@ export async function startWorker(
               "DELETE FROM github_app_flows WHERE workspace_id=$1",
               [w.id],
             );
+            await sql.query(
+              "DELETE FROM workspace_github_apps WHERE workspace_id=$1",
+              [w.id],
+            );
+            await sql.query(
+              "DELETE FROM workspace_github_webhook_recovery WHERE workspace_id=$1",
+              [w.id],
+            );
             await sql.query("DELETE FROM github_flows WHERE workspace_id=$1", [
               w.id,
             ]);
@@ -662,13 +670,28 @@ export async function startWorker(
     if (!githubWebhooks || hookBusy || shutdown.signal.aborted) return;
     hookBusy = (async () => {
       const operators = new Map<string, string>();
-      for (const w of await store.all())
+      const dedicatedWorkspaces: { operatorId: string; workspaceId: string }[] =
+        [];
+      for (const w of await store.all()) {
         if (
           !w.deletion &&
           (w.reviewBot?.settings.enabled || hasActiveGitHubNotifications(w))
-        )
-          operators.set(w.operatorId, w.id);
+        ) {
+          if (await githubWebhooks.isDedicated(w.id)) {
+            dedicatedWorkspaces.push({
+              operatorId: w.operatorId,
+              workspaceId: w.id,
+            });
+          } else {
+            operators.set(w.operatorId, w.id);
+          }
+        }
+      }
       for (const [operatorId, workspaceId] of operators) {
+        if (shutdown.signal.aborted) break;
+        await githubWebhooks.recover(operatorId, workspaceId);
+      }
+      for (const { operatorId, workspaceId } of dedicatedWorkspaces) {
         if (shutdown.signal.aborted) break;
         await githubWebhooks.recover(operatorId, workspaceId);
       }

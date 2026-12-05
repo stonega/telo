@@ -209,6 +209,10 @@ export class SetupService {
           "INSERT INTO workspace_telegram_bots(workspace_id) VALUES($1)",
           [w.id],
         );
+        await sql.query(
+          "INSERT INTO workspace_github_apps(workspace_id) VALUES($1)",
+          [w.id],
+        );
       }
       await sql.query(
         "INSERT INTO operator_audit(actor,action,target) VALUES($1,'workspace.created',$2)",

@@ -166,20 +166,27 @@ export class ReviewService {
   ) {
     this.webhooks = new GitHubWebhooks(store, apps, key);
   }
-  async hookSecret(operatorId: string) {
-    return githubHookSecret(this.store, this.apps, this.key, operatorId);
+  async hookSecret(operatorId: string, workspaceId?: string) {
+    return githubHookSecret(
+      this.store,
+      this.apps,
+      this.key,
+      operatorId,
+      workspaceId,
+    );
   }
   async view(admin: Admin, workspaceId: string): Promise<ReviewPage> {
     const w = await this.store.read(workspaceId);
     reviewAuthority(w, admin);
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     const origin = deploymentOrigin(await this.store.deployment(), this.origin);
+    const webhookPath = await this.apps.webhookPath(w.operatorId, w.id);
     return {
       revision: w.reviewBot?.revision ?? 0,
       settings: w.reviewBot?.settings ?? emptyReview,
       botHandle: app ? `${app.config.slug}[bot]` : undefined,
-      webhookUrl: `${origin}/github/webhook/${w.operatorId}`,
-      webhookConfigured: !!(await this.hookSecret(w.operatorId)),
+      webhookUrl: `${origin}${webhookPath}`,
+      webhookConfigured: !!(await this.hookSecret(w.operatorId, w.id)),
       tasks: [...(w.reviewTasks ?? [])].reverse(),
     };
   }
@@ -212,24 +219,26 @@ export class ReviewService {
           409,
         );
         requireThat(
-          await this.hookSecret(w.operatorId),
+          await this.hookSecret(w.operatorId, w.id),
           "review_webhook_required",
           409,
         );
-        const others = await sql.query(
-          "SELECT data FROM workspaces WHERE id<>$1 AND data->>'operatorId'=$2 AND data#>>'{reviewBot,settings,enabled}'='true'",
-          [w.id, w.operatorId],
-        );
-        for (const { data } of others.rows as { data: Workspace }[])
-          requireThat(
-            data.deletion ||
-              data.github?.installationId !== w.github.installationId ||
-              !data.github?.repositories.some((r) =>
-                w.github?.repositories.some((t) => t.id === r.id),
-              ),
-            "review_repository_already_configured",
-            409,
+        if (!(await this.apps.isDedicated(w.id, sql))) {
+          const others = await sql.query(
+            "SELECT data FROM workspaces WHERE id<>$1 AND data->>'operatorId'=$2 AND data#>>'{reviewBot,settings,enabled}'='true' AND NOT EXISTS (SELECT 1 FROM workspace_github_apps g WHERE g.workspace_id=workspaces.id)",
+            [w.id, w.operatorId],
           );
+          for (const { data } of others.rows as { data: Workspace }[])
+            requireThat(
+              data.deletion ||
+                data.github?.installationId !== w.github.installationId ||
+                !data.github?.repositories.some((r) =>
+                  w.github?.repositories.some((t) => t.id === r.id),
+                ),
+              "review_repository_already_configured",
+              409,
+            );
+        }
       }
       w.reviewBot = { revision: input.revision + 1, settings: input.settings };
       for (const task of w.reviewTasks ?? [])
@@ -263,12 +272,37 @@ export class ReviewService {
     });
     return this.view(admin, workspaceId);
   }
+  async acceptWorkspace(
+    workspaceId: string,
+    event: string,
+    delivery: string,
+    signature: string,
+    body: Buffer,
+  ) {
+    z.uuid().parse(workspaceId);
+    const row = (
+      await this.store.pool.query(
+        "SELECT w.operator_id FROM workspaces w JOIN workspace_github_apps g ON g.workspace_id=w.id WHERE w.id=$1 AND w.data->'deletion' IS NULL",
+        [workspaceId],
+      )
+    ).rows[0] as { operator_id: string } | undefined;
+    requireThat(row, "unauthorized_webhook", 401);
+    return this.accept(
+      row.operator_id,
+      event,
+      delivery,
+      signature,
+      body,
+      workspaceId,
+    );
+  }
   async accept(
     operatorId: string,
     event: string,
     delivery: string,
     signature: string,
     body: Buffer,
+    workspaceId?: string,
   ) {
     z.uuid().parse(operatorId);
     requireThat(
@@ -276,7 +310,7 @@ export class ReviewService {
       "invalid_github_delivery",
       400,
     );
-    const secret = await this.hookSecret(operatorId);
+    const secret = await this.hookSecret(operatorId, workspaceId);
     requireThat(secret, "unauthorized_webhook", 401);
     verifyGitHubSignature(secret, body, signature);
     if (
@@ -296,7 +330,7 @@ export class ReviewService {
     } catch {
       throw new Fault("invalid_github_event");
     }
-    const app = await this.apps.get(operatorId);
+    const app = await this.apps.get(operatorId, workspaceId);
     requireThat(app, "github_app_not_configured", 409);
     if (event === "installation" || event === "installation_repositories") {
       const data = z
@@ -308,22 +342,29 @@ export class ReviewService {
             .optional(),
         })
         .parse(raw);
-      if (["deleted", "suspend", "removed"].includes(data.action))
-        for (const w of await this.store.all())
+      if (["deleted", "suspend", "removed"].includes(data.action)) {
+        const targets = workspaceId
+          ? [await this.store.read(workspaceId)]
+          : await this.store.all();
+        for (const w of targets) {
           if (
-            w.operatorId === operatorId &&
-            w.github?.installationId === data.installation.id
+            w.operatorId !== operatorId ||
+            w.github?.installationId !== data.installation.id
           )
-            await this.store.change(w.id, (current) => {
-              for (const t of current.reviewTasks ?? [])
-                if (
-                  !data.repositories_removed ||
-                  data.repositories_removed.some(
-                    (r) => r.id === t.payload.repositoryId,
-                  )
+            continue;
+          if (!workspaceId && (await this.apps.isDedicated(w.id))) continue;
+          await this.store.change(w.id, (current) => {
+            for (const t of current.reviewTasks ?? [])
+              if (
+                !data.repositories_removed ||
+                data.repositories_removed.some(
+                  (r) => r.id === t.payload.repositoryId,
                 )
-                  t.cancelRequested = true;
-            });
+              )
+                t.cancelRequested = true;
+          });
+        }
+      }
       return { accepted: true };
     }
     const data = eventSchema.parse(raw);
@@ -332,6 +373,7 @@ export class ReviewService {
       operatorId,
       data.installation.id,
       data.repository.id,
+      workspaceId,
     );
     for (const id of destination ? [destination] : [])
       await this.store.change(id, async (w, sql) => {

@@ -152,10 +152,10 @@ export class GitHubPullRequests {
     private store: Store,
     private apps: GitHubApp | GitHubApps,
   ) {}
-  private async app(operatorId: string) {
+  private async app(operatorId: string, workspaceId: string) {
     const app =
       this.apps instanceof GitHubApps
-        ? await this.apps.get(operatorId)
+        ? await this.apps.get(operatorId, workspaceId)
         : this.apps;
     requireThat(app, "github_app_not_configured", 409);
     return app;
@@ -254,7 +254,7 @@ export class GitHubPullRequests {
     const w = await this.store.read(workspaceId);
     const initial = check(w);
     if (initial.prior) return initial.prior.id;
-    const app = await this.app(w.operatorId);
+    const app = await this.app(w.operatorId, w.id);
     const token = await app.installationToken(
       initial.scope.installationId,
       [input.repositoryId],
@@ -343,7 +343,7 @@ export class GitHubPullRequests {
     let payload: PullActionPayload;
     try {
       payload = checkPullApproval(w, candidate);
-      app = await this.app(w.operatorId);
+      app = await this.app(w.operatorId, w.id);
       token = (
         await app.installationToken(
           payload.installationId,

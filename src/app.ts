@@ -173,6 +173,18 @@ export function createApp(
       ),
     );
   });
+  app.post("/github/webhook/workspace/:workspaceId", async (c) => {
+    const args = [
+      c.req.param("workspaceId"),
+      c.req.header("x-github-event") ?? "",
+      c.req.header("x-github-delivery") ?? "",
+      c.req.header("x-hub-signature-256") ?? "",
+      Buffer.from(await c.req.arrayBuffer()),
+    ] as const;
+    await (review?.webhooks ?? github.webhooks).acceptWorkspace(...args);
+    if (review) await review.acceptWorkspace(...args);
+    return c.json({ accepted: true });
+  });
   app.post("/github/webhook/:operatorId", async (c) => {
     const args = [
       c.req.param("operatorId"),

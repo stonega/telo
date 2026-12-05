@@ -138,7 +138,7 @@ export class GitHubIssues {
     let token: string;
     try {
       const payload = checkIssueApproval(snapshot, candidate);
-      app = await this.apps.get(snapshot.operatorId);
+      app = await this.apps.get(snapshot.operatorId, snapshot.id);
       requireThat(app, "github_app_not_configured", 409);
       token = (
         await app.installationToken(

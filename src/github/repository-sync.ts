@@ -195,7 +195,7 @@ export class RepositorySync {
       this.refreshes.delete(id);
       return { workspace: w };
     }
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     if (!app)
       return { workspace: w, refreshError: "github_app_not_configured" };
     const refresh = this.entryFor(id, w, app, installationId);
@@ -248,7 +248,7 @@ export class RepositorySync {
         },
       };
     }
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     if (!app) {
       return {
         workspace: w,
@@ -358,7 +358,7 @@ export class RepositorySync {
       "github_repository_not_connected",
       409,
     );
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     const refresh = this.entryFor(w.id, w, app, installationId);
     let accessible: GitHubRepository[];

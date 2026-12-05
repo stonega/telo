@@ -1356,6 +1356,7 @@ test.describe
         "gpt-4.1-mini",
       );
       await page.getByRole("button", { name: "Continue to Telegram" }).click();
+      await expect(page).toHaveURL(/step=telegram/);
       const secondId = new URL(page.url()).searchParams.get("workspace");
       if (!secondId) throw Error("missing created workspace ID");
       await expect(page).not.toHaveURL(/new=1/);
@@ -1404,6 +1405,11 @@ test.describe
       await next.click();
       await expect(
         page.getByRole("heading", { name: "Connect GitHub" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          "This workspace uses its own GitHub App. Continue to GitHub to create and connect it.",
+        ),
       ).toBeVisible();
       expect(new URL(page.url()).searchParams.get("workspace")).toBe(secondId);
       expect(credentialWrites).toBe(0);
@@ -1735,6 +1741,70 @@ test.describe
         path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/github-created-mobile.png`,
         fullPage: true,
       });
+      // Switch to the second workspace and verify it requires its own GitHub App rather than sharing telo-fixture.
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.goto("/admin");
+      await page
+        .getByRole("button", { name: "Workspace", exact: true })
+        .click();
+      await page
+        .getByRole("menu", { name: "Workspaces" })
+        .getByRole("menuitemradio", { name: "Independent team" })
+        .click();
+      const secondUrl = new URL(page.url());
+      const secondWorkspaceId = secondUrl.searchParams.get("workspace");
+      expect(secondWorkspaceId).toBeTruthy();
+      expect(secondWorkspaceId).not.toBe(workspaceId);
+      await page
+        .getByRole("region", { name: "GitHub" })
+        .getByRole("button", { name: "Manage GitHub" })
+        .click();
+      await expect(manage).toBeVisible();
+      await expect(manage.getByText("telo-fixture")).toHaveCount(0);
+      await expect(
+        manage.getByRole("button", { name: "Create GitHub App", exact: true }),
+      ).toBeVisible();
+      await manage
+        .getByRole("button", { name: "Create GitHub App", exact: true })
+        .click();
+      const secondDialog = page.getByRole("dialog", {
+        name: "Create GitHub App",
+        exact: true,
+      });
+      await expect(secondDialog).toContainText(
+        "This App will belong only to this workspace.",
+      );
+      await page.route(
+        "https://github.com/settings/apps/new**",
+        async (route) => {
+          const url = new URL(route.request().url());
+          const manifest = JSON.parse(
+            new URLSearchParams(route.request().postData() ?? "").get(
+              "manifest",
+            ) ?? "{}",
+          );
+          const callback = new URL(manifest.redirect_url);
+          callback.searchParams.set(
+            "state",
+            url.searchParams.get("state") ?? "",
+          );
+          callback.searchParams.set("code", "fixture-manifest-code-2");
+          await route.fulfill({
+            status: 302,
+            headers: { location: callback.href },
+          });
+        },
+      );
+      await secondDialog
+        .getByRole("button", { name: "Continue to GitHub", exact: true })
+        .click();
+      await expect(
+        manage.getByText("telo-fixture-2", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        manage.getByRole("button", { name: "Connect GitHub", exact: true }),
+      ).toBeEnabled();
+      await page.unroute("https://github.com/settings/apps/new**");
     });
     test("GitHub App authorization connects selected repositories to the returning workspace", async ({
       page,

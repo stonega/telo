@@ -18,16 +18,29 @@ export async function reviewDestination(
   operatorId: string,
   installationId: number,
   repositoryId: number,
+  workspaceId?: string,
 ) {
-  const result = await store.pool.query<{ id: string }>(
-    `SELECT id FROM workspaces WHERE data->>'operatorId'=$1
-      AND data#>>'{github,installationId}'=$2
-      AND data#>>'{reviewBot,settings,enabled}'='true'
-      AND coalesce(data->'deletion','null'::jsonb)='null'::jsonb
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements(data#>'{github,repositories}') repository WHERE repository->>'id'=$3)
-      ORDER BY id LIMIT 1`,
-    [operatorId, String(installationId), String(repositoryId)],
-  );
+  const result = workspaceId
+    ? await store.pool.query<{ id: string }>(
+        `SELECT id FROM workspaces WHERE id=$4
+          AND data->>'operatorId'=$1
+          AND data#>>'{github,installationId}'=$2
+          AND data#>>'{reviewBot,settings,enabled}'='true'
+          AND coalesce(data->'deletion','null'::jsonb)='null'::jsonb
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(data#>'{github,repositories}') repository WHERE repository->>'id'=$3)
+          LIMIT 1`,
+        [operatorId, String(installationId), String(repositoryId), workspaceId],
+      )
+    : await store.pool.query<{ id: string }>(
+        `SELECT id FROM workspaces WHERE data->>'operatorId'=$1
+          AND NOT EXISTS (SELECT 1 FROM workspace_github_apps g WHERE g.workspace_id=workspaces.id)
+          AND data#>>'{github,installationId}'=$2
+          AND data#>>'{reviewBot,settings,enabled}'='true'
+          AND coalesce(data->'deletion','null'::jsonb)='null'::jsonb
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(data#>'{github,repositories}') repository WHERE repository->>'id'=$3)
+          ORDER BY id LIMIT 1`,
+        [operatorId, String(installationId), String(repositoryId)],
+      );
   return result.rows[0]?.id;
 }
 

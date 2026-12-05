@@ -122,11 +122,73 @@ const polling =
   setup.telegramTransport === "polling"
     ? new TelegramPoller(store, setup).run(shutdown.signal)
     : Promise.resolve();
+const baseGitHubTransport = githubTransport(undefined, 13);
+const browserGitHubTransport: typeof fetch = (async (input, init) => {
+  const url = String(input);
+  if (url.includes("/app-manifests/fixture-manifest-code-2/conversions")) {
+    const res = await baseGitHubTransport(
+      "https://api.github.com/app-manifests/fixture-manifest-code/conversions",
+      init,
+    );
+    const body = (await res.json()) as Record<string, unknown>;
+    return Response.json({
+      ...body,
+      id: 124,
+      slug: "telo-fixture-2",
+      client_id: "Iv1.fixture200000000",
+      client_secret: "fixture-client-secret-2",
+      webhook_secret: "fixture-webhook-secret-2-0123456789",
+    });
+  }
+  if (url === "https://github.com/login/oauth/access_token") {
+    const parsed = JSON.parse(String(init?.body ?? "{}"));
+    if (
+      parsed.client_id === "Iv1.fixture200000000" &&
+      parsed.client_secret === "fixture-client-secret-2"
+    ) {
+      return Response.json({ access_token: "ghu_fixture_user_secret" });
+    }
+  }
+  if (url.startsWith("https://api.github.com/user/installations?")) {
+    const res = await baseGitHubTransport(input, init);
+    const body = (await res.json()) as {
+      installations: Record<string, unknown>[];
+    };
+    return Response.json({
+      installations: [
+        ...body.installations,
+        {
+          id: 502,
+          app_id: 124,
+          account: { login: "independent-org" },
+          suspended_at: null,
+        },
+      ],
+    });
+  }
+  if (
+    url.startsWith(
+      "https://api.github.com/user/installations/502/repositories?",
+    )
+  ) {
+    return baseGitHubTransport(
+      url.replace("/installations/502/", "/installations/501/"),
+      init,
+    );
+  }
+  if (url === "https://api.github.com/app/installations/502/access_tokens") {
+    return baseGitHubTransport(
+      "https://api.github.com/app/installations/501/access_tokens",
+      init,
+    );
+  }
+  return baseGitHubTransport(input, init);
+}) as typeof fetch;
 const reviewApps = new GitHubApps(
   store,
   "ab".repeat(32),
   undefined,
-  githubTransport(undefined, 13),
+  browserGitHubTransport,
 );
 const server = serve({
   fetch: createApp(
@@ -138,12 +200,7 @@ const server = serve({
       store,
       "ab".repeat(32),
       browserOrigin,
-      new GitHubApps(
-        store,
-        "ab".repeat(32),
-        undefined,
-        githubTransport(undefined, 13),
-      ),
+      new GitHubApps(store, "ab".repeat(32), undefined, browserGitHubTransport),
     ),
     "ab".repeat(32),
     undefined,

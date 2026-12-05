@@ -43,7 +43,25 @@ export async function githubHookSecret(
   apps: GitHubApps,
   key: string,
   operatorId: string,
+  workspaceId?: string,
 ) {
+  if (workspaceId) {
+    const wsRow = (
+      await store.pool.query(
+        "SELECT webhook_secret FROM workspace_github_apps WHERE workspace_id=$1",
+        [workspaceId],
+      )
+    ).rows[0];
+    if (wsRow) {
+      return wsRow.webhook_secret
+        ? decrypt(
+            key,
+            `review-hook:workspace:${workspaceId}`,
+            wsRow.webhook_secret,
+          )
+        : (await apps.get(operatorId, workspaceId))?.config.webhookSecret;
+    }
+  }
   const row = (
     await store.pool.query(
       "SELECT secret FROM review_bot_hooks WHERE operator_id=$1",
@@ -89,6 +107,9 @@ export class GitHubWebhooks {
     this.notifications = new GitHubNotifications(store);
     this.repositorySync = repositorySync ?? new RepositorySync(store, apps);
   }
+  async isDedicated(workspaceId: string) {
+    return this.apps.isDedicated(workspaceId);
+  }
   async configure(admin: Admin, workspaceId: string, value: unknown) {
     operator(admin);
     const input = z
@@ -104,28 +125,73 @@ export class GitHubWebhooks {
         403,
       );
       requireThat(
-        await this.apps.get(w.operatorId),
+        await this.apps.get(w.operatorId, w.id),
         "github_app_not_configured",
         409,
       );
-      await sql.query(
-        "INSERT INTO review_bot_hooks(operator_id,secret) VALUES($1,$2) ON CONFLICT(operator_id) DO UPDATE SET secret=EXCLUDED.secret,updated_at=now()",
-        [
-          w.operatorId,
-          encrypt(this.key, `review-hook:${w.operatorId}`, secret),
-        ],
-      );
+      if (await this.apps.isDedicated(w.id, sql)) {
+        await sql.query(
+          "UPDATE workspace_github_apps SET webhook_secret=$2,updated_at=now() WHERE workspace_id=$1",
+          [w.id, encrypt(this.key, `review-hook:workspace:${w.id}`, secret)],
+        );
+      } else {
+        await sql.query(
+          "INSERT INTO review_bot_hooks(operator_id,secret) VALUES($1,$2) ON CONFLICT(operator_id) DO UPDATE SET secret=EXCLUDED.secret,updated_at=now()",
+          [
+            w.operatorId,
+            encrypt(this.key, `review-hook:${w.operatorId}`, secret),
+          ],
+        );
+      }
       audit(w, admin.id, "github.webhook_configured", w.id);
     });
     return { secret };
   }
-  async configured(operatorId: string) {
+  async configured(operatorId: string, workspaceId?: string) {
     return !!(await githubHookSecret(
       this.store,
       this.apps,
       this.key,
       operatorId,
+      workspaceId,
     ));
+  }
+  private async targetWorkspaceIds(
+    operatorId: string,
+    workspaceId?: string,
+  ): Promise<string[]> {
+    if (workspaceId) return [workspaceId];
+    const rows = (
+      await this.store.pool.query(
+        "SELECT id FROM workspaces WHERE operator_id=$1 AND NOT EXISTS (SELECT 1 FROM workspace_github_apps g WHERE g.workspace_id=workspaces.id)",
+        [operatorId],
+      )
+    ).rows as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+  async acceptWorkspace(
+    workspaceId: string,
+    event: string,
+    delivery: string,
+    signature: string,
+    body: Buffer,
+  ) {
+    z.uuid().parse(workspaceId);
+    const row = (
+      await this.store.pool.query(
+        "SELECT w.operator_id FROM workspaces w JOIN workspace_github_apps g ON g.workspace_id=w.id WHERE w.id=$1 AND w.data->'deletion' IS NULL",
+        [workspaceId],
+      )
+    ).rows[0] as { operator_id: string } | undefined;
+    requireThat(row, "unauthorized_webhook", 401);
+    return this.accept(
+      row.operator_id,
+      event,
+      delivery,
+      signature,
+      body,
+      workspaceId,
+    );
   }
   async accept(
     operatorId: string,
@@ -133,6 +199,7 @@ export class GitHubWebhooks {
     delivery: string,
     signature: string,
     body: Buffer,
+    workspaceId?: string,
   ) {
     z.uuid().parse(operatorId);
     requireThat(
@@ -144,6 +211,7 @@ export class GitHubWebhooks {
       this.apps,
       this.key,
       operatorId,
+      workspaceId,
     );
     requireThat(secret, "unauthorized_webhook", 401);
     verifyGitHubSignature(secret, body, signature);
@@ -155,8 +223,9 @@ export class GitHubWebhooks {
     } catch {
       throw new Fault("invalid_github_event");
     }
-    const app = await this.apps.get(operatorId);
+    const app = await this.apps.get(operatorId, workspaceId);
     requireThat(app, "github_app_not_configured", 409);
+    const workspaceIds = await this.targetWorkspaceIds(operatorId, workspaceId);
     if (
       (event === "installation" &&
         ["deleted", "suspend"].includes(String(raw.action))) ||
@@ -170,7 +239,7 @@ export class GitHubWebhooks {
             .optional(),
         })
         .parse(raw);
-      for (const id of await this.store.ids()) {
+      for (const id of workspaceIds) {
         const current = await this.store.read(id);
         if (
           current.operatorId !== operatorId ||
@@ -203,18 +272,29 @@ export class GitHubWebhooks {
       }
     }
     // Sync connected workspace repository lists on installation/repository lifecycle changes.
-    await this.syncRepositoriesFromEvent(operatorId, event, raw);
+    await this.syncRepositoriesFromEvent(operatorId, event, raw, workspaceIds);
     // Sync bound coding task PR states when pull requests close, merge or reopen.
-    await this.syncCodingPullFromEvent(operatorId, event, raw);
+    await this.syncCodingPullFromEvent(operatorId, event, raw, workspaceIds);
     // Dispatch GitHub event-triggered automations and mission waits (check_suite, issues, pull_request).
-    await this.dispatchAutomationHooks(operatorId, event, delivery, raw);
+    await this.dispatchAutomationHooks(
+      operatorId,
+      event,
+      delivery,
+      raw,
+      workspaceIds,
+    );
     if (!["pull_request", "issues"].includes(event) || raw.action !== "opened")
       return { accepted: true };
     const interested = (
-      await this.store.pool.query(
-        "SELECT 1 FROM workspaces WHERE operator_id=$1 AND data->'deletion' IS NULL AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true') OR (data#>>'{github,installationId}' IS NOT NULL AND COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true')))) LIMIT 1",
-        [operatorId],
-      )
+      workspaceId
+        ? await this.store.pool.query(
+            "SELECT 1 FROM workspaces WHERE id=$2 AND operator_id=$1 AND data->'deletion' IS NULL AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true') OR (data#>>'{github,installationId}' IS NOT NULL AND COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true')))) LIMIT 1",
+            [operatorId, workspaceId],
+          )
+        : await this.store.pool.query(
+            "SELECT 1 FROM workspaces WHERE operator_id=$1 AND data->'deletion' IS NULL AND NOT EXISTS (SELECT 1 FROM workspace_github_apps g WHERE g.workspace_id=workspaces.id) AND (EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'githubNotifications','[]'::jsonb)) s WHERE s->>'enabled'='true') OR (data#>>'{github,installationId}' IS NOT NULL AND COALESCE(data#>>'{githubNotificationSettings,autoNotifyMaintainers}','true')='true' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(data->'members','[]'::jsonb)) m, jsonb_array_elements(COALESCE(m->'github'->'repositories','[]'::jsonb)) r WHERE m->>'active'='true' AND m->'github'->>'status'='connected' AND (r->'permissions'->>'maintain'='true' OR r->'permissions'->>'admin'='true')))) LIMIT 1",
+            [operatorId],
+          )
     ).rowCount;
     if (!interested) return { accepted: true };
     const baseResult = opened.safeParse(raw);
@@ -245,6 +325,7 @@ export class GitHubWebhooks {
       app.config.id,
       delivery,
       payload,
+      workspaceId,
     );
     return { accepted: true };
   }
@@ -252,6 +333,7 @@ export class GitHubWebhooks {
     operatorId: string,
     event: string,
     raw: Record<string, unknown>,
+    workspaceIds: string[],
   ) {
     if (event !== "pull_request") return;
     const action = typeof raw.action === "string" ? raw.action : "";
@@ -274,7 +356,7 @@ export class GitHubWebhooks {
         : pull_request.merged
           ? "merged"
           : "closed";
-    for (const id of await this.store.ids()) {
+    for (const id of workspaceIds) {
       const current = await this.store.read(id);
       if (
         current.deletion ||
@@ -302,6 +384,7 @@ export class GitHubWebhooks {
     operatorId: string,
     event: string,
     raw: Record<string, unknown>,
+    workspaceIds: string[],
   ) {
     const action = typeof raw.action === "string" ? raw.action : "";
     const isAdded =
@@ -324,7 +407,7 @@ export class GitHubWebhooks {
       .safeParse(raw);
     if (!parsed.success) return;
     const installationId = parsed.data.installation.id;
-    for (const id of await this.store.ids()) {
+    for (const id of workspaceIds) {
       try {
         const current = await this.store.read(id);
         if (
@@ -348,6 +431,7 @@ export class GitHubWebhooks {
     event: string,
     delivery: string,
     raw: Record<string, unknown>,
+    workspaceIds: string[],
   ) {
     const repoParsed = z
       .object({
@@ -456,7 +540,7 @@ export class GitHubWebhooks {
 
     if (!automationEvent && !missionTargetId) return;
 
-    for (const id of await this.store.ids()) {
+    for (const id of workspaceIds) {
       const current = await this.store.read(id);
       if (
         current.deletion ||
@@ -513,11 +597,21 @@ export class GitHubWebhooks {
   }
   async recover(operatorId: string, workspaceId?: string) {
     // A database lease bounds checks across worker instances and process restarts.
-    const app = await this.apps.get(operatorId);
+    const dedicated =
+      !!workspaceId && (await this.apps.isDedicated(workspaceId));
+    const app = await this.apps.get(
+      operatorId,
+      dedicated ? workspaceId : undefined,
+    );
     if (!app) return;
+    const table = dedicated
+      ? "workspace_github_webhook_recovery"
+      : "github_webhook_recovery";
+    const keyCol = dedicated ? "workspace_id" : "operator_id";
+    const keyVal = dedicated ? (workspaceId as string) : operatorId;
     const due = await this.store.pool.query(
-      "INSERT INTO github_webhook_recovery(operator_id,app_id,next_at) VALUES($1,$2,now()+interval '5 minutes') ON CONFLICT(operator_id) DO UPDATE SET next_at=now()+interval '5 minutes',app_id=EXCLUDED.app_id,cursor=CASE WHEN github_webhook_recovery.app_id=EXCLUDED.app_id THEN github_webhook_recovery.cursor END,attempts=CASE WHEN github_webhook_recovery.app_id=EXCLUDED.app_id THEN github_webhook_recovery.attempts ELSE '{}'::jsonb END WHERE github_webhook_recovery.next_at<=now() RETURNING cursor,attempts",
-      [operatorId, app.config.id],
+      `INSERT INTO ${table}(${keyCol},app_id,next_at) VALUES($1,$2,now()+interval '5 minutes') ON CONFLICT(${keyCol}) DO UPDATE SET next_at=now()+interval '5 minutes',app_id=EXCLUDED.app_id,cursor=CASE WHEN ${table}.app_id=EXCLUDED.app_id THEN ${table}.cursor END,attempts=CASE WHEN ${table}.app_id=EXCLUDED.app_id THEN ${table}.attempts ELSE '{}'::jsonb END WHERE ${table}.next_at<=now() RETURNING cursor,attempts`,
+      [keyVal, app.config.id],
     );
     if (!due.rowCount) return;
     try {
@@ -544,8 +638,8 @@ export class GitHubWebhooks {
         attempts[d.guid] = (attempts[d.guid] ?? 0) + 1;
         // Commit the retry reservation before HTTP; a lost response consumes it.
         await this.store.pool.query(
-          "UPDATE github_webhook_recovery SET attempts=$3 WHERE operator_id=$1 AND app_id=$2",
-          [operatorId, app.config.id, JSON.stringify(attempts)],
+          `UPDATE ${table} SET attempts=$3 WHERE ${keyCol}=$1 AND app_id=$2`,
+          [keyVal, app.config.id, JSON.stringify(attempts)],
         );
         await app.redeliverWebhook(d.id);
       }
@@ -553,13 +647,8 @@ export class GitHubWebhooks {
         Object.entries(attempts).slice(-2000),
       );
       await this.store.pool.query(
-        "UPDATE github_webhook_recovery SET cursor=$3,attempts=$4 WHERE operator_id=$1 AND app_id=$2",
-        [
-          operatorId,
-          app.config.id,
-          batch.cursor ?? null,
-          JSON.stringify(retained),
-        ],
+        `UPDATE ${table} SET cursor=$3,attempts=$4 WHERE ${keyCol}=$1 AND app_id=$2`,
+        [keyVal, app.config.id, batch.cursor ?? null, JSON.stringify(retained)],
       );
     } catch {
       this.store.log.write("github_webhook_recovery_failed", {

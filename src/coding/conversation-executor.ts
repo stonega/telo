@@ -418,7 +418,7 @@ export class TaskConversationExecutor {
   ) {
     requireThat(this.runner?.erase, "coding_runner_cleanup_required", 503);
     const w = await this.store.read(task.workspaceId);
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     const token = (
       await app.installationToken(
@@ -570,7 +570,7 @@ export class TaskConversationExecutor {
       await taskGet(this.store.pool, task.workspaceId, task.id),
       message,
     );
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     const token = (
       await app.installationToken(

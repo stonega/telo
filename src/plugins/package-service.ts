@@ -103,7 +103,7 @@ export class PluginPackages {
     if (!selected || !w.github?.installationId) return {};
     const app =
       this.apps instanceof GitHubApps
-        ? await this.apps.get(w.operatorId)
+        ? await this.apps.get(w.operatorId, w.id)
         : this.apps;
     requireThat(app, "github_app_not_configured", 409);
     const token = await app.installationToken(

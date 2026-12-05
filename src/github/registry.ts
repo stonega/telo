@@ -50,7 +50,7 @@ const storedConfig = z.object({
   organization: account.optional(),
 });
 
-/** Credentials belong to the operator; repository connections remain workspace scoped. */
+/** Operator credentials serve legacy workspaces; new workspaces own dedicated apps in workspace_github_apps. */
 export class GitHubApps {
   constructor(
     private store: Store,
@@ -61,7 +61,61 @@ export class GitHubApps {
   get canRegister() {
     return !!this.key && !this.fallback;
   }
-  async get(operatorId: string): Promise<GitHubApp | undefined> {
+  async isDedicated(
+    workspaceId: string,
+    sql: Sql = this.store.pool,
+  ): Promise<boolean> {
+    const row = (
+      await sql.query(
+        "SELECT 1 FROM workspace_github_apps WHERE workspace_id=$1",
+        [workspaceId],
+      )
+    ).rows[0];
+    return !!row;
+  }
+  async canRegisterFor(
+    workspaceId?: string,
+    sql: Sql = this.store.pool,
+  ): Promise<boolean> {
+    if (!this.key) return false;
+    if (workspaceId && (await this.isDedicated(workspaceId, sql))) return true;
+    return !this.fallback;
+  }
+  async webhookPath(
+    operatorId: string,
+    workspaceId?: string,
+    sql: Sql = this.store.pool,
+  ): Promise<string> {
+    if (workspaceId && (await this.isDedicated(workspaceId, sql))) {
+      return `/github/webhook/workspace/${workspaceId}`;
+    }
+    return `/github/webhook/${operatorId}`;
+  }
+  async get(
+    operatorId: string,
+    workspaceId?: string,
+  ): Promise<GitHubApp | undefined> {
+    if (workspaceId) {
+      const wsRow = (
+        await this.store.pool.query(
+          "SELECT credentials FROM workspace_github_apps WHERE workspace_id=$1",
+          [workspaceId],
+        )
+      ).rows[0];
+      if (wsRow) {
+        if (!wsRow.credentials) return undefined;
+        const config = storedConfig.parse(
+          JSON.parse(
+            decrypt(
+              this.key,
+              `github-app:workspace:${workspaceId}`,
+              wsRow.credentials,
+            ),
+          ),
+        );
+        return new GitHubApp(config, this.transport);
+      }
+    }
     if (this.fallback) return this.fallback;
     const row = (
       await this.store.pool.query(
@@ -77,7 +131,33 @@ export class GitHubApps {
     );
     return new GitHubApp(config, this.transport);
   }
-  async save(sql: Sql, operatorId: string, config: GitHubAppConfig) {
+  async save(
+    sql: Sql,
+    operatorId: string,
+    config: GitHubAppConfig,
+    workspaceId?: string,
+  ) {
+    if (workspaceId && (await this.isDedicated(workspaceId, sql))) {
+      const existing = await sql.query(
+        "SELECT 1 FROM workspace_github_apps WHERE app_id=$1 AND workspace_id<>$2",
+        [config.id, workspaceId],
+      );
+      requireThat(!existing.rowCount, "github_app_already_configured", 409);
+      const saved = await sql.query(
+        "UPDATE workspace_github_apps SET app_id=$2, credentials=$3, updated_at=now() WHERE workspace_id=$1 AND credentials IS NULL RETURNING workspace_id",
+        [
+          workspaceId,
+          config.id,
+          encrypt(
+            this.key,
+            `github-app:workspace:${workspaceId}`,
+            JSON.stringify(config),
+          ),
+        ],
+      );
+      requireThat(saved.rowCount, "github_app_already_configured", 409);
+      return;
+    }
     const saved = await sql.query(
       "INSERT INTO github_apps(operator_id,credentials) VALUES($1,$2) ON CONFLICT(operator_id) DO NOTHING RETURNING operator_id",
       [

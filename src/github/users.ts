@@ -86,7 +86,7 @@ export class GitHubUsers {
       "github_repository_not_connected",
       409,
     );
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     return app;
   }

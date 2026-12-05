@@ -175,7 +175,7 @@ export class DevelopmentExecutor {
   ) {
     requireThat(!task.payload.publicReadSha, "coding_public_read_only", 403);
     const w = await this.store.read(task.workspaceId);
-    const app = await this.apps.get(w.operatorId);
+    const app = await this.apps.get(w.operatorId, w.id);
     requireThat(app, "github_app_not_configured", 409);
     const token = (
       await app.installationToken(

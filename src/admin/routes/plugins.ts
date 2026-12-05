@@ -83,7 +83,10 @@ export function pluginRoutes(deps: AdminRouteDeps) {
     );
     const page = codingView(workspace, c.get("session").admin);
     page.repositoryRefreshError = refreshError;
-    const ghApp = await github.appForOperator(workspace.operatorId);
+    const ghApp = await github.appForOperator(
+      workspace.operatorId,
+      workspace.id,
+    );
     page.tasks = (
       await syncWorkspaceCodingPullStates(
         store.pool,
@@ -132,7 +135,10 @@ export function pluginRoutes(deps: AdminRouteDeps) {
     );
     const page = antigravityView(workspace, c.get("session").admin);
     page.repositoryRefreshError = refreshError;
-    const ghApp = await github.appForOperator(workspace.operatorId);
+    const ghApp = await github.appForOperator(
+      workspace.operatorId,
+      workspace.id,
+    );
     page.tasks = (
       await syncWorkspaceCodingPullStates(
         store.pool,

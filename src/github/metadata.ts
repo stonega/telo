@@ -107,7 +107,7 @@ export class GitHubMetadata {
     const scope = await check();
     const app =
       this.apps instanceof GitHubApps
-        ? await this.apps.get(scope.operatorId)
+        ? await this.apps.get(scope.operatorId, workspaceId)
         : this.apps;
     requireThat(app, "github_app_not_configured", 409);
     const token = await app.installationToken(

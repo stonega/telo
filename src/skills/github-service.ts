@@ -97,7 +97,7 @@ export class GitHubSkills {
         installationId: w.github.installationId,
         revision: w.github.revision,
       };
-      const app = await this.apps.get(w.operatorId);
+      const app = await this.apps.get(w.operatorId, w.id);
       requireThat(app, "github_app_not_configured", 409);
       const token = await app.installationToken(
         w.github.installationId,
