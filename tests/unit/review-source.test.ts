@@ -112,6 +112,36 @@ function page(result: Awaited<ReturnType<ReviewSource["handle"]>>) {
   return JSON.parse(result.contentItems[0]?.text ?? "");
 }
 
+test("public investigation can list and read only its pinned committed tree", async () => {
+  const f = await fixture();
+  const source = await ReviewSource.create(f.repo, {
+    baseSha: f.review.headSha,
+    headSha: f.review.headSha,
+    action: "snapshot",
+  });
+  const data = page(
+    await source.handle({ action: "read", path: "example.ts" }),
+  );
+  expect(data.content).toBe("export const total = 2;\n");
+  expect(data.revision).toBe(f.review.headSha);
+  expect(page(await source.handle({ action: "list" })).content).toContain(
+    "example.ts",
+  );
+  for (const args of [
+    { action: "diff", path: "example.ts" },
+    { action: "commits" },
+    { action: "plan" },
+    { action: "read", path: "example.ts", revision: "base" },
+    { action: "read", path: "../secret" },
+  ])
+    expect((await source.handle(args)).success).toBe(false);
+  expect(
+    JSON.stringify(
+      await source.handle({ action: "read", path: "secret-link" }),
+    ),
+  ).not.toContain("runtime-secret-never-returned");
+});
+
 test("review reads pinned Git objects and merge-base diffs without using working-tree files", async () => {
   const f = await fixture();
   await writeFile(join(f.repo, "example.ts"), "runtime-secret-never-returned");

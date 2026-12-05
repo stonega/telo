@@ -242,6 +242,62 @@ async function fixture(
   };
 }
 
+test("public snapshots make an anonymous analysis launch and the runner refuses publication or work", async () => {
+  const f = await fixture();
+  const input: LocalStart = {
+    ...f.input,
+    payload: {
+      ...f.input.payload,
+      installationId: 0,
+      githubRevision: 0,
+      publicReadSha: "a".repeat(40),
+    },
+    development: {
+      ...f.input.development,
+      mode: "analysis",
+      objective: { kind: "investigation" },
+    },
+    readToken: "",
+  };
+  await expect(
+    f.supervisor.start({ ...input, readToken: "forbidden" }),
+  ).rejects.toThrow("coding_job_invalid");
+  await expect(
+    f.supervisor.start({ ...input, referenceToken: "forbidden" }),
+  ).rejects.toThrow("coding_job_invalid");
+  await expect(
+    f.supervisor.start({
+      ...input,
+      development: { ...input.development, mode: "work" },
+    }),
+  ).rejects.toThrow("coding_job_invalid");
+  expect(f.jobInputs).toHaveLength(0);
+  await f.supervisor.start(input);
+  const job = JSON.parse(f.jobInputs[0] ?? "{}");
+  expect(job.payload.publicReadSha).toBe(input.payload.publicReadSha);
+  expect(job.development.mode).toBe("analysis");
+  expect(
+    f.calls.filter((call) => call.args[0] === "create")[0]?.args.join(" "),
+  ).not.toContain("GITHUB_TOKEN");
+  await expect(
+    f.supervisor.publish(input.workspaceId, input.taskId, "forbidden"),
+  ).rejects.toThrow("coding_public_read_only");
+  await f.supervisor.status(input.workspaceId, input.taskId);
+  await f.supervisor.status(input.workspaceId, input.taskId);
+  // The fixture returns a completed implementation, even for analysis mode.
+  expect(
+    await f.supervisor.status(input.workspaceId, input.taskId),
+  ).toMatchObject({
+    state: "failed",
+    error: "coding_public_read_only",
+  });
+  expect(
+    f.calls
+      .filter((call) => call.args[0] === "create")
+      .map((call) => call.args.at(-1)),
+  ).toEqual(["prepare", "setup", "implement"]);
+});
+
 test("Browser forwarding stays in the supervisor and is fenced by the current implementation token", async () => {
   const f = await fixture();
   holdImplementations(f);

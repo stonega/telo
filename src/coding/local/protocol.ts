@@ -22,7 +22,8 @@ export const localStart = z
     messages: z.array(taskMessage).max(64).optional(),
     modelProvider: runtimeProviderSchema.optional(),
     providerApiKey: z.string().trim().min(1).max(8192).optional(),
-    readToken: z.string().min(1).max(8192),
+    // Empty only for public analysis, enforced by the supervisor before launch.
+    readToken: z.string().max(8192),
     referenceToken: z.string().min(1).max(8192).optional(),
     recoverOnInterruption: z.literal(true).optional(),
   })

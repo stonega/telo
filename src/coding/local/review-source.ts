@@ -75,7 +75,7 @@ export class ReviewSource {
   ) {
     sha.parse(review.baseSha);
     sha.parse(review.headSha);
-    z.enum(["review", "answer"]).parse(review.action);
+    z.enum(["review", "answer", "snapshot"]).parse(review.action);
     const source = new ReviewSource(repository, review);
     source.mergeBase = sha.parse(
       (await source.git(["merge-base", review.baseSha, review.headSha])).trim(),
@@ -134,6 +134,11 @@ export class ReviewSource {
   async handle(value: unknown) {
     try {
       const args = request.parse(value);
+      if (
+        this.review.action === "snapshot" &&
+        (args.revision !== "head" || !["list", "read"].includes(args.action))
+      )
+        throw Error("Only the pinned public tree is available");
       const revision =
         args.revision === "base"
           ? this.review.baseSha

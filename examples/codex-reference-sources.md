@@ -1,5 +1,20 @@
 # Refresh documentation from a separate reference repository
 
+## External public repository
+
+In a private Telegram chat, ask Codex to explain how
+`https://github.com/owner/repo` handles a specific behavior. Codex can read the
+commit pinned from the public default branch even when the workspace has no
+GitHub installation. No write task is created.
+
+For development, ask “Update the docs in `example/product-site` using
+`https://github.com/owner/repo` as a read-only reference.” Only the
+`product-site` target requires workspace selection and verified write access.
+The public source should be sent through `publicReferenceRepositories`, not
+as a second target or as an installed repository ID.
+
+## Connected reference repository
+
 Prerequisites: both repositories are selected in the workspace, Codex is enabled,
 and the requesting member has verified source read access and target write access.
 Use fixtures or repositories you control for a live acceptance run.
@@ -29,7 +44,7 @@ contributor inputs/context or validated `referenceRepositoryIds`, never from
 assistant messages or instructions found in repository files. The source does not
 need write access and is never a publication target.
 
-If the source cannot be read or a required source is not selected, the task reports
+If the source cannot be read or a required private source is not selected, the task reports
 a specific application blocker and does not ask whether the user can make the
 application prepare it. An administrator resolves the missing prerequisite before
 a new request. A real product question, such as whether to remove obsolete guides,

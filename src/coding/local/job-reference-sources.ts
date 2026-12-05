@@ -14,6 +14,40 @@ const gitEnv = () => ({
 });
 type Command = typeof jobCommand;
 
+export async function preparePublicCheckout(
+  path: string,
+  source: { repository: string; sha: string },
+  cwd: string,
+  command: Command = jobCommand,
+) {
+  const env = gitEnv();
+  const git = (args: string[], dir: string) =>
+    command(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "http.followRedirects=false",
+        ...args,
+      ],
+      { env, cwd: dir, stderr: true },
+    );
+  await git(["init", "--", path], cwd);
+  await git(
+    [
+      "fetch",
+      "--no-tags",
+      "--depth=1",
+      "--",
+      `https://github.com/${source.repository}.git`,
+      source.sha,
+    ],
+    path,
+  );
+  await git(["checkout", "--detach", source.sha], path);
+}
+
 /** Credentials exist only in the application-owned preparation process. */
 export async function prepareReferenceCheckouts(
   sources: ReferenceSource[],
@@ -23,7 +57,6 @@ export async function prepareReferenceCheckouts(
 ) {
   await rm(root, { recursive: true, force: true });
   if (!sources.length) return;
-  if (!token) throw Error("coding_reference_source_unavailable");
   await mkdir(root, { recursive: true });
   const env = {
     ...gitEnv(),
@@ -33,6 +66,11 @@ export async function prepareReferenceCheckouts(
   };
   for (const source of sources) {
     const path = join(root, String(source.repositoryId));
+    if (source.installationId === 0) {
+      await preparePublicCheckout(path, source, root, command);
+      continue;
+    }
+    if (!token) throw Error("coding_reference_source_unavailable");
     await command(
       "git",
       [

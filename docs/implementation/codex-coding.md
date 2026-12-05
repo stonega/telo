@@ -95,7 +95,20 @@ the same recovery steps. `/github connect` remains a supported alias.
 
 ## Continuous collaboration
 
-Documentation, sibling project, and example repositories named in authenticated task inputs, contributor context messages, or explicit `referenceRepositoryIds` on `start_development_task` / `send_development_input` can be prepared as reference checkouts when they are selected in the same workspace and every contributing member has verified read access. Use full repository names or pass `referenceRepositoryIds` when short names are ambiguous or misspelled. The worker pins the source default branches before intake; only the original target receives implementation and PR publication grants. Missing source/environment prerequisites produce a blocker notice instead of a request for repeated human confirmation. Product questions still wait for an answer. See the [reference-source example](../../examples/codex-reference-sources.md).
+Documentation, sibling project, and example repositories in the workspace can
+be attached by name or through `referenceRepositoryIds` when every contributor
+has verified read access. Use `publicReferenceRepositories` for explicitly named,
+external public GitHub sources. The worker checks the human input, independently
+verifies public access and pins the default branch. Only the original target can
+receive implementation and publication grants. Missing source or environment
+prerequisites are blockers, not requests for repeated confirmation. See the
+[reference-source example](../../examples/codex-reference-sources.md).
+
+For a standalone investigation in private chat, `investigate_public_repository`
+accepts a full repository name or GitHub URL from the current human message.
+It does not require a GitHub connection. The durable task starts in analysis
+mode and retains its original public commit for follow-ups. It never inherits
+connected repository skills, work checkpoints or write grants.
 
 New coding attempts can recover confirmed infrastructure interruptions in
 preparation, setup, implementation and checks. The application revalidates
@@ -267,7 +280,7 @@ configuration or SQL migration is added; historical tasks are not bulk-restarted
 ## Set up
 
 1. Configure the [local local runner](codex-runner.md) and build its task image.
-2. Connect the workspace GitHub App and select each target repository. For local
+2. For development, connect the workspace GitHub App and select each target repository. For local
    publication, grant **Contents: read and write**, **Issues: read and write** and
    **Pull requests: read and write** to the App installation.
    A read-only Contents grant can read a checkout but cannot support the complete
@@ -281,9 +294,10 @@ configuration or SQL migration is added; historical tasks are not bulk-restarted
    Codex reads the repository's default branch from GitHub; branch settings and
    collaborator access are managed in GitHub. There is no extra repository editor,
    maintainer list or plugin repository grant.
-5. Each member connects and verifies their GitHub account with `/github connect`
+5. For development, each member connects and verifies their GitHub account with `/github connect`
    in their private bot chat. Current GitHub write access is required to start,
-   continue or publish coding work. Read-only/unlinked users cannot start tasks.
+   continue or publish coding work. Public-only investigations require neither
+   this link nor a workspace installation.
 
 No repository Actions workflow or Actions permission is required. Coding provider
 usage through a custom provider is billed separately from Pi chat usage.

@@ -102,7 +102,8 @@ export async function codingTaskContext(
       sourceIds.add(id);
     trackTaskMemory(w, run, task);
     run.browserRead ??= task.browserRead;
-    repositoryIds.add(task.payload.repositoryId);
+    if (!task.payload.publicReadSha)
+      repositoryIds.add(task.payload.repositoryId);
     snapshots.push({
       taskId: task.id,
       objective: task.objective?.kind ?? "development",
@@ -122,6 +123,10 @@ export async function codingTaskContext(
           }
         : undefined,
       repository: task.payload.repository,
+      repositoryId: task.payload.repositoryId,
+      ...(task.payload.publicReadSha
+        ? { readOnly: true, commit: task.payload.publicReadSha }
+        : {}),
       baseBranch: task.payload.baseBranch,
       referenceSources: task.referenceSources?.map((source) => ({
         repository: source.repository,

@@ -2,7 +2,7 @@
 
 在 Telegram 中提出明确的修改目标，Codex 会调查代码、实现、检查并在通过后创建可供审查的 PR。补充需求可以继续同一个任务和 PR；查询或解释请求保持只读。
 
-普通聊天可用并不表示 Codex 已准备好。管理员需要配置执行环境、模型认证和 GitHub 连接，成员需要验证 GitHub 写权限。
+普通聊天可用并不表示 Codex 已准备好。管理员需要配置执行环境和模型认证。开发和发布还需要 GitHub 连接和已验证的写权限。
 
 For investigations and version releases using internal repository guides,
 see [repository investigations and releases](repository-tasks.md).
@@ -48,7 +48,7 @@ docker compose ps
 
 ## 管理员：连接模型与仓库
 
-1. 在 [GitHub](github.md) 连接目标仓库，确认 App installation 已接受 Contents、Issues、Pull requests 读写权限。
+1. For development and PR publication, connect the target in [GitHub](github.md) and confirm the App installation has Contents, Issues and Pull requests read/write permissions. Skip this for public read-only investigations.
 2. 打开 **Plugins → Codex → Configuration → Edit**。
 3. 选择已经保存的供应商和 Responses 兼容模型，或选择 **ChatGPT device code**。
 4. 使用账号登录时，点击 **Sign in with device code**，在显示的链接输入一次性代码。必要时在 ChatGPT 账号或组织设置允许设备登录，使用 **Recheck connection** 检查状态。
@@ -68,13 +68,21 @@ docker compose ps
 
 机器人把原始要求交给 Codex；明确的修改请求授权对应持续任务，通过检查后自动发布 PR，无需先创建 Issue 或再次批准开发。分析请求不会授权实现或发布。
 
+## Investigate public GitHub code
+
+In the bot's private chat, ask “用 Codex 读一下 `https://github.com/owner/repo`，解释它怎么做缓存。” Use the full `owner/repo` or a GitHub URL. With Codex enabled and its runtime and model ready, no GitHub App, linked GitHub account or repository write access is needed. Telo verifies that the source is public and pins a commit from its default branch. You can ask follow-up questions about the same snapshot.
+
+Public investigations read committed files only. They cannot change files, create Issues or PRs, or switch into a development task. If GitHub cannot verify public access, Telo reports that instead of trying an account credential. To change a repository, use a separate authorized development task.
+
 ## Reference repositories
 
 To refresh documentation from another repository, name both the source and the
 modification target in your request. For example: “Copy `docs/user` from
 `example/product` into `example/product-site`; keep `product-site` as the only
-modification target.” Both repositories must be selected in the workspace. Every
-contributor needs verified read access to the source and write access to the target.
+modification target.” Connected sources require verified read access for every
+contributor. An external public source can be named by its full `owner/repo` or
+GitHub link without connecting it. The modification target still needs to be
+selected in the workspace and every contributor needs verified write access to it.
 
 Telo prepares the named source's default branch at a recorded commit before
 Codex starts. Full repository names avoid ambiguity. Reference repositories do not

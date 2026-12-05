@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  publicCommitSha,
+  publicRepositoryName,
+} from "../github/public-repositories.ts";
 import { modelSelectionSchema } from "../models/config.ts";
 import type { DevelopmentTask } from "./development.ts";
 import { developmentPolicy } from "./development-policy.ts";
@@ -154,31 +158,44 @@ export const codingInput = z
     body: z.string().trim().min(1).max(2500),
   })
   .strict();
-export const codingPayload = z.preprocess(
-  withoutCommands,
-  codingInput.extend({
-    repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
-    installationId: z.number().int().positive(),
-    githubRevision: z.number().int().nonnegative(),
-    githubScope: z
-      .object({
-        connectionRevision: z.number().int().nonnegative(),
-        repositoryRevision: z.number().int().nonnegative(),
-        private: z.boolean().nullable(),
-      })
-      .optional(),
-    configRevision: z.number().int().positive(),
-    baseBranch: branchName,
-    backend: z.literal("podman"),
-    engine: codingEngineSchema.optional(),
-    authMode: z
-      .enum(["provider_key", "device_code", "google_oauth", "gemini_api_key"])
-      .default("provider_key"),
-    model: antigravityModelSchema.optional(),
-    effort: antigravityEffortSchema.optional(),
-    baseUrl: antigravityBaseUrlSchema.optional(),
-  }),
-);
+export const codingPayload = z
+  .preprocess(
+    withoutCommands,
+    codingInput.extend({
+      repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+      installationId: z.number().int().nonnegative(),
+      publicReadSha: publicCommitSha.optional(),
+      githubRevision: z.number().int().nonnegative(),
+      githubScope: z
+        .object({
+          connectionRevision: z.number().int().nonnegative(),
+          repositoryRevision: z.number().int().nonnegative(),
+          private: z.boolean().nullable(),
+        })
+        .optional(),
+      configRevision: z.number().int().positive(),
+      baseBranch: branchName,
+      backend: z.literal("podman"),
+      engine: codingEngineSchema.optional(),
+      authMode: z
+        .enum(["provider_key", "device_code", "google_oauth", "gemini_api_key"])
+        .default("provider_key"),
+      model: antigravityModelSchema.optional(),
+      effort: antigravityEffortSchema.optional(),
+      baseUrl: antigravityBaseUrlSchema.optional(),
+    }),
+  )
+  .refine(
+    (value) =>
+      value.publicReadSha
+        ? value.installationId === 0 &&
+          publicRepositoryName.safeParse(value.repository).success &&
+          !value.githubScope &&
+          (value.engine ?? "codex") === "codex" &&
+          ["provider_key", "device_code"].includes(value.authMode)
+        : value.installationId > 0,
+    "Only a pinned public read can run without a GitHub installation",
+  );
 export type CodingPayload = z.infer<typeof codingPayload>;
 
 export function codingEngineOf(

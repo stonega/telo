@@ -520,7 +520,10 @@ export class PluginService {
         ),
       );
     }
-    if (codingEnabled(workspace) && workspace.github?.installationId)
+    if (
+      workspace.coding?.settings.enabled ||
+      (codingEnabled(workspace) && workspace.github?.installationId)
+    )
       builtins.push(codingExtension(this.store, workspace));
     if (
       workspace.github?.installationId &&

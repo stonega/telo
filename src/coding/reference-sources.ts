@@ -3,23 +3,68 @@ import { Fault, requireThat, type Workspace } from "../domain.ts";
 import type { GitHubApp } from "../github/app.ts";
 import { githubConnectionRevision } from "../github/config.ts";
 import {
+  namedPublicRepository,
+  PublicGitHubRepositories,
+  publicRepositoryMentioned,
+  publicRepositoryName,
+} from "../github/public-repositories.ts";
+import {
   authorizeVerifiedRepository,
   githubAccessPending,
 } from "../github/user-access.ts";
 import { branchName } from "./config.ts";
 import type { DevelopmentInput, DevelopmentTask } from "./development.ts";
 
-export const referenceSource = z.object({
-  repositoryId: z.number().int().positive(),
-  repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
-  installationId: z.number().int().positive(),
-  connectionRevision: z.number().int().nonnegative(),
-  repositoryRevision: z.number().int().nonnegative(),
-  ref: branchName,
-  sha: z.string().regex(/^[0-9a-f]{40}$/),
-  revision: z.number().int().positive(),
-});
+export const referenceSource = z
+  .object({
+    repositoryId: z.number().int().positive(),
+    repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+    // Zero is reserved for credential-free public snapshots.
+    installationId: z.number().int().nonnegative(),
+    connectionRevision: z.number().int().nonnegative(),
+    repositoryRevision: z.number().int().nonnegative(),
+    ref: branchName,
+    sha: z.string().regex(/^[0-9a-f]{40}$/),
+    revision: z.number().int().positive(),
+  })
+  .refine(
+    (source) =>
+      source.installationId > 0 ||
+      (source.connectionRevision === 0 &&
+        source.repositoryRevision === 0 &&
+        publicRepositoryName.safeParse(source.repository).success),
+  );
 export type ReferenceSource = z.infer<typeof referenceSource>;
+export const hasInstalledReferences = (sources: ReferenceSource[] = []) =>
+  sources.some((source) => source.installationId > 0);
+
+export async function referenceReadToken(
+  app: GitHubApp,
+  installationId: number,
+  sources: ReferenceSource[] = [],
+) {
+  const ids = sources
+    .filter((source) => source.installationId > 0)
+    .map((source) => source.repositoryId);
+  return ids.length
+    ? (await app.installationToken(installationId, ids, "contents")).token
+    : undefined;
+}
+
+export async function requireCurrentPublicReferences(
+  github: PublicGitHubRepositories,
+  sources: ReferenceSource[] = [],
+) {
+  for (const source of sources)
+    if (source.installationId === 0)
+      await github.current(source.repository, source.repositoryId);
+}
+
+export function normalizePublicReferences(values: readonly string[] = []) {
+  const names = [...new Set(values.map(namedPublicRepository))];
+  requireThat(names.length <= 4, "coding_reference_source_limit", 409);
+  return names;
+}
 export const referencePath = (
   source: Pick<ReferenceSource, "repositoryId">,
   root = "/task",
@@ -31,6 +76,7 @@ export function checkReferenceSources(
   actors: string[],
 ) {
   for (const source of task.referenceSources ?? []) {
+    if (source.installationId === 0) continue;
     const repository = w.github?.repositories.find(
       (r) => r.id === source.repositoryId,
     );
@@ -112,22 +158,11 @@ export function requestedReferences(
   contextSources: readonly ReferenceContextSource[] = [],
 ) {
   const repositories = w.github?.repositories ?? [];
-  const contributors = [
-    ...new Set([task.actor, ...inputs.map((input) => input.actor)]),
-  ];
-  const contributorSet = new Set(contributors);
+  const contributors = referenceContributors(task, inputs);
   const groupBound = !!task.groupRepository;
-  const text = [
-    ...inputs.map((input) => input.text),
-    ...contextSources
-      .filter(
-        (source) =>
-          source.author !== "assistant" &&
-          /^[1-9]\d{0,15}$/.test(source.author) &&
-          contributorSet.has(source.author),
-      )
-      .map((source) => source.text),
-  ].join("\n");
+  const text = referenceTexts(contributors, inputs, contextSources, true).join(
+    "\n",
+  );
   const explicitIds = normalizeReferenceRepositoryIds(
     w,
     task.payload.repositoryId,
@@ -170,15 +205,77 @@ export function requestedReferences(
   return requested;
 }
 
+function referenceContributors(
+  task: DevelopmentTask,
+  inputs: DevelopmentInput[],
+) {
+  return [...new Set([task.actor, ...inputs.map((input) => input.actor)])];
+}
+
+function referenceTexts(
+  contributors: string[],
+  inputs: DevelopmentInput[],
+  contextSources: readonly ReferenceContextSource[],
+  includeGitHubInputs = false,
+) {
+  return [
+    ...inputs
+      .filter((input) => includeGitHubInputs || !input.github)
+      .map((input) => input.text),
+    ...contextSources
+      .filter(
+        (source) =>
+          /^[1-9]\d{0,15}$/.test(source.author) &&
+          contributors.includes(source.author),
+      )
+      .map((source) => source.text),
+  ];
+}
+
 export async function pinReferenceSources(
   w: Workspace,
   task: DevelopmentTask,
   inputs: DevelopmentInput[],
   app: GitHubApp,
   contextSources: readonly ReferenceContextSource[] = [],
+  github = new PublicGitHubRepositories(),
 ) {
   const requested = requestedReferences(w, task, inputs, contextSources);
-  if (!requested.length) return [];
+  const texts = referenceTexts(
+    referenceContributors(task, inputs),
+    inputs,
+    contextSources,
+  );
+  const publicNames = normalizePublicReferences(
+    task.requestedPublicReferenceRepositories,
+  );
+  for (const name of publicNames)
+    requireThat(
+      texts.some((text) => publicRepositoryMentioned(text, name)),
+      "coding_public_repository_unverified",
+      409,
+    );
+  const external = publicNames.filter(
+    (name) =>
+      !w.github?.repositories.some(
+        (repo) => repo.full_name.toLowerCase() === name,
+      ),
+  );
+  for (const name of publicNames.filter((name) => !external.includes(name)))
+    requireThat(
+      name === task.payload.repository.toLowerCase() ||
+        requested.some(
+          (repository) => repository.full_name.toLowerCase() === name,
+        ),
+      "coding_reference_source_unavailable",
+      409,
+    );
+  requireThat(
+    requested.length + external.length <= 4,
+    "coding_reference_source_limit",
+    409,
+  );
+  if (!requested.length && !external.length) return [];
   requireThat(w.github?.installationId, "github_repository_not_connected", 409);
   const retained = new Map(
     (task.referenceSources ?? [])
@@ -186,20 +283,21 @@ export async function pinReferenceSources(
         (source) =>
           task.phase !== "intake" || source.revision === task.revision,
       )
+      .filter((source) => source.installationId > 0)
       .map((source) => [source.repositoryId, source]),
   );
   const missing = requested.filter(
     (repository) => !retained.has(repository.id),
   );
-  if (!missing.length)
-    return requested.map(
-      (repository) => retained.get(repository.id) as ReferenceSource,
-    );
-  const { token } = await app.installationToken(
-    w.github.installationId,
-    missing.map((repository) => repository.id),
-    "contents",
-  );
+  const token = missing.length
+    ? (
+        await app.installationToken(
+          w.github.installationId,
+          missing.map((repo) => repo.id),
+          "contents",
+        )
+      ).token
+    : undefined;
   const sources: ReferenceSource[] = [];
   for (const repository of requested) {
     const prior = retained.get(repository.id);
@@ -210,6 +308,7 @@ export async function pinReferenceSources(
     let ref: string;
     let commit: { sha: string };
     try {
+      requireThat(token, "coding_reference_source_unavailable", 409);
       ref = branchName.parse(repository.default_branch);
       commit = z
         .object({ sha: referenceSource.shape.sha })
@@ -234,6 +333,35 @@ export async function pinReferenceSources(
       sha: commit.sha,
       revision: task.revision,
     });
+  }
+  for (const name of external) {
+    const prior = task.referenceSources?.find(
+      (source) =>
+        source.installationId === 0 &&
+        source.repository.toLowerCase() === name &&
+        (task.phase !== "intake" || source.revision === task.revision),
+    );
+    if (prior) {
+      await github.current(prior.repository, prior.repositoryId);
+      sources.push(prior);
+    } else {
+      const pin = await github.pin(name);
+      requireThat(
+        pin.repositoryId !== task.payload.repositoryId &&
+          !sources.some((source) => source.repositoryId === pin.repositoryId),
+        "coding_public_repository_unavailable",
+        409,
+      );
+      sources.push(
+        referenceSource.parse({
+          ...pin,
+          installationId: 0,
+          connectionRevision: 0,
+          repositoryRevision: 0,
+          revision: task.revision,
+        }),
+      );
+    }
   }
   return sources;
 }

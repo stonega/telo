@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Store } from "../db/repositories.ts";
 import { Fault, requireThat, type Workspace } from "../domain.ts";
+import { PublicGitHubRepositories } from "../github/public-repositories.ts";
 import type { GitHubApps } from "../github/registry.ts";
 import { ModelProviders } from "../models/service.ts";
 import { decrypt, fingerprint } from "../setup/credentials.ts";
@@ -21,6 +22,10 @@ import {
   verifyDevelopmentGitHubInputs,
 } from "./input-sources.ts";
 import type { LocalRunner, LocalStart, LocalStatus } from "./local/protocol.ts";
+import {
+  referenceReadToken,
+  requireCurrentPublicReferences,
+} from "./reference-sources.ts";
 import { taskGet, taskInputs, taskSave } from "./task-store.ts";
 import { checkDevelopment, notifyDevelopment } from "./tasks.ts";
 import { captureRunnerStatus } from "./transcript-store.ts";
@@ -37,6 +42,7 @@ export class TaskConversationExecutor {
     private apps: GitHubApps,
     private runner?: LocalRunner,
     private key = "",
+    private publicGitHub = new PublicGitHubRepositories(),
   ) {}
   private async allowed(
     w: Workspace,
@@ -252,6 +258,10 @@ export class TaskConversationExecutor {
         }
         if (message.route === "readonly")
           await this.settle(task, message, status);
+        await requireCurrentPublicReferences(
+          this.publicGitHub,
+          task.referenceSources,
+        );
         await finish("answered", receipt.answer);
         return;
       }
@@ -282,6 +292,10 @@ export class TaskConversationExecutor {
           return;
         }
         if (status.state === "succeeded") {
+          await requireCurrentPublicReferences(
+            this.publicGitHub,
+            task.referenceSources,
+          );
           await this.settle(task, message, status);
           await finish(
             "answered",
@@ -413,15 +427,15 @@ export class TaskConversationExecutor {
         "coding_read",
       )
     ).token;
-    const referenceToken = task.referenceSources?.length
-      ? (
-          await app.installationToken(
-            task.payload.installationId,
-            task.referenceSources.map((source) => source.repositoryId),
-            "contents",
-          )
-        ).token
-      : undefined;
+    await requireCurrentPublicReferences(
+      this.publicGitHub,
+      task.referenceSources,
+    );
+    const referenceToken = await referenceReadToken(
+      app,
+      task.payload.installationId,
+      task.referenceSources,
+    );
     await this.allowed(
       await this.store.read(task.workspaceId),
       await taskGet(this.store.pool, task.workspaceId, task.id),
@@ -578,17 +592,13 @@ export class TaskConversationExecutor {
       "coding_configuration_changed",
       409,
     );
-    const referenceToken = message.start.development.referenceSources?.length
-      ? (
-          await app.installationToken(
-            task.payload.installationId,
-            message.start.development.referenceSources.map(
-              (source) => source.repositoryId,
-            ),
-            "contents",
-          )
-        ).token
-      : undefined;
+    const sources = message.start.development.referenceSources;
+    await requireCurrentPublicReferences(this.publicGitHub, sources);
+    const referenceToken = await referenceReadToken(
+      app,
+      task.payload.installationId,
+      sources,
+    );
     await verifyDevelopmentGitHubInputs(
       app,
       token,

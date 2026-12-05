@@ -2,6 +2,14 @@ import { attachmentErrors } from "../telegram/attachments.ts";
 import type { CodingPayload } from "./config.ts";
 
 const messages: Record<string, string> = {
+  coding_public_repository_unverified:
+    "Name the public repository as owner/repo or include its GitHub link in your request.",
+  coding_public_repository_unavailable:
+    "GitHub could not confirm or read this repository as public. Check the link and repository visibility. No GitHub credential was used for this read.",
+  coding_public_github_unavailable:
+    "GitHub could not verify public repository access right now. Try again in a little while.",
+  coding_public_read_only:
+    "This public repository task can investigate in private chat without GitHub write access. It cannot make changes or publish anything.",
   coding_feedback_risk_unverified:
     "The feedback risk check could not be verified. No implementation or publication was authorized. Ask a workspace administrator to check the runner before a new request.",
   coding_feedback_rejected:

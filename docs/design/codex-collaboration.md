@@ -99,6 +99,13 @@ and provenance to Codex. Reference preparation grants no implementation or
 publication authority in those repositories. Recheck source access and connection
 generations before subsequent execution, result delivery and publication.
 
+Public-source clarification, 2026-12-05: successful anonymous GitHub access is
+independent of installation scope. A public repository named by an authenticated
+human may be a pinned external reference, or the sole source for an explicitly
+requested Codex investigation in private chat. The investigation cannot be
+upgraded to an implementation task. Public visibility does not grant Issue
+publication, branch push, upstream PR or release authority.
+
 Missing source or environment prerequisites are application blockers, represented
 separately from consequential product questions. A blocker produces an operator
 diagnostic and stops execution; it must not become a question asking the user

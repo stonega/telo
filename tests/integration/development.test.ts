@@ -53,6 +53,7 @@ import {
   type Workspace,
 } from "../../src/domain.ts";
 import { GitHubApp } from "../../src/github/app.ts";
+import { PublicGitHubRepositories } from "../../src/github/public-repositories.ts";
 import { GitHubApps } from "../../src/github/registry.ts";
 import { RepositorySync } from "../../src/github/repository-sync.ts";
 import { GitHubUsers } from "../../src/github/users.ts";
@@ -1028,6 +1029,7 @@ const url = process.env.TEST_DATABASE_URL;
     attachments?: Source["attachments"],
     configure?: (w: Workspace) => void,
     objective?: RepositoryObjective,
+    publicAccess?: { github: PublicGitHubRepositories; references: string[] },
   ) {
     const w = workspace();
     w.operatorId = operator;
@@ -1078,6 +1080,9 @@ const url = process.env.TEST_DATABASE_URL;
         "999",
         "",
         objective,
+        undefined,
+        undefined,
+        { references: publicAccess?.references },
       ),
     );
     const starts: LocalStart[] = [],
@@ -1187,6 +1192,8 @@ const url = process.env.TEST_DATABASE_URL;
           },
         }),
         transcription,
+        undefined,
+        publicAccess?.github,
       );
     const read = () => taskGet(store.pool, w.id, task.id);
     const tick = async (next?: LocalStatus) => {
@@ -1355,7 +1362,11 @@ const url = process.env.TEST_DATABASE_URL;
       };
     });
   }
-  async function toolsFor(wid: string, runId: string) {
+  async function toolsFor(
+    wid: string,
+    runId: string,
+    publicGitHub?: PublicGitHubRepositories,
+  ) {
     const w = await store.read(wid);
     const input: AgentInput = {
       workspaceId: wid,
@@ -1375,12 +1386,221 @@ const url = process.env.TEST_DATABASE_URL;
       checkpoint: async () => {},
     };
     const host = present(
-      await ExtensionCatalog.fromSnapshot([], [codingExtension(store, w)]).open(
-        input,
-      ),
+      await ExtensionCatalog.fromSnapshot(
+        [],
+        [codingExtension(store, w, publicGitHub)],
+      ).open(input),
     );
     return { host, input };
   }
+  test("Codex investigates an explicit external public repo without a GitHub connection and never grants writes", async () => {
+    const w = workspace();
+    w.operatorId = operator;
+    w.coding = {
+      revision: 1,
+      settings: { enabled: true, backend: "podman", authMode: "provider_key" },
+    };
+    const run = createRun(
+      w,
+      "101",
+      "用 Codex 调查 https://github.com/external/library 的缓存设计。",
+      "101",
+      3,
+      "gpt-4.1-mini",
+      {
+        replyTo: 10,
+        botId: "999",
+      },
+    );
+    run.status = "running";
+    const source = present(
+      w.messages.find((s) => s.runId === run.id && s.role === "user"),
+    );
+    await store.pool.query(
+      "INSERT INTO workspaces(id,operator_id,data) VALUES($1,$2,$3)",
+      [w.id, operator, JSON.stringify(w)],
+    );
+    let privateRepo = false;
+    const requests: string[] = [];
+    const sha = "e".repeat(40);
+    const github = new PublicGitHubRepositories((async (url, init) => {
+      requests.push(String(url));
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      if (privateRepo) return new Response(null, { status: 404 });
+      if (String(url).endsWith("/commits/main")) return Response.json({ sha });
+      expect(String(url)).toBe("https://api.github.com/repos/external/library");
+      return Response.json({
+        id: 8001,
+        full_name: "external/library",
+        default_branch: "main",
+        disabled: false,
+        private: false,
+        visibility: "public",
+      });
+    }) as typeof fetch);
+    const { host, input } = await toolsFor(w.id, run.id, github);
+    const starts: LocalStart[] = [];
+    let status: LocalStatus = { state: "running" };
+    const runner: LocalRunner = {
+      capabilities: async () => ({ repositoryTasks: 1 }),
+      start: async (value) => {
+        starts.push(value);
+      },
+      status: async () => status,
+      publish: async () => {
+        throw Error("Public task tried to publish");
+      },
+      cancel: async () => {},
+    };
+    const apps = new GitHubApps(store, "unused");
+    apps.get = async () => {
+      throw Error("Public lookup tried to use a GitHub App");
+    };
+    const executor = new DevelopmentExecutor(
+      store,
+      apps,
+      runner,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      github,
+    );
+    try {
+      const tool = present(
+        host.tools.find((t) => t.name === "investigate_public_repository"),
+      );
+      expect(requests).toHaveLength(0);
+      await expect(
+        tool.execute(
+          "unverified",
+          { repository: "other/library", sourceId: source.id },
+          input.signal,
+        ),
+      ).rejects.toThrow("coding_public_repository_unverified");
+      expect(requests).toHaveLength(0);
+      privateRepo = true;
+      await expect(
+        tool.execute(
+          "private",
+          { repository: "external/library", sourceId: source.id },
+          input.signal,
+        ),
+      ).rejects.toThrow("coding_public_repository_unavailable");
+      privateRepo = false;
+      const execute = () =>
+        tool.execute(
+          "read",
+          { repository: "external/library", sourceId: source.id },
+          input.signal,
+        );
+      await execute();
+      await execute();
+      const rows = (
+        await store.pool.query(
+          "SELECT id FROM coding_tasks WHERE workspace_id=$1",
+          [w.id],
+        )
+      ).rows;
+      expect(rows).toHaveLength(1);
+      const taskId = rows[0].id;
+      const get = () => taskGet(store.pool, w.id, taskId);
+      const tick = async () => {
+        await store.change(w.id, async (_w, sql) => {
+          const current = await get();
+          current.nextPollAt = undefined;
+          current.leaseUntil = undefined;
+          await taskSave(sql, current);
+        });
+        await executor.advance(w.id, taskId);
+        return get();
+      };
+      await tick();
+      expect(starts).toHaveLength(1);
+      expect(starts[0]).toMatchObject({
+        payload: { repositoryId: 8001, publicReadSha: sha, installationId: 0 },
+        readToken: "",
+        development: { mode: "analysis", objective: { kind: "investigation" } },
+      });
+      expect(starts[0]?.referenceToken).toBeUndefined();
+      expect(starts[0]?.browser).toBeUndefined();
+      status = {
+        state: "succeeded",
+        result: result({
+          status: "analysis",
+          intent: "analyze",
+          publishRequested: false,
+          summary: "Public source analysis",
+        }),
+      };
+      expect(await tick()).toMatchObject({
+        state: "review",
+        phase: "analysis",
+        canImplement: false,
+        canPublish: false,
+        result: { summary: "Public source analysis" },
+      });
+      const grants = (
+        await store.pool.query(
+          "SELECT data FROM coding_task_grants WHERE workspace_id=$1 AND task_id=$2",
+          [w.id, taskId],
+        )
+      ).rows;
+      expect(grants.map((record) => record.data.operations)).toEqual([
+        ["read"],
+      ]);
+      const follow = await followup(w.id, "再解释缓存的失效规则");
+      const second = await toolsFor(w.id, follow.run.id, github);
+      try {
+        const send = present(
+          second.host.tools.find((t) => t.name === "send_development_input"),
+        );
+        const args = {
+          taskId,
+          sourceId: follow.source.id,
+          repositoryId: 8001,
+          targetRepository: "",
+        };
+        await expect(
+          send.execute(
+            "release",
+            { ...args, objective: { kind: "release" } },
+            second.input.signal,
+          ),
+        ).rejects.toThrow("coding_public_read_only");
+        await send.execute("follow", args, second.input.signal);
+        expect(await tick()).toMatchObject({
+          phase: "analysis",
+          state: "working",
+          revision: 2,
+        });
+        expect(starts[1]?.payload.publicReadSha).toBe(sha);
+        privateRepo = true;
+        status = {
+          state: "succeeded",
+          result: result({
+            status: "analysis",
+            intent: "analyze",
+            publishRequested: false,
+            summary: "Do not deliver after visibility change",
+          }),
+        };
+        expect(await tick()).toMatchObject({
+          state: "failed",
+          error: "coding_public_repository_unavailable",
+        });
+        expect(
+          (await store.read(w.id)).deliveries.some((delivery) =>
+            delivery.text.includes("Do not deliver"),
+          ),
+        ).toBe(false);
+      } finally {
+        await second.host.close();
+      }
+    } finally {
+      await host.close();
+    }
+  });
   test("the start tool rejects a documentation repo ID that contradicts the quoted target without creating a task", async () => {
     const f = await repositoryFixture();
     const { run, source } = await followup(f.w.id, docsRequest);
@@ -1774,6 +1994,71 @@ const url = process.env.TEST_DATABASE_URL;
     expect(() => checkDevelopment(changed, taskWithSources, "202")).toThrow(
       "github_user_access_denied",
     );
+  });
+
+  test("public references are pinned separately and never enter private token scope or the write target", async () => {
+    const text =
+      "Copy docs from example/source and https://github.com/external/template into example/workspace";
+    let privacyChanged = false;
+    const sha = "d".repeat(40);
+    const publicGitHub = new PublicGitHubRepositories((async (url, init) => {
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      if (privacyChanged) return new Response(null, { status: 404 });
+      if (String(url).endsWith("/commits/main")) return Response.json({ sha });
+      expect(String(url)).toBe(
+        "https://api.github.com/repos/external/template",
+      );
+      return Response.json({
+        id: 8002,
+        full_name: "external/template",
+        default_branch: "main",
+        private: false,
+        visibility: "public",
+        disabled: false,
+      });
+    }) as typeof fetch);
+    const f = await fixture(
+      text,
+      "101",
+      undefined,
+      (w) => {
+        w.github?.repositories.push({
+          id: 7002,
+          full_name: "example/source",
+          default_branch: "main",
+          private: true,
+        });
+      },
+      undefined,
+      { github: publicGitHub, references: ["external/template"] },
+    );
+    await f.tick();
+    const start = present(f.starts[0]);
+    expect(start.payload.repositoryId).toBe(7001);
+    expect(start.development.referenceSources).toMatchObject([
+      { repositoryId: 7002, installationId: 501 },
+      { repositoryId: 8002, installationId: 0, sha },
+    ]);
+    expect(start.referenceToken).toBeTruthy();
+    expect(f.tokenRequests.map((r) => r.repository_ids)).not.toContainEqual([
+      7002, 8002,
+    ]);
+    expect(f.tokenRequests.some((r) => r.repository_ids.includes(8002))).toBe(
+      false,
+    );
+    expect(
+      f.tokenRequests.some(
+        (r) => r.repository_ids.length === 1 && r.repository_ids[0] === 7002,
+      ),
+    ).toBe(true);
+    await f.tick({ state: "succeeded", result: result({ evidence: text }) });
+    privacyChanged = true;
+    expect(await f.tick({ state: "running" })).toMatchObject({
+      state: "failed",
+      error: "coding_public_repository_unavailable",
+    });
+    expect(f.starts).toHaveLength(1);
+    expect(f.publications).toHaveLength(0);
   });
 
   test("source access revoked during commit resolution prevents dispatch", async () => {

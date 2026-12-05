@@ -383,6 +383,7 @@ export async function verifyPluginStartup(
             "query_nowledge_mem",
             "save_nowledge_mem",
             "start_development_task",
+            "investigate_public_repository",
             "configure_repository_tasks",
             "manage_preference",
             "propose_github_issue",

@@ -3,6 +3,11 @@ import type { BuiltinExtension } from "../agent/extensions.ts";
 import type { Sql } from "../db/pool.ts";
 import type { Store } from "../db/repositories.ts";
 import { requireThat, type Workspace } from "../domain.ts";
+import {
+  namedPublicRepository,
+  PublicGitHubRepositories,
+  publicRepositoryMentioned,
+} from "../github/public-repositories.ts";
 import { verifiedRepositoryAccess } from "../github/user-access.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { authorize, runAllowed } from "../workspaces/policy.ts";
@@ -28,12 +33,14 @@ import {
   changeObjective,
   checkDevelopment,
   correctDevelopmentRepository,
+  currentRequirement,
   startDevelopment,
 } from "./tasks.ts";
 
 export function codingExtension(
   store: Store,
   workspace: Workspace,
+  publicGitHub = new PublicGitHubRepositories(),
 ): BuiltinExtension {
   const pinned = {
     coding: workspace.coding,
@@ -63,6 +70,9 @@ export function codingExtension(
     tools: [
       "configure_repository_tasks",
       "start_development_task",
+      ...(workspace.coding?.settings.enabled
+        ? ["investigate_public_repository"]
+        : []),
       "send_development_input",
       "ask_development_task",
       "development_task_conversation",
@@ -94,6 +104,10 @@ export function codingExtension(
       "coding_repository_replacement_unsafe",
       "coding_reference_source_unavailable",
       "coding_reference_source_limit",
+      "coding_public_repository_unverified",
+      "coding_public_repository_unavailable",
+      "coding_public_github_unavailable",
+      "coding_public_read_only",
       "coding_task_conflict",
       "group_repository_changed",
       "group_repository_target_mismatch",
@@ -183,6 +197,82 @@ export function codingExtension(
             );
           }),
       });
+      const publicReferences = Type.Optional(
+        Type.Array(Type.String({ maxLength: 300 }), {
+          maxItems: 4,
+          description:
+            "External public references explicitly named by a human as owner/repo or GitHub URLs. Do not invent names or pass a modification target. Installed references use referenceRepositoryIds instead.",
+        }),
+      );
+      if (workspace.coding?.settings.enabled)
+        pi.registerTool({
+          name: "investigate_public_repository",
+          label: "Investigate public GitHub source with Codex",
+          description:
+            "Use when the user explicitly asks Codex to read, explain, or investigate a named GitHub repository without changing it. This private-chat path needs no GitHub App, account connection, or write access. Pass the repository as owner/repo or its GitHub URL exactly as named in the current human message. GitHub visibility is verified without credentials. The tool queues analysis only and cannot write, create Issues or PRs, or perform releases. Use ordinary read tools if the user did not delegate to Codex. For a follow-up on the same read-only task, use send_development_input with the original human message and the known repository ID.",
+          parameters: Type.Object(
+            {
+              repository: Type.String({ minLength: 3, maxLength: 300 }),
+              sourceId: Type.String(),
+            },
+            { additionalProperties: false },
+          ),
+          execute: async (_id, args) => {
+            const name = namedPublicRepository(String(args.repository));
+            const sourceId = String(args.sourceId);
+            const authorizeRead = (w: Workspace) => {
+              const run = w.runs.find((r) => r.id === input.runId);
+              requireThat(
+                run?.chatId === input.actor &&
+                  !run.groupRepository &&
+                  !w.settings.paused &&
+                  w.coding?.settings.enabled,
+                "coding_public_read_only",
+                403,
+              );
+              const [source] = currentRequirement(w, input.actor, run, [
+                sourceId,
+              ]);
+              requireThat(
+                source && publicRepositoryMentioned(source.text, name),
+                "coding_public_repository_unverified",
+                409,
+              );
+            };
+            await input.guard();
+            authorizeRead(await store.read(workspace.id));
+            const pin = await publicGitHub.pin(name, input.signal);
+            return operate(async (w, sql) => {
+              authorizeRead(w);
+              const deployment = await store.deployment(sql, {
+                workspaceId: w.id,
+              });
+              requireThat(deployment.bot, "bot_not_configured", 409);
+              const task = await startDevelopment(
+                sql,
+                w,
+                input.runId,
+                input.actor,
+                pin.repositoryId,
+                [sourceId],
+                deployment.bot.id,
+                "",
+                { kind: "investigation" },
+                "codex",
+                undefined,
+                { target: pin },
+              );
+              return {
+                taskId: task.id,
+                state: task.state,
+                repository: task.payload.repository,
+                repositoryId: task.payload.repositoryId,
+                commit: task.payload.publicReadSha,
+                readOnly: true,
+              };
+            });
+          },
+        });
       if (targets.length)
         pi.registerTool({
           name: "start_development_task",
@@ -225,6 +315,7 @@ export function codingExtension(
                   "Optional connected repository IDs to attach as read-only reference checkouts (e.g. a sibling project, template, or docs repository mentioned in the conversation). Never include the modification target repositoryId here; use find_connected_repository to look up readable repository IDs when needed.",
               }),
             ),
+            publicReferenceRepositories: publicReferences,
             sourceIds: Type.Array(Type.String(), { minItems: 1, maxItems: 10 }),
           }),
           execute: async (_id, args) =>
@@ -250,6 +341,11 @@ export function codingExtension(
                 args.objective as RepositoryObjective | undefined,
                 args.engine as CodingEngine | undefined,
                 referenceRepositoryIds,
+                {
+                  references: args.publicReferenceRepositories as
+                    | string[]
+                    | undefined,
+                },
               );
               const label = codingEngineLabel(task.payload);
               const referenceRepositories = (
@@ -266,6 +362,12 @@ export function codingExtension(
                 state: task.state,
                 repository: task.payload.repository,
                 baseBranch: task.payload.baseBranch,
+                ...(task.requestedPublicReferenceRepositories?.length
+                  ? {
+                      publicReferenceRepositories:
+                        task.requestedPublicReferenceRepositories,
+                    }
+                  : {}),
                 ...(referenceRepositories.length
                   ? { referenceRepositories }
                   : {}),
@@ -314,6 +416,7 @@ export function codingExtension(
                 "Optional connected repository IDs to add as read-only reference checkouts for this continuation.",
             }),
           ),
+          publicReferenceRepositories: publicReferences,
         }),
         execute: async (_id, args) =>
           operate(async (w, sql) => {
@@ -333,6 +436,8 @@ export function codingExtension(
             )
               ? (args.referenceRepositoryIds as unknown[]).map(Number)
               : undefined;
+            const publicReferenceRepositories =
+              args.publicReferenceRepositories as string[] | undefined;
             if (
               args.repositoryId !== undefined &&
               Number(args.repositoryId) !== task.payload.repositoryId
@@ -356,14 +461,16 @@ export function codingExtension(
                 task.botId,
                 String(args.targetRepository ?? ""),
                 referenceRepositoryIds,
+                publicReferenceRepositories,
               );
             } else {
-              requireRepositoryTarget(
-                w,
-                task.payload.repositoryId,
-                [source.text],
-                String(args.targetRepository ?? ""),
-              );
+              if (!task.payload.publicReadSha)
+                requireRepositoryTarget(
+                  w,
+                  task.payload.repositoryId,
+                  [source.text],
+                  String(args.targetRepository ?? ""),
+                );
               await appendDevelopment(
                 sql,
                 w,
@@ -372,6 +479,7 @@ export function codingExtension(
                 source,
                 `${source.id}:relay`,
                 referenceRepositoryIds,
+                publicReferenceRepositories,
               );
             }
             run.codingTaskId = task.id;
@@ -382,6 +490,7 @@ export function codingExtension(
               revision: task.revision,
               state: task.state,
               repository: task.payload.repository,
+              ...(task.payload.publicReadSha ? { readOnly: true } : {}),
               replacesTaskId: task.replacesTaskId,
               receipt: {
                 state: "received",
@@ -405,6 +514,11 @@ export function codingExtension(
         execute: async (callId, args) =>
           operate(async (w, sql) => {
             const task = await taskGet(sql, w.id, String(args.taskId));
+            requireThat(
+              !task.payload.publicReadSha,
+              "coding_public_read_only",
+              403,
+            );
             const run = w.runs.find((r) => r.id === input.runId);
             requireThat(run, "run_revoked", 409);
             const message = await askTask(
@@ -501,6 +615,13 @@ export function codingExtension(
                 state: task.state,
                 repository: task.payload.repository,
                 baseBranch: task.payload.baseBranch,
+                ...(task.payload.publicReadSha
+                  ? {
+                      repositoryId: task.payload.repositoryId,
+                      readOnly: true,
+                      commit: task.payload.publicReadSha,
+                    }
+                  : {}),
                 summary: memoryCurrent ? task.result?.summary : undefined,
                 hasChanges: task.hasChanges,
                 replacesTaskId: task.replacesTaskId,

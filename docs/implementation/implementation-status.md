@@ -5,6 +5,35 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Public GitHub repositories in Codex (2026-12-05)
+
+An explicit private-chat request can start a read-only Codex investigation of a
+public GitHub repository without a linked account or workspace installation.
+Existing coding tasks can attach explicitly named external public references
+without extending the target or installation-token scope. GitHub metadata must
+confirm public visibility, and import uses anonymous Git at a pinned SHA.
+Standalone analysis reads only committed objects, cannot publish or become a
+development task, and rechecks current public visibility before delivering a
+result. Installed-reference and target permissions are unchanged.
+
+Browser selection used the documented all-suite verification for the dedicated
+Telegram bots change (comparison base `9998c73`) and HEAD `7d34d61` for this
+task's source scope. All 52 selected cases passed on the working tree with no
+reused results. Coding runtime, task stop and overview counts cover the affected
+task surface, and GitHub plugin permissions and repository sync cover the shared
+connection boundaries. This is bounded coverage, not a full browser run.
+
+Biome, TypeScript, the production build and the offline Node integration
+contract passed. All 205 focused tests passed. The final full Bun run on
+disposable PostgreSQL passed 1,936 tests with nine optional image tests skipped.
+The initial full run saw a Browser continuation assertion and a PostgreSQL
+teardown error that did not recur on the final run.
+
+The real anonymous smoke pinned and read a committed file from
+`octocat/Hello-World`. The bundled Code Truth catalog regenerated without a
+content change and its service smoke passed. No real Codex model or Telegram
+interaction, production image cutover, or external write was performed.
+
 ## Dedicated Telegram bots for new workspaces (2026-12-04)
 
 Each additional workspace has a separate bot registration, token, receiver and

@@ -1,5 +1,6 @@
 import { requireThat, type Workspace } from "../domain.ts";
 import { githubConnectionRevision } from "../github/config.ts";
+import type { PublicRepositoryPin } from "../github/public-repositories.ts";
 import { authorizeVerifiedRepository } from "../github/user-access.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { authorize } from "../workspaces/policy.ts";
@@ -10,6 +11,46 @@ import {
   codingInput,
   codingPayload,
 } from "./config.ts";
+
+export function publicReadDestination(
+  w: Workspace,
+  actor: string,
+  pin: PublicRepositoryPin,
+  text: string,
+): CodingPayload {
+  authorize(w, actor);
+  requireThat(
+    !w.settings.paused && w.coding?.settings.enabled,
+    "coding_disabled",
+    409,
+  );
+  requireThat(
+    w.coding.settings.backend === "podman",
+    "coding_local_configuration_required",
+    409,
+  );
+  requireThat(
+    w.repositoryTasks?.repositories.find(
+      (r) => r.repositoryId === pin.repositoryId,
+    )?.investigation !== false,
+    "coding_objective_disabled",
+    409,
+  );
+  return codingPayload.parse({
+    repositoryId: pin.repositoryId,
+    repository: pin.repository,
+    title: text.slice(0, 200),
+    body: text.slice(0, 2500),
+    baseBranch: pin.ref,
+    publicReadSha: pin.sha,
+    installationId: 0,
+    githubRevision: 0,
+    configRevision: w.coding.revision,
+    backend: "podman",
+    engine: "codex",
+    authMode: w.coding.settings.authMode ?? "provider_key",
+  });
+}
 
 export function codingDestination(
   w: Workspace,
@@ -98,6 +139,25 @@ export function checkCodingPayload(
   actor: string,
   payload: CodingPayload,
 ) {
+  if (payload.publicReadSha) {
+    const current = publicReadDestination(
+      w,
+      actor,
+      {
+        repositoryId: payload.repositoryId,
+        repository: payload.repository,
+        ref: payload.baseBranch,
+        sha: payload.publicReadSha,
+      },
+      payload.body,
+    );
+    requireThat(
+      fingerprint(current) === fingerprint(payload),
+      "coding_configuration_changed",
+      409,
+    );
+    return;
+  }
   const engine = codingEngineOf(payload);
   const connection = w.github;
   const scope = payload.githubScope;

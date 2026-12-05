@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { DevelopmentTask } from "../../src/coding/development.ts";
 import { developmentPrompt } from "../../src/coding/development.ts";
 import { jobCommand } from "../../src/coding/local/job-command.ts";
@@ -228,18 +229,39 @@ test("reference preparation checks out the exact pin despite a newer branch tip,
     expect(args.join(" ")).not.toContain("reference-secret");
     return jobCommand(
       binary,
-      args.map((arg) =>
-        arg === "https://github.com/stonega/telo.git" ? origin : arg,
-      ),
+      args.map((arg) => {
+        if (arg === "https://github.com/stonega/telo.git") return origin;
+        if (arg === "https://github.com/external/public-source.git") {
+          expect(options.env.GIT_CONFIG_VALUE_0).toBeUndefined();
+          expect(args).toContain(pinned.sha);
+          return pathToFileURL(origin).href;
+        }
+        return arg;
+      }),
       options,
     );
   };
-  await prepareReferenceCheckouts([pinned], "reference-secret", root, command);
+  const publicSource = {
+    ...pinned,
+    repository: "external/public-source",
+    repositoryId: 3,
+    installationId: 0,
+    connectionRevision: 0,
+  };
+  await prepareReferenceCheckouts(
+    [pinned, publicSource],
+    "reference-secret",
+    root,
+    command,
+  );
   expect(credentialCalls).toHaveLength(2);
   expect(await readFile(join(root, "2/docs/user/README.md"), "utf8")).toBe(
     "# Pinned 文档\n",
   );
-  await verifyReferenceCheckouts([pinned], root);
+  expect(await readFile(join(root, "3/docs/user/README.md"), "utf8")).toBe(
+    "# Pinned 文档\n",
+  );
+  await verifyReferenceCheckouts([pinned, publicSource], root);
   await writeFile(join(root, "2/docs/user/README.md"), "Changed\n");
   await expect(verifyReferenceCheckouts([pinned], root)).rejects.toThrow(
     "coding_reference_source_changed",

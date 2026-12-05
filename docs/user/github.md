@@ -35,7 +35,10 @@ GitHub 的 **Authorized GitHub Apps** 仅表示身份授权；**Installed GitHub
 
 Ask “Refresh my GitHub permissions” to sync immediately; the worker also refreshes periodically. Ask “Disconnect my GitHub account” to remove your connection and invalidate pending work. Disconnecting does not restore wider access.
 
-连接后的读取需要 GitHub 读权限，Codex 需要已验证的写权限。GitHub admin 身份不会提升工作区角色，管理员代选的 GitHub 资料也不能替代本人验证。
+连接后的读取需要 GitHub 读权限，Codex 修改仓库需要已验证的写权限。GitHub admin 身份不会提升工作区角色，管理员代选的 GitHub 资料也不能替代本人验证。
+
+[Public code investigations](codex.md#investigate-public-github-code) do not
+require a GitHub account link or App installation.
 
 ## 查询仓库、Issue 和 PR
 

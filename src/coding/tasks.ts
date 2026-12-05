@@ -7,6 +7,10 @@ import {
   type Source,
   type Workspace,
 } from "../domain.ts";
+import {
+  type PublicRepositoryPin,
+  publicRepositoryMentioned,
+} from "../github/public-repositories.ts";
 import { recordDecisionCase } from "../memory/preferences.ts";
 import { mergeMemoryReferences } from "../memory/state.ts";
 import { fingerprint } from "../setup/credentials.ts";
@@ -41,9 +45,14 @@ import {
   repositoryObjective,
   versionMentioned,
 } from "./objective.ts";
-import { checkCodingPayload, codingDestination } from "./policy.ts";
+import {
+  checkCodingPayload,
+  codingDestination,
+  publicReadDestination,
+} from "./policy.ts";
 import {
   checkReferenceSources,
+  normalizePublicReferences,
   normalizeReferenceRepositoryIds,
 } from "./reference-sources.ts";
 import { requireRepositoryTarget } from "./repository-target.ts";
@@ -83,7 +92,21 @@ export function checkDevelopment(
     403,
   );
   checkCodingPayload(w, task.actor, task.payload);
-  objectiveAllowed(w, task.payload.repositoryId, task.objective);
+  if (task.payload.publicReadSha)
+    requireThat(
+      task.chatId === task.actor &&
+        !task.groupRepository &&
+        task.objective?.kind === "investigation" &&
+        !task.pendingObjective &&
+        task.phase !== "work" &&
+        !task.canImplement &&
+        !task.canPublish &&
+        !task.pr &&
+        !task.release,
+      "coding_public_read_only",
+      403,
+    );
+  else objectiveAllowed(w, task.payload.repositoryId, task.objective);
   requireThat(taskMemoryValid(w, task), "coding_memory_revoked", 409);
   if (actor !== task.actor) checkCodingPayload(w, actor, task.payload);
   checkReferenceSources(
@@ -221,6 +244,10 @@ export async function startDevelopment(
   objective?: RepositoryObjective,
   requestedEngine?: CodingEngine,
   referenceRepositoryIds?: number[],
+  publicAccess?: {
+    target?: PublicRepositoryPin;
+    references?: string[];
+  },
 ) {
   const run = w.runs.find((r) => r.id === runId);
   requireThat(run, "not_found", 404);
@@ -247,7 +274,28 @@ export async function startDevelopment(
       (s.runId === run.id || s.id.endsWith(`:${run.replyTo}`)),
   );
   requireThat(source, "coding_current_request_required", 409);
-  if (objective) {
+  const publicTarget = publicAccess?.target;
+  if (publicTarget) {
+    requireThat(
+      engine === "codex" &&
+        run.chatId === actor &&
+        !run.groupRepository &&
+        publicTarget.repositoryId === repositoryId &&
+        !referenceRepositoryIds?.length &&
+        !publicAccess?.references?.length,
+      "coding_public_read_only",
+      403,
+    );
+    requireThat(
+      publicRepositoryMentioned(
+        source.text,
+        publicTarget.repository.toLowerCase(),
+      ),
+      "coding_public_repository_unverified",
+      409,
+    );
+    objective = { kind: "investigation" };
+  } else if (objective) {
     objective = repositoryObjective.parse(objective);
     objectiveAllowed(w, repositoryId, objective);
     requireThat(
@@ -272,14 +320,15 @@ export async function startDevelopment(
       403,
     );
   }
-  requireRepositoryTarget(
-    w,
-    repositoryId,
-    sources
-      .filter((s) => s.author === actor && s.role !== "assistant")
-      .map((s) => s.text),
-    targetRepository,
-  );
+  if (!publicTarget)
+    requireRepositoryTarget(
+      w,
+      repositoryId,
+      sources
+        .filter((s) => s.author === actor && s.role !== "assistant")
+        .map((s) => s.text),
+      targetRepository,
+    );
   const requestedReferenceIds = normalizeReferenceRepositoryIds(
     w,
     repositoryId,
@@ -287,6 +336,7 @@ export async function startDevelopment(
     referenceRepositoryIds,
     !!run.groupRepository,
   );
+  const publicReferences = normalizePublicReferences(publicAccess?.references);
   const prior = await sql.query(
     "SELECT task_id FROM coding_task_inputs WHERE workspace_id=$1 AND source_key=$2",
     [w.id, `${source.id}:initial`],
@@ -296,8 +346,11 @@ export async function startDevelopment(
     requireThat(
       task.actor === actor &&
         task.payload.repositoryId === repositoryId &&
+        !!task.payload.publicReadSha === !!publicTarget &&
         fingerprint(task.requestedReferenceRepositoryIds ?? []) ===
-          fingerprint(requestedReferenceIds),
+          fingerprint(requestedReferenceIds) &&
+        fingerprint(task.requestedPublicReferenceRepositories ?? []) ===
+          fingerprint(publicReferences),
       "coding_task_conflict",
       409,
     );
@@ -320,16 +373,18 @@ export async function startDevelopment(
     "coding_capacity_reached",
     429,
   );
-  const payload = codingDestination(
-    w,
-    actor,
-    {
-      repositoryId,
-      title: source.text.slice(0, 200),
-      body: source.text.slice(0, 2500),
-    },
-    engine,
-  );
+  const payload = publicTarget
+    ? publicReadDestination(w, actor, publicTarget, source.text)
+    : codingDestination(
+        w,
+        actor,
+        {
+          repositoryId,
+          title: source.text.slice(0, 200),
+          body: source.text.slice(0, 2500),
+        },
+        engine,
+      );
   const at = new Date().toISOString();
   const task: DevelopmentTask = {
     groupRepository: run.groupRepository
@@ -341,6 +396,9 @@ export async function startDevelopment(
     ...(requestedReferenceIds.length
       ? { requestedReferenceRepositoryIds: requestedReferenceIds }
       : {}),
+    ...(publicReferences.length
+      ? { requestedPublicReferenceRepositories: publicReferences }
+      : {}),
     id: randomUUID(),
     workspaceId: w.id,
     actor,
@@ -351,7 +409,7 @@ export async function startDevelopment(
     payload,
     policy,
     state: "queued",
-    phase: "intake",
+    phase: publicTarget ? "analysis" : "intake",
     revision: 1,
     consumedRevision: 0,
     verifiedRevision: 0,
@@ -440,7 +498,9 @@ export async function correctDevelopmentRepository(
   botId: string,
   targetRepository: string,
   referenceRepositoryIds?: number[],
+  publicReferenceRepositories?: string[],
 ) {
+  requireThat(!task.payload.publicReadSha, "coding_public_read_only", 403);
   const run = w.runs.find((r) => r.id === runId);
   requireThat(run, "run_revoked", 409);
   const [source] = currentRequirement(w, actor, run, [sourceId]);
@@ -568,6 +628,12 @@ export async function correctDevelopmentRepository(
     undefined,
     codingEngineOf(task.payload),
     replacementReferences.length ? replacementReferences : undefined,
+    {
+      references: [
+        ...(task.requestedPublicReferenceRepositories ?? []),
+        ...(publicReferenceRepositories ?? []),
+      ],
+    },
   );
   requireThat(
     replacement.id !== task.id && !replacement.replacesTaskId,
@@ -618,6 +684,7 @@ export async function appendDevelopment(
   source: Source,
   sourceKey: string,
   referenceRepositoryIds?: number[],
+  publicReferenceRepositories?: string[],
 ) {
   checkDevelopment(w, task, actor);
   requireThat(!developmentStopped(task.state), "coding_task_stopped", 409);
@@ -652,14 +719,24 @@ export async function appendDevelopment(
     return task;
   }
   requireThat(task.revision < 100, "coding_input_capacity", 429);
+  if (publicReferenceRepositories?.length) {
+    requireThat(!task.payload.publicReadSha, "coding_public_read_only", 403);
+    task.requestedPublicReferenceRepositories = normalizePublicReferences([
+      ...(task.requestedPublicReferenceRepositories ?? []),
+      ...publicReferenceRepositories,
+    ]);
+  }
   if (referenceRepositoryIds?.length) {
+    requireThat(!task.payload.publicReadSha, "coding_public_read_only", 403);
     const mergedReferences = normalizeReferenceRepositoryIds(
       w,
       task.payload.repositoryId,
       [task.actor, actor],
       [
         ...(task.requestedReferenceRepositoryIds ?? []),
-        ...(task.referenceSources?.map((s) => s.repositoryId) ?? []),
+        ...(task.referenceSources
+          ?.filter((s) => s.installationId > 0)
+          .map((s) => s.repositoryId) ?? []),
         ...referenceRepositoryIds,
       ],
       !!task.groupRepository,
@@ -713,8 +790,9 @@ export async function appendDevelopment(
   });
   if (["review", "waiting"].includes(task.state)) {
     task.state = "queued";
-    task.phase =
-      answering && task.canImplement && !task.groupRepository
+    task.phase = task.payload.publicReadSha
+      ? "analysis"
+      : answering && task.canImplement && !task.groupRepository
         ? "work"
         : "intake";
     if (task.groupRepository) {
@@ -736,6 +814,14 @@ export async function changeObjective(
   value: unknown,
 ) {
   const objective = repositoryObjective.parse(value);
+  if (task.payload.publicReadSha) {
+    requireThat(
+      objective.kind === "investigation",
+      "coding_public_read_only",
+      403,
+    );
+    return;
+  }
   objectiveAllowed(w, task.payload.repositoryId, objective);
   requireThat(
     objective.kind !== "release" ||
@@ -944,6 +1030,7 @@ export async function pruneDevelopment(sql: Sql, w: Workspace) {
     task.objective = undefined;
     task.releasePrerequisite = undefined;
     task.requestedReferenceRepositoryIds = undefined;
+    task.requestedPublicReferenceRepositories = undefined;
     task.referenceSources = undefined;
     task.pullBinding = undefined;
     task.question = undefined;

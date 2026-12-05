@@ -32,6 +32,7 @@ import {
   developmentRun,
   verificationCommands,
 } from "../development.ts";
+import { hasInstalledReferences } from "../reference-sources.ts";
 import { resultIssues, safeResultIssues } from "../result-validation.ts";
 import {
   type LocalRuntimeControl,
@@ -540,8 +541,25 @@ export class RunnerSupervisor
     return this.serial(async () => {
       const { readToken, referenceToken, providerApiKey, ...safe } =
         localStart.parse(input);
+      const publicRead = !!safe.payload.publicReadSha;
       requireThat(
-        !safe.development.referenceSources?.length || referenceToken,
+        publicRead
+          ? !readToken &&
+              !referenceToken &&
+              !safe.browser &&
+              !safe.development.pr &&
+              !safe.development.review &&
+              !safe.development.referenceSources?.length &&
+              !safe.development.previousAttemptId &&
+              safe.development.mode === "analysis" &&
+              safe.development.objective?.kind === "investigation"
+          : !!readToken,
+        "coding_job_invalid",
+        409,
+      );
+      requireThat(
+        !hasInstalledReferences(safe.development.referenceSources) ||
+          referenceToken,
         "coding_job_invalid",
         409,
       );
@@ -632,7 +650,7 @@ export class RunnerSupervisor
       await this.save(r); // Reserve before invoking the engine.
       try {
         await this.launch(r, "prepare", {
-          GITHUB_TOKEN: readToken,
+          ...(readToken ? { GITHUB_TOKEN: readToken } : {}),
           ...(referenceToken ? { GITHUB_REFERENCE_TOKEN: referenceToken } : {}),
         });
       } catch {
@@ -922,7 +940,11 @@ export class RunnerSupervisor
           const code = (
             await this.copyResult(r, "failure-code").catch(() => "")
           ).trim();
-          if (checkoutFailureCodes.some((allowed) => allowed === code))
+          if (
+            checkoutFailureCodes.some((allowed) => allowed === code) ||
+            (r.input.payload.publicReadSha &&
+              code === "coding_public_repository_unavailable")
+          )
             r.error = code;
         }
         if (r.phase === "publish" && r.input.development) {
@@ -993,6 +1015,15 @@ export class RunnerSupervisor
           .string()
           .regex(/^[0-9a-f]{40}$/)
           .parse((await this.copyResult(r, "base-sha")).trim());
+        if (
+          r.input.payload.publicReadSha &&
+          r.baseSha !== r.input.payload.publicReadSha
+        ) {
+          r.state = "failed";
+          r.error = "coding_public_repository_unavailable";
+          await this.save(r);
+          return;
+        }
         r.phase = "setup";
         r.state = "running";
         await this.save(r);
@@ -1060,10 +1091,23 @@ export class RunnerSupervisor
           }
           r.usageUnknown ||= turn.usageUnknown;
           r.resultIssues = turn.resultIssues;
+          if (
+            r.input.payload.publicReadSha &&
+            (!["analysis", "needs_input"].includes(turn.result.status) ||
+              turn.result.publishRequested ||
+              turn.result.release)
+          ) {
+            r.result = undefined;
+            r.state = "failed";
+            r.error = "coding_public_read_only";
+            await this.save(r);
+            return;
+          }
           await writeFile(this.path(r, "conversation"), JSON.stringify(turn), {
             mode: 0o600,
           });
-          await this.exportArtifact(r);
+          if (r.input.payload.publicReadSha) r.hasChanges = false;
+          else await this.exportArtifact(r);
           if (
             r.input.development.mode !== "work" ||
             turn.result.status === "needs_input"
@@ -1154,6 +1198,11 @@ export class RunnerSupervisor
   async publish(workspaceId: string, taskId: string, token: string) {
     return this.serial(async () => {
       const r = this.get(workspaceId, taskId);
+      requireThat(
+        !r.input.payload.publicReadSha,
+        "coding_public_read_only",
+        403,
+      );
       if (r.phase === "publish") return;
       requireThat(r.state === "ready", "coding_task_not_ready", 409);
       r.state = "publishing";
@@ -1253,13 +1302,16 @@ export class RunnerSupervisor
         429,
       );
       requireThat(
-        r.phase !== "prepare" || request.readToken,
+        r.phase !== "prepare" ||
+          (r.input.payload.publicReadSha
+            ? !request.readToken && !request.referenceToken
+            : request.readToken),
         "coding_job_invalid",
         409,
       );
       requireThat(
         r.phase !== "prepare" ||
-          !r.input.development?.referenceSources?.length ||
+          !hasInstalledReferences(r.input.development?.referenceSources) ||
           request.referenceToken,
         "coding_job_invalid",
         409,
@@ -1307,7 +1359,9 @@ export class RunnerSupervisor
           r.phase,
           r.phase === "prepare"
             ? {
-                GITHUB_TOKEN: request.readToken ?? "",
+                ...(request.readToken
+                  ? { GITHUB_TOKEN: request.readToken }
+                  : {}),
                 ...(request.referenceToken
                   ? { GITHUB_REFERENCE_TOKEN: request.referenceToken }
                   : {}),

@@ -516,7 +516,8 @@ export function buildContext(
         ),
         hasThreadMemory: !!run.threadId,
         hasGitHub,
-        hasCoding: codingEnabled(w) && hasGitHub,
+        hasCoding:
+          !!w.coding?.settings.enabled || (codingEnabled(w) && hasGitHub),
         hasBrowser,
         autonomyMode: effectiveAutonomyMode(w, repository?.id),
         isMissionWakeup: run.triggerKind === "mission_wakeup",

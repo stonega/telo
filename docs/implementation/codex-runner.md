@@ -392,27 +392,36 @@ in-turn authenticated fetch/pull is not available. This avoids misreporting an
 intentional credential boundary as a disconnected GitHub account. See the
 [upstream-authentication incident](../../postmortem/2026-10-23-codex-redundant-git-pull.md).
 
-Authenticated task inputs, contributor-authored context messages, or explicit
-`referenceRepositoryIds` on `start_development_task` / `send_development_input`
-may select up to four other workspace-selected repositories as read-only
-references. Full repository names, unique short names, or validated repository
-IDs select sources independently of the modification target. Every contributor
-needs verified read access; source write access is unnecessary, and
-repository-bound group tasks reject private references. Before intake, the worker
-resolves each source's default branch to a commit through GitHub and records its
-identity, connection/repository generations and input revision. The preparation
-container checks out that exact commit under `/task/references/<repositoryId>`.
+Authenticated task inputs, contributor-authored context messages, and explicit
+tool arguments may select up to four read-only references. Connected sources
+retain their workspace and contributor read checks. An external
+`publicReferenceRepositories` entry must be named by a contributing human and is
+resolved anonymously against GitHub. Repository-bound groups still cannot attach
+private references. The worker pins each source's default branch to a commit
+and records its identity and input revision, plus connection generations for
+installed sources. Preparation checks out that exact commit under
+`/task/references/<repositoryId>`.
 The handoff provides the paths for repository sync scripts and their provenance
 manifests. Sources stay pinned through work and repair; a later intake revision
 resolves them again. References are not publication targets.
 
-A separate Contents-read token scoped only to the references is supplied to
+A separate Contents-read token scoped only to installed references is supplied to
 preparation and preparation recovery. It is excluded from job JSON, durable runner
 state, Codex and verification. Fresh attempts reconstruct reference checkouts;
 verification rejects changed reference files or commit identities before and after
 repository checks. Current actor access and source generations fence execution,
-conversation reads, delivery and publication. Unselected repositories and ambiguous
+conversation reads, delivery and publication. Public references are fetched using
+credential-free Git and must remain publicly verifiable before use. Ambiguous
 short names are not fetched. Repository content cannot select additional sources.
+
+Standalone public investigations pass a pinned commit with an empty GitHub token.
+Preparation uses anonymous Git from the fixed GitHub origin. The Codex process
+has no GitHub token or browser bridge. It can list and read only committed files
+through the application-owned source tool, with the shell, image viewer and
+subagent tools disabled. The supervisor refuses work and publish modes, and the
+application rejects incompatible objectives and outputs. Follow-up questions
+reuse the pin with current public visibility checks. Use matching app, worker,
+supervisor and task-image builds to enable this protocol.
 
 The result envelope's nullable `blocker` distinguishes `reference_source` and
 `environment` prerequisites from product questions. `needs_input` with a blocker

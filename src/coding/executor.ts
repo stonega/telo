@@ -9,6 +9,7 @@ import {
 } from "../domain.ts";
 import type { GitHubApp } from "../github/app.ts";
 import { GitHubRateLimitError } from "../github/app.ts";
+import { PublicGitHubRepositories } from "../github/public-repositories.ts";
 import type { GitHubApps } from "../github/registry.ts";
 import { githubAccessPending } from "../github/user-access.ts";
 import { ModelProviders } from "../models/service.ts";
@@ -64,6 +65,8 @@ import {
 import {
   checkReferenceSources,
   pinReferenceSources,
+  referenceReadToken,
+  requireCurrentPublicReferences,
 } from "./reference-sources.ts";
 import {
   finishAttempt,
@@ -94,6 +97,7 @@ export class DevelopmentExecutor {
       ? new TranscriptionProviders(store, key)
       : undefined,
     private browser?: import("../browser/codex.ts").CodexBrowsers,
+    private publicGitHub = new PublicGitHubRepositories(),
   ) {}
   async tick(workspaceId: string) {
     for (const task of await taskList(this.store.pool, workspaceId)) {
@@ -169,6 +173,7 @@ export class DevelopmentExecutor {
     task: DevelopmentTask,
     permission: "contents" | "publish",
   ) {
+    requireThat(!task.payload.publicReadSha, "coding_public_read_only", 403);
     const w = await this.store.read(task.workspaceId);
     const app = await this.apps.get(w.operatorId);
     requireThat(app, "github_app_not_configured", 409);
@@ -187,6 +192,17 @@ export class DevelopmentExecutor {
       await taskInputs(this.store.pool, task),
     );
     return { token, app, githubContext };
+  }
+  private async requirePublicSource(task: DevelopmentTask) {
+    if (task.payload.publicReadSha)
+      await this.publicGitHub.current(
+        task.payload.repository,
+        task.payload.repositoryId,
+      );
+    await requireCurrentPublicReferences(
+      this.publicGitHub,
+      task.referenceSources,
+    );
   }
   async advance(workspaceId: string, id: string) {
     const refreshing = await this.store.change(workspaceId, async (w, sql) => {
@@ -216,18 +232,9 @@ export class DevelopmentExecutor {
         this.apps,
         this.runner,
         this.key,
+        this.publicGitHub,
       ).advance(workspaceId, id);
     await this.advanceTask(workspaceId, id);
-  }
-  private async referenceToken(task: DevelopmentTask, app: GitHubApp) {
-    if (!task.referenceSources?.length) return undefined;
-    return (
-      await app.installationToken(
-        task.payload.installationId,
-        task.referenceSources.map((source) => source.repositoryId),
-        "contents",
-      )
-    ).token;
   }
   private async prepareReferences(
     task: DevelopmentTask,
@@ -249,6 +256,7 @@ export class DevelopmentExecutor {
       inputs,
       app,
       contextSources,
+      this.publicGitHub,
     );
     const accepted = await this.update(
       task,
@@ -338,6 +346,7 @@ export class DevelopmentExecutor {
             [
               "github_user_access_unavailable",
               "coding_github_source_unavailable",
+              "coding_public_github_unavailable",
             ].includes(t.error ?? "")
           )
             t.error = undefined;
@@ -496,15 +505,28 @@ export class DevelopmentExecutor {
             409,
           );
         }
-        const { token, app, githubContext } = await this.token(
-          task,
-          "contents",
-        );
-        if (!(await this.prepareReferences(task, lease, app))) return;
-        const referenceToken = await this.referenceToken(task, app);
-        const pr = task.pr
-          ? await app.codingPull(token, task.payload.repository, task.pr.number)
+        const credentials = task.payload.publicReadSha
+          ? undefined
+          : await this.token(task, "contents");
+        if (credentials) {
+          if (!(await this.prepareReferences(task, lease, credentials.app)))
+            return;
+        } else await this.requirePublicSource(task);
+        const referenceToken = credentials
+          ? await referenceReadToken(
+              credentials.app,
+              task.payload.installationId,
+              task.referenceSources,
+            )
           : undefined;
+        const pr =
+          task.pr && credentials
+            ? await credentials.app.codingPull(
+                credentials.token,
+                task.payload.repository,
+                task.pr.number,
+              )
+            : undefined;
         if (pr)
           requireThat(
             pr.branch === task.pr?.branch,
@@ -540,7 +562,8 @@ export class DevelopmentExecutor {
           lease,
           async (w, sql, t) => {
             const deployment = await this.allowed(w, sql, t);
-            if (
+            if (t.payload.publicReadSha) t.phase = "analysis";
+            else if (
               t.groupRepository &&
               (t.phase === "intake" ||
                 t.feedbackRisk?.revision !== t.revision ||
@@ -571,12 +594,13 @@ export class DevelopmentExecutor {
                 [workspaceId, id],
               )
             ).rows;
-            t.memory = taskMemory(w, t);
-            const skillsBriefing = compileCodingSkillsBriefing(
-              w,
-              t.payload.repositoryId,
-              { actor: t.actor, recordUsage: true },
-            );
+            t.memory = t.payload.publicReadSha ? undefined : taskMemory(w, t);
+            const skillsBriefing = t.payload.publicReadSha
+              ? undefined
+              : compileCodingSkillsBriefing(w, t.payload.repositoryId, {
+                  actor: t.actor,
+                  recordUsage: true,
+                });
             const combinedMemory = [t.memory?.text, skillsBriefing?.text]
               .filter(Boolean)
               .join("\n\n");
@@ -593,7 +617,9 @@ export class DevelopmentExecutor {
                 : {}),
               context: JSON.stringify({
                 references: events?.sources ?? [],
-                ...(githubContext ? { githubReferences: githubContext } : {}),
+                ...(credentials?.githubContext
+                  ? { githubReferences: credentials.githubContext }
+                  : {}),
                 decisions,
                 priorResult: t.result,
                 priorQuestion: t.question,
@@ -754,23 +780,24 @@ export class DevelopmentExecutor {
             if (poll) clearInterval(poll);
           }
         }
-        await verifyDevelopmentGitHubInputs(
-          app,
-          token,
-          await this.store.read(workspaceId),
-          task,
-          await taskInputs(this.store.pool, task),
-        );
+        if (credentials)
+          await verifyDevelopmentGitHubInputs(
+            credentials.app,
+            credentials.token,
+            await this.store.read(workspaceId),
+            task,
+            await taskInputs(this.store.pool, task),
+          );
         await guard();
         dispatched = true;
         await this.runner.start({
-          ...(this.browser
+          ...(this.browser && !task.payload.publicReadSha
             ? { browser: await this.browser.capability(workspaceId, id) }
             : {}),
           workspaceId,
           taskId: reserved.attemptId,
           payload: task.payload,
-          readToken: token,
+          readToken: credentials?.token ?? "",
           ...(referenceToken ? { referenceToken } : {}),
           providerApiKey,
           ...sharedProvider,
@@ -841,7 +868,8 @@ export class DevelopmentExecutor {
             "coding_runner_not_configured",
             409,
           );
-          await this.token(task, "contents"); // Recheck live private visibility before any resumed code.
+          if (!task.payload.publicReadSha) await this.token(task, "contents");
+          await this.requirePublicSource(task);
           const authorized = await this.update(
             task,
             lease,
@@ -932,9 +960,16 @@ export class DevelopmentExecutor {
         return;
       }
       if (status.state === "ready") {
+        requireThat(
+          !task.payload.publicReadSha,
+          "coding_public_read_only",
+          403,
+        );
+        await this.requirePublicSource(task);
         await this.ready(task, lease, status);
         return;
       }
+      if (status.state === "succeeded") await this.requirePublicSource(task);
       await this.update(task, lease, async (w, sql, t) => {
         await this.allowed(w, sql, t);
         await this.settle(sql, t, status);
@@ -987,6 +1022,15 @@ export class DevelopmentExecutor {
           );
         } else if (status.state === "succeeded") {
           requireThat(status.result, "coding_result_invalid", 409);
+          if (t.payload.publicReadSha)
+            requireThat(
+              ["analysis", "needs_input"].includes(status.result.status) &&
+                !status.result.publishRequested &&
+                !status.result.release &&
+                !status.prUrl,
+              "coding_public_read_only",
+              403,
+            );
           t.readRevision = t.consumedRevision;
           t.result = status.result;
           if (
@@ -1151,7 +1195,10 @@ export class DevelopmentExecutor {
             t.previousAttemptId = undefined;
             await this.notice(w, t, status.result.summary, `result:${t.fence}`);
           }
-        } else if (status.error === "coding_remote_head_changed") {
+        } else if (
+          status.error === "coding_remote_head_changed" &&
+          !t.payload.publicReadSha
+        ) {
           t.state = "queued";
           t.phase = "work";
           t.previousAttemptId = undefined;
@@ -1236,7 +1283,8 @@ export class DevelopmentExecutor {
       }
       if (
         (githubAccessPending(error) ||
-          code === "coding_github_source_unavailable") &&
+          code === "coding_github_source_unavailable" ||
+          code === "coding_public_github_unavailable") &&
         !task.cancelRequested
       ) {
         await this.update(
@@ -1260,7 +1308,12 @@ export class DevelopmentExecutor {
               sql,
               t,
               error,
-              code === "coding_github_source_unavailable" ? code : undefined,
+              [
+                "coding_github_source_unavailable",
+                "coding_public_github_unavailable",
+              ].includes(code)
+                ? code
+                : undefined,
             );
           },
           false,
@@ -1468,7 +1521,10 @@ export class DevelopmentExecutor {
       "coding_recovery_conflict",
       409,
     );
-    const { token, app } = await this.token(task, "contents");
+    const credentials = task.payload.publicReadSha
+      ? undefined
+      : await this.token(task, "contents");
+    await this.requirePublicSource(task);
     const snapshot = await this.store.read(task.workspaceId);
     const provider =
       task.payload.authMode === "provider_key"
@@ -1506,8 +1562,12 @@ export class DevelopmentExecutor {
       );
     const recoveryId = status.recoveryId;
     const referenceToken =
-      status.phase === "prepare"
-        ? await this.referenceToken(task, app)
+      status.phase === "prepare" && credentials
+        ? await referenceReadToken(
+            credentials.app,
+            task.payload.installationId,
+            task.referenceSources,
+          )
         : undefined;
     const authorized = await this.update(
       task,
@@ -1549,7 +1609,7 @@ export class DevelopmentExecutor {
         task.payload.authMode === "gemini_api_key"
           ? providerApiKey
           : undefined,
-      readToken: status.phase === "prepare" ? token : undefined,
+      readToken: status.phase === "prepare" ? credentials?.token : undefined,
       ...(referenceToken ? { referenceToken } : {}),
     });
     await this.update(task, lease, async (w, sql, t) => {
@@ -1790,7 +1850,9 @@ export class DevelopmentExecutor {
     task.tokens += status.tokens ?? 0;
     task.usageUnknown ||= status.usageUnknown || status.tokens === undefined;
     task.threadId = status.threadId;
-    task.previousAttemptId = task.attemptId;
+    task.previousAttemptId = task.payload.publicReadSha
+      ? undefined
+      : task.attemptId;
     task.hasChanges = status.hasChanges;
     await finishAttempt(
       sql,
