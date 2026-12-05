@@ -180,19 +180,24 @@ function WorkspacePicker({
               </button>
             ))}
             {operator && (
-              <button
-                type="button"
-                className="workspace-menu-item dropdown-item workspace-menu-create"
-                role="menuitem"
-                aria-label="New workspace"
-                onClick={() => {
-                  trigger.current?.focus();
-                  setOpen(false);
-                  onCreate();
-                }}
-              >
-                New
-              </button>
+              <>
+                {workspaces.length > 0 && (
+                  <hr className="workspace-menu-divider" />
+                )}
+                <button
+                  type="button"
+                  className="workspace-menu-item dropdown-item workspace-menu-create"
+                  role="menuitem"
+                  aria-label="New workspace"
+                  onClick={() => {
+                    trigger.current?.focus();
+                    setOpen(false);
+                    onCreate();
+                  }}
+                >
+                  New
+                </button>
+              </>
             )}
           </div>
         )}

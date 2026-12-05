@@ -689,11 +689,16 @@ aside {
   align-items: center;
   flex: 0 0 auto;
 }
-.workspace-menu-create {
-  margin-top: 5px;
+.workspace-menu-divider {
+  margin: 5px 0 0;
+  border: 0;
   border-top: 1px solid var(--ui-border);
-  border-radius: 0 0 8px 8px;
+}
+.workspace-menu-create {
   color: var(--ui-accent);
+}
+.workspace-menu-divider + .workspace-menu-create {
+  border-radius: 0 0 8px 8px;
 }
 
 nav {

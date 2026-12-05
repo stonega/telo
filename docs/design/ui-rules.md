@@ -1721,6 +1721,10 @@ when implementing or reviewing a change.
 - **Scope:** Signed-in admin sidebar workspace selector, on desktop and mobile.
 - **Source:** 2026-09-28 — user shared the native workspace select menu and asked
   to use Telo's own dropdown.
+- **Source update:** 2026-12-05 — user asked for the divider above New to keep
+  its original style on hover. Keep the divider neutral in both themes while
+  the row retains its hover highlight and keyboard focus outline. Omit the
+  divider when there are no workspace rows to separate from New.
 - **Exceptions:** The earlier allowance for native form selectors is superseded
   by the 2026-10-06 shared dropdown preference above.
 

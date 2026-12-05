@@ -158,6 +158,9 @@ test("short-screen navigation scrolls to account controls and respects workspace
   ).toHaveCount(0);
   await sheet.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(
+    sheet.getByRole("menu", { name: "Workspaces" }).getByRole("separator"),
+  ).toHaveCount(0);
+  await expect(
     sheet.getByRole("menuitem", { name: "New workspace" }),
   ).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -174,6 +177,52 @@ test("short-screen navigation scrolls to account controls and respects workspace
   await page.screenshot({ path: info.outputPath("mobile-short-dark.png") });
 });
 
+for (const width of [1280, 390]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`New workspace hover preserves the divider at ${width}px in ${colorScheme} mode`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await fixture(page);
+      await page.goto("/admin/operations?workspace=two");
+      if (width === 390)
+        await page.getByRole("button", { name: "Open navigation" }).click();
+      const picker = page.getByRole("button", {
+        name: "Workspace",
+        exact: true,
+      });
+      await picker.click();
+      const menu = page.getByRole("menu", { name: "Workspaces" });
+      const divider = menu.getByRole("separator");
+      const create = menu.getByRole("menuitem", { name: "New workspace" });
+      await expect(
+        menu.getByRole("menuitemradio", { name: "Second workspace" }),
+      ).toHaveAttribute("aria-checked", "true");
+      const borderColor = await menu.evaluate(
+        (el) => getComputedStyle(el).borderTopColor,
+      );
+      await expect(divider).toHaveCSS("border-top-width", "1px");
+      await expect(divider).toHaveCSS("border-top-style", "solid");
+      await expect(divider).toHaveCSS("border-top-color", borderColor);
+      const idleFill = await create.evaluate(
+        (el) => getComputedStyle(el).backgroundColor,
+      );
+      await create.hover();
+      await expect(create).not.toHaveCSS("background-color", idleFill);
+      await expect(divider).toHaveCSS("border-top-color", borderColor);
+      await menu.screenshot({
+        path: info.outputPath("workspace-menu-hover.png"),
+      });
+      await picker.hover();
+      await page.keyboard.press("End");
+      await expect(create).toBeFocused();
+      await expect(create).toHaveCSS("outline-style", "solid");
+      await expect(divider).toHaveCSS("border-top-color", borderColor);
+    });
+  }
+}
+
 test("empty workspaces retain deployment navigation and New opens setup", async ({
   page,
 }, info) => {
@@ -189,6 +238,9 @@ test("empty workspaces retain deployment navigation and New opens setup", async 
     sheet.getByRole("link", { name: "Operations", exact: true }),
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Workspace", exact: true }).click();
+  await expect(
+    sheet.getByRole("menu", { name: "Workspaces" }).getByRole("separator"),
+  ).toHaveCount(0);
   await page.screenshot({
     path: info.outputPath("mobile-empty-workspaces.png"),
   });
