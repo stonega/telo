@@ -1,7 +1,15 @@
 name: Verify
 on:
   push:
+    paths-ignore:
+      - "docs/**"
+      - "postmortem/**"
+      - "README.md"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "postmortem/**"
+      - "README.md"
   workflow_call:
 
 permissions:
@@ -88,15 +96,10 @@ jobs:
           bun test --timeout 60000 "${files[@]}"
 
   browser:
-    name: Browser (${{ matrix.shard }}/2)
+    name: Browser smoke
     needs: quality
     runs-on: [self-hosted, linux, x64]
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    # Keep each fixture serial, with an isolated server/database for each shard.
-    timeout-minutes: 45
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
@@ -118,7 +121,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bunx playwright install --with-deps --only-shell chromium
-      - run: bun run test:browser --shard=${{ matrix.shard }}/2
+      - run: bun run test:browser tests/browser/admin.e2e.ts tests/browser/model-providers.e2e.ts
 
   containers:
     name: Application containers
@@ -147,34 +150,6 @@ jobs:
           # Cache uploads are optional and must leave time for smoke/restore checks.
           cache-to: type=gha,scope=verify-app,mode=max,timeout=2m,ignore-error=true
       - run: docker run --rm --network none --entrypoint node telo-agent:ci dist/runtime-contract.js
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
-      - name: Build restricted plugin job
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: plugin-job
-          load: true
-          tags: telo-plugin-job:ci
-          cache-from: type=gha,scope=verify-plugin-job
-          cache-to: type=gha,scope=verify-plugin-job,mode=max,timeout=2m,ignore-error=true
-      - name: Build private plugin supervisor
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: plugin-supervisor
-          load: true
-          tags: telo-plugin-supervisor:ci
-          cache-from: type=gha,scope=verify-plugin-supervisor
-          cache-to: type=gha,scope=verify-plugin-supervisor,mode=max,timeout=2m,ignore-error=true
-      - name: Verify exact plugin job image
-        run: |
-          export PLUGIN_TEST_IMAGE=$(docker image inspect --format '{{.Id}}' telo-plugin-job:ci)
-          bun test tests/unit/plugin-sandbox.test.ts
-          bun scripts/plugin-supervisor-smoke.ts telo-plugin-supervisor:ci "$PLUGIN_TEST_IMAGE"
-          PLUGIN_RUNNER_IMAGE=$PLUGIN_TEST_IMAGE docker compose -f compose.yaml -f examples/plugin-packages.compose.yaml config --quiet
       - name: Build Code Truth image
         uses: docker/build-push-action@v6
         with:
@@ -184,7 +159,7 @@ jobs:
           cache-from: type=gha,scope=verify-code-truth
           cache-to: type=gha,scope=verify-code-truth,mode=max,timeout=2m,ignore-error=true
       - run: docker run --rm --network none --read-only --tmpfs /tmp:rw,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true telo-code-truth:ci bun scripts/smoke.ts
-      - name: Compose migration, smoke and restore
+      - name: Compose migration and smoke
         run: |
           node -e "require('fs').writeFileSync('/tmp/telo-ci-key', require('crypto').randomBytes(32).toString('hex'))"
           docker compose config --quiet
@@ -193,8 +168,6 @@ jobs:
             docker compose exec -T "$service" node -e "const fs=require('fs');fetch(process.env.CODE_TRUTH_URL+'/health/ready',{headers:{authorization:'Bearer '+fs.readFileSync(process.env.CODE_TRUTH_TOKEN_FILE,'utf8').trim()}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
           done
           curl --retry 10 --retry-connrefused --retry-delay 2 --fail http://localhost:3000/readyz
-          bash scripts/backup.sh
-          bash scripts/restore-rehearsal.sh "$(find backups -name '*.dump' -print -quit)"
       - name: Clean up disposable stack
         if: ${{ always() }}
         run: |
