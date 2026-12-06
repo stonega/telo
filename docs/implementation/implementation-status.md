@@ -30,9 +30,25 @@ environment, Stop and workspace deletion suites passed 59 cases. Both Overview
 task-list cases passed after correcting their legacy URL expectation and extending
 them to verify memory redaction. No full browser result is claimed.
 
-This follow-up is local. After rollout, compare worker and PostgreSQL CPU and
-database-to-worker traffic across at least one complete retention cycle while
-there are no active coding tasks. Record CI load separately.
+The operator-authorized VPS rollout completed at 06:25:29 UTC in bundle
+`1796537854373-49245005`. It deployed main-reachable commit
+`0a2acc7d765d5ccde58f457655ea2efd646c4499` (tree
+`5da2022dfc18e9d9cf5b14e587022de0f3ffe138`) over `1d82d68` without publishing a
+stable release or changing the version. The exact images passed offline startup
+and Code Truth checks, disposable Compose readiness, migration rerun and
+backup/restore. The production backup was verified, the PostgreSQL container
+and production mounts were preserved, all five services were healthy, and the
+public health, readiness and admin requests returned HTTP 200.
+
+The 24-second pre-cutover and 72-second post-cutover samples had no active
+coding runs, queued assistant runs or pending outbox work at their endpoints.
+Worker CPU fell from 0.829 to 0.181 cores, PostgreSQL from 0.290 to 0.113 cores,
+and observed PostgreSQL-to-worker traffic from 10.046 to 2.093 MB/s. The post
+sample covered a complete maintenance cycle. CI runner load was observed
+separately and was about 1.59 and 1.78 cores respectively, with runner counter
+resets in both samples. These measurements are for the application services,
+not CPU usage across the entire host. Image IDs, checks and resource samples
+are retained in the protected release bundle.
 
 ## Idle worker database load (2026-12-06)
 
