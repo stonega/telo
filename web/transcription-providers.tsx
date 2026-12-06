@@ -15,6 +15,9 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { useToast } from "./toast.tsx";
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
+const providerNames = new Intl.ListFormat("en", { type: "disjunction" }).format(
+  transcriptionTypes.map((type) => transcriptionLabels[type]),
+);
 const path = "/api/admin/operator/transcription-providers";
 
 export function TranscriptionProvidersPanel({
@@ -62,9 +65,8 @@ export function TranscriptionProvidersPanel({
           />
         </div>
         <p className="muted">
-          Add an API key for OpenAI, Groq, Deepgram, or ElevenLabs to transcribe
-          Telegram voice notes and audio recordings, then choose a provider for
-          the bot chat model.
+          Add an API key for {providerNames} to transcribe Telegram voice notes
+          and audio recordings, then select the provider in Workspace settings.
         </p>
         {!catalog ? (
           <SkeletonRows label="Transcription providers" />
@@ -109,8 +111,7 @@ export function TranscriptionProvidersPanel({
           </ul>
         ) : (
           <p className="muted">
-            No transcription providers yet. Choose New to connect OpenAI, Groq,
-            Deepgram, or ElevenLabs.
+            No transcription providers yet. Choose New to add one.
           </p>
         )}
       </section>

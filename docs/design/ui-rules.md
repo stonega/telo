@@ -421,8 +421,7 @@ when implementing or reviewing a change.
 
 ### Transcription providers live in Model settings
 
-- **Preference:** Manage online speech-to-text providers (OpenAI, Groq,
-  Deepgram, and ElevenLabs) in a dedicated Transcription providers section on
+- **Preference:** Manage online speech-to-text providers in a dedicated Transcription providers section on
   `/admin/model`, mirroring Search providers. Choose the transcription provider
   in the bot chat model editor and show the saved choice in its summary and on
   the Overview dashboard. Remove the separate local Qwen3-ASR plugin entry and
@@ -433,6 +432,8 @@ when implementing or reviewing a change.
 - **Source:** 2026-11-30 — user requested making voice transcription a built-in
   feature in `/admin/model`, replacing local Qwen3-ASR with popular online
   services configured like Search providers.
+- **Source update:** 2026-12-06 — user requested adding Gemini 3.5 Transcribe as
+  another provider, separate from the workspace's chat model.
 - **Acceptance:** Saved provider summaries contain no form controls or readable
   secrets. New/Edit/Remove use shared modal dialogs, dropdowns, and actions with
   pending locks and in-dialog error recovery. Verify selection persistence,

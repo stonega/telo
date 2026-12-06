@@ -338,6 +338,151 @@ const url = process.env.TEST_DATABASE_URL;
       ).rejects.toThrow("audio_plugin_disabled");
     });
 
+    test("Gemini is selected separately per workspace and supplies the current Telegram voice transcript", async () => {
+      const w = await fresh();
+      const other = await fresh();
+      const apiKey = "fixture-gemini-stt-key";
+      const created = await req(
+        "/api/admin/operator/transcription-providers",
+        "PUT",
+        {
+          version: (await store.deployment()).version,
+          name: "Gemini Voice Fixture",
+          type: "gemini",
+          apiKey,
+        },
+      );
+      expect(created.status).toBe(200);
+      const catalog = await created.json();
+      expect(JSON.stringify(catalog)).not.toContain(apiKey);
+      const provider = catalog.providers.find(
+        (p: { name: string }) => p.name === "Gemini Voice Fixture",
+      );
+      expect(provider).toMatchObject({
+        type: "gemini",
+        apiKeyConfigured: true,
+      });
+      const selection = { providerId: modelProviderId, model: "gpt-4.1-mini" };
+      await setup.models.saveChat(admin, w.id, {
+        revision: 0,
+        selection,
+        transcriptionProviderId: provider.id,
+      });
+      await setup.models.saveChat(admin, other.id, { revision: 0, selection });
+      expect(
+        await setup.transcription.pin(await store.read(other.id)),
+      ).toBeUndefined();
+
+      const deployment = await store.deployment();
+      Object.assign(deployment, {
+        active: true,
+        paused: false,
+        bot: { id: "999", username: "test_bot", visibleAll: true },
+        credentials: { bot: encrypt(key, "bot", "999:fake") },
+      });
+      await store.saveDeployment(store.pool, deployment);
+      await store.pool.query(
+        "INSERT INTO telegram_selections(actor,workspace_id) VALUES('101',$1) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+        [w.id],
+      );
+      const voice = Buffer.from("OggS voice fixture");
+      const spoken = "天气怎么样？";
+      let transcriptions = 0;
+      const wire: Record<string, unknown>[] = [];
+      const execSetup = new SetupService(
+        store,
+        key,
+        origin,
+        () => ({
+          async call<T>(method: string, params?: Record<string, unknown>) {
+            if (method === "sendRichMessage" && params) wire.push(params);
+            return { message_id: 900 } as T;
+          },
+          async downloadFile(fileId: string) {
+            expect(fileId).toBe("gemini-voice");
+            return voice;
+          },
+        }),
+        "webhook",
+        fetch,
+        fetch,
+        async (url, request) => {
+          transcriptions++;
+          expect(url).toBe(
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+          );
+          expect(new Headers(request.headers).get("x-goog-api-key")).toBe(
+            apiKey,
+          );
+          expect(JSON.parse(String(request.body))).toMatchObject({
+            model: "models/gemini-3.5-transcribe",
+            store: false,
+            input: [
+              {
+                type: "audio",
+                mime_type: "audio/ogg",
+                data: voice.toString("base64"),
+              },
+            ],
+          });
+          return Response.json({
+            status: "completed",
+            steps: [
+              {
+                type: "model_output",
+                content: [{ type: "text", text: spoken }],
+              },
+            ],
+          });
+        },
+      );
+      const ingress = new Ingress(store, execSetup);
+      const input = updateSchema.parse({
+        update_id: 88001,
+        message: {
+          message_id: 88001,
+          date: Math.floor(Date.now() / 1000),
+          from: { id: 101, is_bot: false },
+          chat: { id: 101, type: "private" },
+          message_thread_id: 78,
+          voice: { file_id: "gemini-voice", duration: 4 },
+        },
+      });
+      await ingress.accept(input);
+      expect(await ingress.accept(input)).toEqual({ duplicate: true });
+      const run = (await store.read(w.id)).runs.at(-1);
+      if (!run) throw Error("Missing Gemini voice run");
+      expect(run.model).toBe("gpt-4.1-mini");
+      expect(transcriptions).toBe(0);
+      const answer = "你想查哪个城市的天气？";
+      await new Executor(store, execSetup, {
+        async run(input) {
+          expect(input.prompt).toContain(`## Current Request\n${spoken}`);
+          return {
+            text: answer,
+            status: "succeeded",
+            turns: 1,
+            tools: 0,
+            transcript: [],
+          };
+        },
+      }).execute(w.id, run.id);
+      const completed = await store.read(w.id);
+      expect(completed.runs.at(-1)).toMatchObject({
+        status: "succeeded",
+        result: answer,
+        transcriptionProvider: { type: "gemini", id: provider.id },
+      });
+      const reply = completed.deliveries.at(-1);
+      if (!reply) throw Error("Missing Gemini voice answer");
+      expect(reply).toMatchObject({ topicId: 78, text: answer });
+      await new DeliveryWorker(store, execSetup).send(w.id, reply.id);
+      expect(wire).toEqual([
+        expect.objectContaining({ message_thread_id: 78 }),
+      ]);
+      expect(transcriptions).toBe(1);
+    });
+
     test("Nova-3 multilingual sends successive English and Chinese voice notes as current text", async () => {
       const w = await fresh();
       const d = await store.deployment();

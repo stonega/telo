@@ -5,6 +5,7 @@ export const transcriptionTypes = [
   "groq",
   "deepgram",
   "elevenlabs",
+  "gemini",
 ] as const;
 export type TranscriptionType = (typeof transcriptionTypes)[number];
 
@@ -15,6 +16,7 @@ export const transcriptionLabels: Record<TranscriptionType, string> = {
   groq: "Groq",
   deepgram: "Deepgram",
   elevenlabs: "ElevenLabs",
+  gemini: "Gemini",
 };
 
 export const transcriptionDefaultModels: Record<TranscriptionType, string> = {
@@ -22,6 +24,7 @@ export const transcriptionDefaultModels: Record<TranscriptionType, string> = {
   groq: "whisper-large-v3-turbo",
   deepgram: "nova-3",
   elevenlabs: "scribe_v2",
+  gemini: "gemini-3.5-transcribe",
 };
 
 export const transcriptionModelSchema = z

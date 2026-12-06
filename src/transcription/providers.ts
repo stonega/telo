@@ -3,6 +3,12 @@ import {
   type TranscriptionType,
   transcriptionDefaultModels,
 } from "./config.ts";
+import {
+  geminiInvalidApiKey,
+  geminiTranscript,
+  geminiTranscriptionRequest,
+  geminiTranscriptionUrl,
+} from "./gemini.ts";
 
 export type TranscriptionTransport = (
   url: string,
@@ -129,7 +135,16 @@ export async function transcribeAudio(
   let url: string;
   let init: RequestInit;
 
-  if (type === "deepgram") {
+  if (type === "gemini") {
+    url = geminiTranscriptionUrl;
+    init = geminiTranscriptionRequest(
+      effectiveModel,
+      apiKey,
+      bytes,
+      mimeType,
+      bounded,
+    );
+  } else if (type === "deepgram") {
     const multilingual =
       effectiveModel === "nova-3" || effectiveModel === "nova-3-general";
     const params = new URLSearchParams({
@@ -198,7 +213,10 @@ export async function transcribeAudio(
   try {
     const response = await transport(url, init);
     if (!response.ok) {
-      await response.body?.cancel();
+      if (type === "gemini" && response.status === 400 && response.body) {
+        if (geminiInvalidApiKey(await readBody(response)))
+          throw new Fault("audio_provider_auth_failed", 502);
+      } else await response.body?.cancel();
       if (response.status === 401 || response.status === 403)
         throw new Fault("audio_provider_auth_failed", 502);
       if (response.status === 429)
@@ -216,7 +234,9 @@ export async function transcribeAudio(
       throw new Fault("audio_transcription_failed", 502);
     }
     let text: unknown;
-    if (type === "deepgram") {
+    if (type === "gemini") {
+      text = geminiTranscript(data);
+    } else if (type === "deepgram") {
       const dg = data as {
         results?: {
           channels?: { alternatives?: { transcript?: unknown }[] }[];

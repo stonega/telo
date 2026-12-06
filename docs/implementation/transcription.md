@@ -18,6 +18,7 @@ provider in **Workspace settings → Bot chat model → Edit**
 | **Groq** (`groq`) | `POST https://api.groq.com/openai/v1/audio/transcriptions` | `Authorization: Bearer <key>` | `whisper-large-v3-turbo` |
 | **Deepgram** (`deepgram`) | `POST https://api.deepgram.com/v1/listen` | `Authorization: Token <key>` | `nova-3` |
 | **ElevenLabs** (`elevenlabs`) | `POST https://api.elevenlabs.io/v1/speech-to-text` | `xi-api-key: <key>` | `scribe_v2` |
+| **Gemini** (`gemini`) | `POST https://generativelanguage.googleapis.com/v1beta/interactions` | `x-goog-api-key: <key>` | `gemini-3.5-transcribe` |
 
 - Each provider record is operator-scoped, stores an AES-GCM encrypted
   write-only API key (never returned in API responses), and supports an optional
@@ -32,6 +33,14 @@ formatting. Other model overrides retain `detect_language=true` and smart
 formatting. These two language options are not sent together because Deepgram
 gives detection precedence over an explicit language. See the
 [incident investigation](../../postmortem/2026-12-06-deepgram-voice-language-detection.md).
+
+Gemini sends inline audio as a single, non-streaming interaction with
+`store: false` and verbatim transcription. It uses automatic language detection
+and extracts only text from completed model output steps. It does not pass
+chat history, use the Live API or require a Files API upload. The selected
+provider uses its own Gemini API key, separate from the chat model and Google
+Workspace connection. See [Google's transcription guide](https://aistudio.google.com/docs/transcribe)
+and the [Interactions API reference](https://aistudio.google.com/api-reference/interactions-api).
 
 ## Input, authorization and retention
 

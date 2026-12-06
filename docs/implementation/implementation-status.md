@@ -5,6 +5,25 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Gemini 3.5 Transcribe as an optional provider (2026-12-06)
+
+Gemini can be configured in the deployment transcription catalog and selected
+per workspace without changing its chat model or existing transcription choices.
+The adapter sends inline audio via the Gemini Interactions API in verbatim,
+non-streaming mode with `store: false`. It uses automatic language detection,
+extracts only completed model output text, and uses the existing pin, retention,
+cache and error-handling path. No dependency or migration was added. See
+[Gemini and the other transcription providers](transcription.md).
+
+Deterministic integration tests covered provider save, workspace isolation and
+delivery for a synthetic Mandarin Telegram voice note. All five transcription
+browser scenarios passed, including Gemini catalog and workspace selection at
+desktop and mobile sizes. The browser scope was selected against the verified
+`20cb9ad` deployment, focusing on the changed provider catalog and workspace
+selector. This was not a full browser suite. Google rejected the test
+environment's API key, so live Gemini transcription of the original recording
+is unverified. This change is not deployed.
+
 ## Private Telegram retry guidance stays in scope (2026-12-06)
 
 A bare retry in private chat is handled before queuing a model run, after

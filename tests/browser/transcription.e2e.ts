@@ -1,7 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import { workspacePath } from "../../src/admin/paths.ts";
 import { settingsSchema } from "../../src/domain.ts";
-import type { TranscriptionCatalog } from "../../src/transcription/config.ts";
+import type {
+  TranscriptionCatalog,
+  TranscriptionType,
+} from "../../src/transcription/config.ts";
 import { expectTopRightAction } from "./card-layout.ts";
 
 const workspace = "d2ce2eab-3b09-4e8e-858e-75c20d832517";
@@ -36,7 +39,7 @@ async function fixture(page: Page, operator = true) {
         const body = route.request().postDataJSON() as {
           id?: string;
           name: string;
-          type: "openai" | "groq" | "deepgram" | "elevenlabs";
+          type: TranscriptionType;
           model?: string | null;
           apiKey?: string;
         };
@@ -207,6 +210,100 @@ test("workspace settings do not load operator model controls for other admins", 
 });
 
 for (const width of [1280, 390]) {
+  test(`Gemini is a separate opt-in transcription provider at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 950 });
+    const f = await fixture(page);
+    await f.openModel();
+    const catalog = page.getByRole("region", {
+      name: "Transcription providers",
+    });
+    await expect(catalog).toContainText("Gemini");
+    await catalog
+      .getByRole("button", { name: "New transcription provider" })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "New transcription provider",
+    });
+    await choose(page, dialog, "Transcription provider type", "Gemini");
+    await expect(dialog.getByLabel("Model (optional)")).toHaveAttribute(
+      "placeholder",
+      "Default (gemini-3.5-transcribe)",
+    );
+    await expect(dialog.getByLabel("API key")).toHaveAttribute(
+      "type",
+      "password",
+    );
+    await dialog.getByLabel("Provider name").fill("Gemini Voice");
+    await dialog.getByLabel("API key").fill("fixture-gemini-key");
+    const save = dialog.getByRole("button", {
+      name: "Save transcription provider",
+    });
+    f.controls.saveError = "version_conflict";
+    await save.click();
+    await expect(dialog.getByRole("alert")).toContainText("Settings changed");
+    await expect(dialog.getByLabel("Provider name")).toHaveValue(
+      "Gemini Voice",
+    );
+    f.controls.saveError = "";
+    let finish = () => {};
+    f.controls.pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const saved = page.waitForResponse(
+      (response) =>
+        response.ok() &&
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname ===
+          "/api/admin/operator/transcription-providers",
+    );
+    try {
+      await save.click();
+      await expect(
+        dialog.getByRole("button", { name: "Saving…" }),
+      ).toBeDisabled();
+      await expect(dialog).toBeVisible();
+    } finally {
+      finish();
+    }
+    await saved;
+    await expect(dialog).toBeHidden();
+    await expect(catalog).toContainText("Gemini · gemini-3.5-transcribe");
+    await expect(catalog).not.toContainText("fixture-gemini-key");
+    await expect(
+      catalog.locator("form,input,select,[role=combobox]"),
+    ).toHaveCount(0);
+    await catalog.screenshot({
+      path: test.info().outputPath(`gemini-catalog-${width}.png`),
+    });
+
+    await f.openSettings();
+    const chat = page.getByRole("region", { name: "Bot chat model" });
+    await expect(chat).toContainText("Disabled");
+    await chat.getByRole("button", { name: "Edit chat model" }).click();
+    const editor = page.getByRole("dialog", { name: "Edit chat model" });
+    await choose(page, editor, "Transcription provider", "Gemini Voice");
+    await editor.getByRole("button", { name: "Save chat model" }).click();
+    await expect(editor).toBeHidden();
+    await page.reload();
+    await expect(chat).toContainText("Gemini Voice");
+    await expect(chat).toContainText("gpt-4.1-mini");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      await chat.screenshot({
+        path: test.info().outputPath(`gemini-workspace-${width}-${theme}.png`),
+      });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+    }
+  });
+
   test(`Transcription provider management and workspace selection at ${width}px`, async ({
     page,
   }) => {

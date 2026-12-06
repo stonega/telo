@@ -25,7 +25,7 @@ Competitor feature parity is neither a goal nor an implementation claim.
 | [Source register](reference/sources.md) | URLs, retrieval method, scope, and research limitations |
 | [Product requirements](design/product-requirements.md) | Proposed features, priorities, acceptance criteria, permissions, and success measures |
 | [GitHub work through Telegram](design/github-workflows.md) | Main user journey, current GitHub capabilities, boundaries and next decisions |
-| [Online voice transcription](implementation/transcription.md) | Built-in OpenAI, Groq, Deepgram, and ElevenLabs transcription in Model settings and Telegram audio input |
+| [Online voice transcription](implementation/transcription.md) | Built-in Gemini, OpenAI, Groq, Deepgram, and ElevenLabs transcription in Model settings and Telegram audio input |
 | [Telegram image and attachment input](implementation/telegram-attachments.md) | Implemented formats, download controls, media budgets and limits |
 | [Native Telegram reactions](implementation/telegram-reactions.md) | Optional conversational emoji reactions, scoped message targeting and durable delivery |
 | [Telegram widgets](implementation/telegram-widgets.md) | Bundled interactive HTML skill, private Topics, durable delivery and caption fallback |
