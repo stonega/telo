@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router";
 import type { OverviewResponse } from "../../src/admin/overview.ts";
+import { workspacePath } from "../../src/admin/paths.ts";
 import type { Audit, Session, Settings } from "../../src/domain.ts";
 import { settingsSchema } from "../../src/domain.ts";
 import {
@@ -132,7 +133,13 @@ export function ReadPage({
               return (
                 <NavLink
                   key={key}
-                  to={`/admin/${key === "codingTasks" ? "plugins/codex" : key}?workspace=${id}${key === "codingTasks" ? "#coding-tasks" : ""}`}
+                  to={workspacePath(
+                    id,
+                    key === "codingTasks" ? "plugins/codex" : key,
+                    key === "codingTasks"
+                      ? { hash: "coding-tasks" }
+                      : undefined,
+                  )}
                   aria-label={`${value !== undefined ? `${value} ` : loading ? "" : "Unavailable "}${key === "codingTasks" ? "coding tasks" : key}. View details`}
                 >
                   <strong>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { workspacePath } from "../../src/admin/paths.ts";
 import type {
   ModelUsageAnalyticsResponse,
   ModelUsageLedgerItem,
@@ -635,7 +636,7 @@ export function ModelUsagePage({
                       </span>
                       {item.sourcePath ? (
                         <Link
-                          to={`${item.sourcePath}?workspace=${encodeURIComponent(id)}`}
+                          to={workspacePath(id, item.sourcePath)}
                           className="mu-source-link"
                         >
                           {item.sourceLabel}

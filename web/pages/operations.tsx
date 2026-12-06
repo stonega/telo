@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NavLink } from "react-router";
+import { adminPath } from "../../src/admin/paths.ts";
 import {
   Action,
   api,
@@ -84,7 +85,9 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
       <section className="card" aria-label="Service health" aria-busy={loading}>
         <div className="card-heading">
           <h2>Service health</h2>
-          <NavLink to="/admin/logs">View runtime logs</NavLink>
+          <NavLink to={adminPath("logs", workspaceId)}>
+            View runtime logs
+          </NavLink>
         </div>
         <dl className="plugin-summary">
           {[

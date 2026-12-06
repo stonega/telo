@@ -137,7 +137,7 @@ for (const width of [1280, 390]) {
       });
       await card.click();
       await expect(page).toHaveURL(
-        new RegExp(`/admin/plugins/codex\\?workspace=${w.id}#coding-tasks$`),
+        new RegExp(`/admin/workspaces/${w.id}/plugins/codex#coding-tasks$`),
       );
       const tasks = page.getByRole("region", { name: "Coding tasks" });
       for (const task of [direct, completed, completedTask])

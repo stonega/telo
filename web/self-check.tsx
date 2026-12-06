@@ -7,6 +7,7 @@ import {
   InfoCircle,
   Refresh,
 } from "reicon-react";
+import { workspacePath } from "../src/admin/paths.ts";
 import type { SelfCheckReply } from "../src/admin/self-check.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal } from "./modal.tsx";
@@ -240,7 +241,7 @@ export function SelfCheck({
                                 <strong>{check.name}</strong>
                                 <p>{check.detail}</p>
                                 <Link
-                                  to={`${check.path}?workspace=${encodeURIComponent(workspaceId)}`}
+                                  to={workspacePath(workspaceId, check.path)}
                                   onClick={() => setOpen(false)}
                                 >
                                   Open {sectionNames[check.path] ?? "settings"}

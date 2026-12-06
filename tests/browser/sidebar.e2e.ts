@@ -38,7 +38,45 @@ async function fixture(page: Page, workspaces = true, operator = true) {
                   ? { items: [], retentionDays: 7, maxEntries: 10000 }
                   : path === "/api/setup/progress"
                     ? { workspaces: [], version: 1 }
-                    : {},
+                    : path.endsWith("/settings")
+                      ? {
+                          version: 1,
+                          settings: {
+                            name: path.includes("/two/")
+                              ? "Second workspace"
+                              : "Main workspace",
+                            timezone: "UTC",
+                            currency: "USD",
+                            retentionDays: 30,
+                            monthlyBudgetUsd: null,
+                            runBudgetUsd: null,
+                            missedRunMinutes: 5,
+                            paused: false,
+                          },
+                        }
+                      : path.endsWith("/threads")
+                        ? { items: [], total: 0, offset: 0, limit: 25 }
+                        : path.includes("/threads/")
+                          ? {
+                              mode: "operator",
+                              total: 0,
+                              offset: 0,
+                              limit: 25,
+                              thread: {
+                                id: "thread-1",
+                                kind: "standalone",
+                                title: "Fixture thread",
+                                at: "2026-10-17T10:00:00Z",
+                                updatedAt: "2026-10-17T10:00:00Z",
+                                status: "succeeded",
+                                requestCount: 0,
+                                user: { id: "101", name: "Alice" },
+                                participants: [],
+                                participantCount: 0,
+                              },
+                              items: [],
+                            }
+                          : {},
     });
   });
 }
@@ -107,7 +145,7 @@ for (const width of [320, 390, 800]) {
     await sheet
       .getByRole("menuitemradio", { name: "Second workspace" })
       .click();
-    await expect(page).toHaveURL(/workspace=two/);
+    await expect(page).toHaveURL(/\/admin\/workspaces\/two\/operations$/);
     await expect(sheet).toHaveCount(0);
     await trigger.click();
     await expect(
@@ -116,7 +154,7 @@ for (const width of [320, 390, 800]) {
     await sheet
       .getByRole("link", { name: "Runtime logs", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/admin\/logs/);
+    await expect(page).toHaveURL(/\/admin\/workspaces\/two\/logs$/);
     await expect(sheet).toHaveCount(0);
     await trigger.click();
     await page.goBack();
@@ -320,3 +358,50 @@ for (const width of [1280, 390]) {
     ).toHaveCount(0);
   });
 }
+
+test("workspace selection stays in the URL path across navigation, refresh, and legacy redirects", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await fixture(page);
+  await page.goto("/admin/overview");
+  await expect(page).toHaveURL(/\/admin\/workspaces\/one\/overview$/);
+
+  const picker = page.getByRole("button", { name: "Workspace", exact: true });
+  await expect(picker).toContainText("Main workspace");
+  await picker.click();
+  await page.getByRole("menuitemradio", { name: "Second workspace" }).click();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/overview$/);
+  await expect(picker).toContainText("Second workspace");
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/settings$/);
+  await expect(picker).toContainText("Second workspace");
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/settings$/);
+  await expect(picker).toContainText("Second workspace");
+
+  await page.getByRole("link", { name: "Operations", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/operations$/);
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/overview$/);
+
+  // Legacy query-param URL canonicalizes into the path while preserving query/hash
+  await page.goto("/admin/threads?workspace=two&offset=25#latest");
+  await expect(page).toHaveURL(
+    /\/admin\/workspaces\/two\/threads\?offset=25#latest$/,
+  );
+  await expect(picker).toContainText("Second workspace");
+
+  // Switching workspace on a detail page returns to the collection view
+  await page.goto("/admin/workspaces/one/threads/thread-1?listOffset=25");
+  await picker.click();
+  await page.getByRole("menuitemradio", { name: "Second workspace" }).click();
+  await expect(page).toHaveURL(/\/admin\/workspaces\/two\/threads$/);
+
+  // Unknown workspace ID in path falls back to the first authorized workspace
+  await page.goto("/admin/workspaces/missing-workspace/settings");
+  await expect(page).toHaveURL(/\/admin\/workspaces\/one\/overview$/);
+  await expect(picker).toContainText("Main workspace");
+});

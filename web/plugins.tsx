@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { workspacePath } from "../src/admin/paths.ts";
 import type { PluginPage, PluginSpec } from "../src/agent/plugin-config.ts";
 import type { BrowserPluginPage } from "../src/browser/config.ts";
 import type { CloudflarePage } from "../src/cloudflare/config.ts";
@@ -129,11 +130,12 @@ export function Plugins({
     browser?: boolean;
     nowledgeMem?: boolean;
   }>({});
-  const path = (suffix = "") =>
-    `/admin/plugins${suffix}?workspace=${encodeURIComponent(workspaceId)}`;
+  const path = (suffix = "") => workspacePath(workspaceId, `plugins${suffix}`);
   useEffect(() => {
     if (view === "installed" && pluginId === "transcription") {
-      navigate(`/admin/model?${params.toString()}`, { replace: true });
+      navigate(workspacePath(workspaceId, "model", { query: params }), {
+        replace: true,
+      });
       return;
     }
     if (
@@ -141,9 +143,12 @@ export function Plugins({
       (googlePlugins.some((id) => id === pluginId) ||
         pluginId === "search-console")
     ) {
-      navigate(`/admin/plugins/google?${params.toString()}`, { replace: true });
+      navigate(
+        workspacePath(workspaceId, "plugins/google", { query: params }),
+        { replace: true },
+      );
     }
-  }, [navigate, params, pluginId, view]);
+  }, [navigate, params, pluginId, view, workspaceId]);
   const load = useCallback(
     async (resetDraft = false) => {
       setLoading(true);

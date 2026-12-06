@@ -85,7 +85,9 @@ for (const width of [1280, 390]) {
       page.getByRole("heading", { name: "Your team, in view", exact: true }),
     ).toBeVisible();
     await expect(page.locator(".auth-form")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page).toHaveURL(
+      new RegExp(`/admin/workspaces/${workspaceId}/overview$`),
+    );
     await expect
       .poll(() =>
         page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

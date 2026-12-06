@@ -20,6 +20,7 @@ import { ObsidianService } from "../../obsidian/service.ts";
 import { packageFault } from "../../plugins/package-service.ts";
 import { hash } from "../../setup/credentials.ts";
 import { audit } from "../../workspaces/policy.ts";
+import { workspacePath } from "../paths.ts";
 import {
   type AdminEnv,
   type AdminRouteDeps,
@@ -545,12 +546,16 @@ export function pluginRoutes(deps: AdminRouteDeps) {
         input.code,
       );
       return c.redirect(
-        `/admin/plugins/cloudflare?workspace=${id}&cloudflare=connected`,
+        workspacePath(id, "plugins/cloudflare", {
+          query: { cloudflare: "connected" },
+        }),
       );
     } catch {
       return c.redirect(
         id
-          ? `/admin/plugins/cloudflare?workspace=${id}&cloudflare=failed`
+          ? workspacePath(id, "plugins/cloudflare", {
+              query: { cloudflare: "failed" },
+            })
           : "/admin/plugins?cloudflare=failed",
       );
     }

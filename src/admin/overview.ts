@@ -15,6 +15,7 @@ import { missionList } from "../orchestration/store.ts";
 import { type MissionStatus, missionTerminal } from "../orchestration/types.ts";
 import { DUCKDUCKGO_PRESET_ID, duckduckgoPreset } from "../search/config.ts";
 import { queryModelUsageAnalytics } from "../usage/model-usage.ts";
+import { workspacePath } from "./paths.ts";
 import {
   type ThreadSummary,
   threadGroups,
@@ -396,7 +397,7 @@ export async function workspaceOverview(
       count: 1,
       label: "Workspace paused",
       detail: "Replies and scheduled runs are paused in Settings.",
-      to: `/admin/settings?workspace=${w.id}`,
+      to: workspacePath(w.id, "settings"),
     });
   }
   if (pendingAccessRequests > 0) {
@@ -406,7 +407,7 @@ export async function workspaceOverview(
       count: pendingAccessRequests,
       label: `${pendingAccessRequests} pending access ${pendingAccessRequests === 1 ? "request" : "requests"}`,
       detail: "Review members waiting to join this workspace.",
-      to: `/admin/members?workspace=${w.id}`,
+      to: workspacePath(w.id, "members"),
     });
   }
   if (pendingApprovals > 0) {
@@ -416,7 +417,7 @@ export async function workspaceOverview(
       count: pendingApprovals,
       label: `${pendingApprovals} pending ${pendingApprovals === 1 ? "approval" : "approvals"}`,
       detail: "Actions are awaiting your confirmation.",
-      to: `/admin/members?workspace=${w.id}`,
+      to: workspacePath(w.id, "members"),
     });
   }
   if (operatorView && failedCoding24h > 0) {
@@ -426,7 +427,11 @@ export async function workspaceOverview(
       count: failedCoding24h,
       label: `${failedCoding24h} failed coding ${failedCoding24h === 1 ? "task" : "tasks"} (24h)`,
       detail: "Inspect recent coding failures and retry or stop tasks.",
-      to: `/admin/plugins/${failedCodingOnlyAntigravity ? "antigravity" : "codex"}?workspace=${w.id}#coding-tasks`,
+      to: workspacePath(
+        w.id,
+        `plugins/${failedCodingOnlyAntigravity ? "antigravity" : "codex"}`,
+        { hash: "coding-tasks" },
+      ),
     });
   }
   if (failedRuns24h > 0) {
@@ -436,7 +441,7 @@ export async function workspaceOverview(
       count: failedRuns24h,
       label: `${failedRuns24h} failed ${failedRuns24h === 1 ? "run" : "runs"} (24h)`,
       detail: "Review recent threads for run errors.",
-      to: `/admin/threads?workspace=${w.id}`,
+      to: workspacePath(w.id, "threads"),
     });
   }
   if (pausedQueues > 0) {
@@ -446,7 +451,7 @@ export async function workspaceOverview(
       count: pausedQueues,
       label: `${pausedQueues} paused repository ${pausedQueues === 1 ? "queue" : "queues"}`,
       detail: "Resume queued tasks in Missions & Orchestration.",
-      to: `/admin/missions?workspace=${w.id}`,
+      to: workspacePath(w.id, "missions"),
     });
   }
   if (inactiveGroups > 0) {
@@ -456,7 +461,7 @@ export async function workspaceOverview(
       count: inactiveGroups,
       label: `${inactiveGroups} inactive Telegram ${inactiveGroups === 1 ? "group" : "groups"}`,
       detail: "Relink inactive groups in Groups & Members.",
-      to: `/admin/members?workspace=${w.id}`,
+      to: workspacePath(w.id, "members"),
     });
   }
   if (usage7dRaw.summary.unknownCalls > 0) {
@@ -466,7 +471,7 @@ export async function workspaceOverview(
       count: usage7dRaw.summary.unknownCalls,
       label: `${usage7dRaw.summary.unknownCalls} unresolved usage ${usage7dRaw.summary.unknownCalls === 1 ? "charge" : "charges"} (7d)`,
       detail: "Check unsettled model calls in Model usage.",
-      to: `/admin/model-usage?workspace=${w.id}&status=unknown`,
+      to: workspacePath(w.id, "model-usage", { query: { status: "unknown" } }),
     });
   }
 

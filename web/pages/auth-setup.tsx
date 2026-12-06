@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Refresh } from "reicon-react";
+import { workspacePath } from "../../src/admin/paths.ts";
 import {
   api,
   Field,
@@ -431,7 +432,9 @@ export function Setup() {
               request={api}
               workspaceId={workspace.id}
               onConnected={() =>
-                navigate(`/admin?workspace=${workspace.id}`, { replace: true })
+                navigate(workspacePath(workspace.id, "overview"), {
+                  replace: true,
+                })
               }
             />
           ) : (
@@ -499,7 +502,7 @@ export function Setup() {
           <button
             type="button"
             className="secondary"
-            onClick={() => navigate(`/admin?workspace=${workspace.id}`)}
+            onClick={() => navigate(workspacePath(workspace.id, "overview"))}
           >
             Finish later in admin
           </button>

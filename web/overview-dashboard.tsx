@@ -10,6 +10,7 @@ import type {
   OverviewUsage7d,
   OverviewWorkflowItem,
 } from "../src/admin/overview.ts";
+import { workspacePath } from "../src/admin/paths.ts";
 import { Skeleton } from "./skeleton.tsx";
 import {
   formatCompactTokens,
@@ -271,7 +272,9 @@ export function OverviewUsageCard({
           </p>
         </div>
         <NavLink
-          to={`/admin/model-usage?workspace=${workspaceId}&range=7d`}
+          to={workspacePath(workspaceId, "model-usage", {
+            query: { range: "7d" },
+          })}
           className="overview-inline-link"
         >
           View analytics
@@ -423,7 +426,9 @@ export function OverviewCodingTasksCard({
           </p>
         </div>
         <NavLink
-          to={`/admin/plugins/${targetPlugin}?workspace=${workspaceId}#coding-tasks`}
+          to={workspacePath(workspaceId, `plugins/${targetPlugin}`, {
+            hash: "coding-tasks",
+          })}
           className="overview-inline-link"
         >
           View tasks
@@ -456,7 +461,9 @@ export function OverviewCodingTasksCard({
               <li key={task.id} className="overview-item-row">
                 <div className="overview-item-main">
                   <NavLink
-                    to={`/admin/plugins/${pluginSlug}?workspace=${workspaceId}#coding-tasks`}
+                    to={workspacePath(workspaceId, `plugins/${pluginSlug}`, {
+                      hash: "coding-tasks",
+                    })}
                     className="overview-item-title"
                   >
                     {task.title}
@@ -520,7 +527,7 @@ export function OverviewThreadsCard({
           </p>
         </div>
         <NavLink
-          to={`/admin/threads?workspace=${workspaceId}`}
+          to={workspacePath(workspaceId, "threads")}
           className="overview-inline-link"
         >
           View all
@@ -554,7 +561,10 @@ export function OverviewThreadsCard({
               <li key={thread.id} className="overview-item-row">
                 <div className="overview-item-main">
                   <NavLink
-                    to={`/admin/threads/${thread.id}?workspace=${workspaceId}`}
+                    to={workspacePath(
+                      workspaceId,
+                      `threads/${encodeURIComponent(thread.id)}`,
+                    )}
                     className="overview-item-title"
                   >
                     {thread.title}
@@ -620,13 +630,13 @@ export function OverviewMissionsAndAutomationsCard({
         </div>
         <div className="overview-head-links">
           <NavLink
-            to={`/admin/missions?workspace=${workspaceId}`}
+            to={workspacePath(workspaceId, "missions")}
             className="overview-inline-link"
           >
             Missions
           </NavLink>
           <NavLink
-            to={`/admin/workflows?workspace=${workspaceId}`}
+            to={workspacePath(workspaceId, "workflows")}
             className="overview-inline-link"
           >
             Workflows
@@ -666,7 +676,7 @@ export function OverviewMissionsAndAutomationsCard({
                     <li key={mission.id} className="overview-item-row">
                       <div className="overview-item-main">
                         <NavLink
-                          to={`/admin/missions?workspace=${workspaceId}`}
+                          to={workspacePath(workspaceId, "missions")}
                           className="overview-item-title"
                         >
                           {mission.goal}
@@ -711,7 +721,10 @@ export function OverviewMissionsAndAutomationsCard({
                     <li key={wf.id} className="overview-item-row">
                       <div className="overview-item-main">
                         <NavLink
-                          to={`/admin/workflows/${wf.id}?workspace=${workspaceId}`}
+                          to={workspacePath(
+                            workspaceId,
+                            `workflows/${encodeURIComponent(wf.id)}`,
+                          )}
                           className="overview-item-title"
                         >
                           {wf.name}
@@ -792,7 +805,7 @@ export function OverviewCapabilitiesCard({
         <div className="overview-kv-row">
           <dt>Active skills</dt>
           <dd>
-            <NavLink to={`/admin/skills?workspace=${workspaceId}`}>
+            <NavLink to={workspacePath(workspaceId, "skills")}>
               {setup.enabledSkills}{" "}
               {setup.enabledSkills === 1 ? "skill" : "skills"}
             </NavLink>
@@ -805,7 +818,7 @@ export function OverviewCapabilitiesCard({
             plugin.path && operator ? (
               <NavLink
                 key={plugin.id}
-                to={`${plugin.path}?workspace=${workspaceId}`}
+                to={workspacePath(workspaceId, plugin.path)}
                 className="pill overview-plugin-pill"
               >
                 {plugin.label}

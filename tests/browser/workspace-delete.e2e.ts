@@ -221,7 +221,7 @@ for (const width of [1280, 390]) {
 
     // Switches to remaining workspace overview
     await expect(page).toHaveURL(
-      new RegExp(`/admin/overview\\?workspace=${secondaryId}`),
+      new RegExp(`/admin/workspaces/${secondaryId}/overview$`),
     );
     if (width <= 800) {
       await page.getByRole("button", { name: "Open navigation" }).click();

@@ -364,7 +364,7 @@ const url = process.env.TEST_DATABASE_URL;
       `/api/admin/github/app/callback?state=${state}&code=fixture-manifest-code`,
     );
     expect(callback.headers.get("location")).toBe(
-      `/admin/plugins?workspace=${id}&github=app-created`,
+      `/admin/workspaces/${id}/plugins?github=app-created`,
     );
     expect(callback.headers.get("referrer-policy")).toBe("no-referrer");
     await expect(
@@ -440,6 +440,35 @@ const url = process.env.TEST_DATABASE_URL;
     );
     expect(exchangeRedirect).toBe(`${origin}/api/admin/github/callback`);
     expect((await service.view(admin, id, hash(auth.raw))).pending).toBe(true);
+  });
+  test("popup GitHub registration callbacks redirect to the popup completion route", async () => {
+    const failed = await request(`${endpoint()}/register`, "POST", {
+      ...input,
+      source: "popup",
+    });
+    expect(failed.status).toBe(200);
+    const failedResult = await failed.json();
+    expect(stateOf(failedResult).startsWith("popup_")).toBe(true);
+    const failedCallback = await request(
+      `/api/admin/github/app/callback?state=${stateOf(failedResult)}&code=invalid-code`,
+    );
+    expect(failedCallback.headers.get("location")).toBe(
+      "/admin/github-popup?github=registration-failed",
+    );
+
+    const registration = await request(`${endpoint()}/register`, "POST", {
+      ...input,
+      source: "popup",
+    });
+    expect(registration.status).toBe(200);
+    const result = await registration.json();
+    expect(stateOf(result).startsWith("popup_")).toBe(true);
+    const created = await request(
+      `/api/admin/github/app/callback?state=${stateOf(result)}&code=fixture-manifest-code`,
+    );
+    expect(created.headers.get("location")).toBe(
+      `/admin/github-popup?workspace=${id}&github=app-created`,
+    );
   });
   test("expired, cancelled, logged-out and deleted-workspace callbacks never exchange credentials", async () => {
     let state = stateOf(await start());

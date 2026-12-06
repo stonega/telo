@@ -16,6 +16,7 @@ import {
 import { repositoryAutomationRuleSchema } from "../../review-bot/config.ts";
 import { updateRepositoryAutomationRule } from "../../review-bot/service.ts";
 import { hash } from "../../setup/credentials.ts";
+import { workspacePath } from "../paths.ts";
 import { deploymentOrigin } from "../site.ts";
 import {
   type AdminEnv,
@@ -34,6 +35,7 @@ export function githubRoutes(deps: AdminRouteDeps) {
   app.get("/api/admin/github/app/callback", async (c) => {
     c.header("Referrer-Policy", "no-referrer");
     let fromSetup = false;
+    let fromPopup = false;
     try {
       const input = z
         .object({
@@ -42,6 +44,7 @@ export function githubRoutes(deps: AdminRouteDeps) {
         })
         .parse(c.req.query());
       fromSetup = input.state.startsWith("setup_");
+      fromPopup = input.state.startsWith("popup_");
       const id = await github.registrationResult(
         c.get("session").admin,
         hash(sessionCookieValue(c) ?? ""),
@@ -51,13 +54,19 @@ export function githubRoutes(deps: AdminRouteDeps) {
       return c.redirect(
         fromSetup
           ? `/setup?step=github&workspace=${id}&github=app-created`
-          : `/admin/plugins?workspace=${id}&github=app-created`,
+          : fromPopup
+            ? `/admin/github-popup?workspace=${id}&github=app-created`
+            : workspacePath(id, "plugins", {
+                query: { github: "app-created" },
+              }),
       );
     } catch {
       return c.redirect(
         fromSetup
           ? "/setup?step=github&github=registration-failed"
-          : "/admin/plugins?github=registration-failed",
+          : fromPopup
+            ? "/admin/github-popup?github=registration-failed"
+            : "/admin/plugins?github=registration-failed",
       );
     }
   });
@@ -100,7 +109,7 @@ export function githubRoutes(deps: AdminRouteDeps) {
       return c.redirect(
         fromSetup
           ? `/setup?step=github&workspace=${id}&github=authorized`
-          : `/admin/plugins?workspace=${id}&github=authorized`,
+          : workspacePath(id, "plugins", { query: { github: "authorized" } }),
       );
     } catch {
       return c.redirect(

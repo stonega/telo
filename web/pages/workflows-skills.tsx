@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ChevronLeft, Search, SquareTopDown } from "reicon-react";
+import { workspacePath } from "../../src/admin/paths.ts";
 import type {
   WorkflowCollection,
   WorkflowDetail,
@@ -45,10 +46,12 @@ export function WorkflowsPage({
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const backParams = new URLSearchParams(params);
-  backParams.set("workspace", id);
-  const listUrl = `/admin/workflows?${backParams.toString()}`;
+  backParams.delete("workspace");
+  const listUrl = workspacePath(id, "workflows", { query: backParams });
   const detailUrl = (workflow: string) =>
-    `/admin/workflows/${encodeURIComponent(workflow)}?${backParams.toString()}`;
+    workspacePath(id, `workflows/${encodeURIComponent(workflow)}`, {
+      query: backParams,
+    });
   const {
     data: response,
     error,

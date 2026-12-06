@@ -846,7 +846,7 @@ const url = process.env.TEST_DATABASE_URL;
       );
       expect(callback.status).toBe(302);
       expect(callback.headers.get("location")).toBe(
-        `/admin/plugins/cloudflare?workspace=${f.w.id}&cloudflare=connected`,
+        `/admin/workspaces/${f.w.id}/plugins/cloudflare?cloudflare=connected`,
       );
       expect(callback.headers.get("referrer-policy")).toBe("no-referrer");
       expect(callback.headers.get("cache-control")).toBe("no-store");

@@ -52,7 +52,9 @@ async function fixture(page: Page) {
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/workspaces/${w.id}/overview$`),
+  );
   await expect(
     page.getByRole("heading", { name: "Your team, in view", exact: true }),
   ).toBeVisible();
@@ -1378,7 +1380,9 @@ for (const width of [1280, 390]) {
       fullPage: true,
     });
     releaseConnection();
-    await expect(page).toHaveURL(new RegExp(`/admin\\?workspace=${w.id}$`));
+    await expect(page).toHaveURL(
+      new RegExp(`/admin/workspaces/${w.id}/overview$`),
+    );
     await expect(
       page.getByRole("heading", { name: "Your team, in view", exact: true }),
     ).toBeVisible();

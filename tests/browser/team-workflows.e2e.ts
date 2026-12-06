@@ -524,7 +524,7 @@ test("workflow cards link to readable details with local times and retain list p
     .click();
   await expect(page).toHaveURL(
     new RegExp(
-      `/admin/workflows/repository-report\\?workspace=${f.w.id}&offset=100`,
+      `/admin/workspaces/${f.w.id}/workflows/repository-report\\?offset=100`,
     ),
   );
   await expect(
@@ -559,7 +559,7 @@ test("workflow cards link to readable details with local times and retain list p
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("link", { name: "Back to Workflows" }).click();
   await expect(page).toHaveURL(
-    `/admin/workflows?workspace=${f.w.id}&offset=100`,
+    `/admin/workspaces/${f.w.id}/workflows?offset=100`,
   );
   await page.screenshot({
     path: "test-results/workflow-list-mobile.png",
@@ -570,7 +570,7 @@ test("workflow cards link to readable details with local times and retain list p
     .click();
   await page.getByRole("button", { name: "delete", exact: true }).click();
   await expect(page).toHaveURL(
-    `/admin/workflows?workspace=${f.w.id}&offset=100`,
+    `/admin/workspaces/${f.w.id}/workflows?offset=100`,
   );
   await expect(page.getByText("No scheduled workflows yet.")).toBeVisible();
 });

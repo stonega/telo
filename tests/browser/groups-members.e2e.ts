@@ -178,7 +178,7 @@ for (const width of [1280, 390]) {
         `/admin/chats?workspace=${workspace}&offset=100&source=legacy`,
       );
       await expect(page).toHaveURL(
-        `/admin/members?workspace=${workspace}&offset=100&source=legacy`,
+        `/admin/workspaces/${workspace}/members?offset=100&source=legacy`,
       );
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         "Groups & Members",
@@ -351,7 +351,7 @@ for (const width of [1280, 390]) {
       await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
       await page.goto(`/admin/access-policy?workspace=${other}&offset=100`);
       await expect(page).toHaveURL(
-        `/admin/members?workspace=${other}&offset=100`,
+        `/admin/workspaces/${other}/members?offset=100`,
       );
       await expect(groups).toContainText("No group linked");
       await expect(groups).not.toContainText("Design team");

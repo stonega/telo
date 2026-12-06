@@ -9,8 +9,8 @@ const threadId = "ec6c2304-061b-4271-9988-c71e56dce8ed";
 const runId = "5f6f6dbf-25df-4a05-8d75-f2669c35572f";
 const missingId = "93a458e2-f3a4-4b5b-8b21-51453078a7be";
 const base = `/api/admin/workspaces/${workspaceId}`;
-const listUrl = `/admin/threads?workspace=${workspaceId}&offset=0`;
-const detailUrl = `/admin/threads/${threadId}?workspace=${workspaceId}&listOffset=0`;
+const listUrl = `/admin/workspaces/${workspaceId}/threads?offset=0`;
+const detailUrl = `/admin/workspaces/${workspaceId}/threads/${threadId}?listOffset=0`;
 const alice = { id: "101", name: "Alice Stone", username: "alice" };
 const bob = { id: "202", name: "Bob Chen", username: "bob" };
 const thread: ThreadSummary = {
@@ -284,7 +284,7 @@ for (const width of [1280, 390]) {
       .click();
     await page.getByRole("link", { name: "Back to Threads" }).click();
     await expect(page).toHaveURL(
-      `/admin/threads?workspace=${workspaceId}&offset=25`,
+      `/admin/workspaces/${workspaceId}/threads?offset=25`,
     );
     await expect(
       page.getByRole("navigation", { name: "Pagination" }),
@@ -461,7 +461,7 @@ test("thread request pages preserve chronology and totals while keeping parent p
     "Request 27",
   ]);
   await expect(page).toHaveURL(
-    `/admin/threads/${threadId}?workspace=${workspaceId}&offset=25&listOffset=25`,
+    `/admin/workspaces/${workspaceId}/threads/${threadId}?offset=25&listOffset=25`,
   );
 });
 
@@ -491,7 +491,7 @@ test("legacy run-list links redirect to Threads and unknown Telegram profiles re
   });
   await page.goto(`/admin/runs?workspace=${workspaceId}&offset=25`);
   await expect(page).toHaveURL(
-    `/admin/threads?workspace=${workspaceId}&offset=25`,
+    `/admin/workspaces/${workspaceId}/threads?offset=25`,
   );
   await expect(page.locator(".thread-card")).toContainText("Private chat");
   await expect(page.locator(".thread-card")).toContainText("Telegram user");

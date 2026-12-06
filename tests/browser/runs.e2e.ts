@@ -4,8 +4,8 @@ const workspaceId = "d2ce2eab-3b09-4e8e-858e-75c20d832517";
 const runId = "5f6f6dbf-25df-4a05-8d75-f2669c35572f";
 const missingRunId = "93a458e2-f3a4-4b5b-8b21-51453078a7be";
 const endpoint = `/api/admin/workspaces/${workspaceId}/runs`;
-const listUrl = `/admin/threads?workspace=${workspaceId}&offset=100`;
-const detailUrl = `/admin/runs/${runId}?workspace=${workspaceId}&offset=100`;
+const listUrl = `/admin/workspaces/${workspaceId}/threads?offset=100`;
+const detailUrl = `/admin/workspaces/${workspaceId}/runs/${runId}?offset=100`;
 const run = {
   id: runId,
   actor: "101",

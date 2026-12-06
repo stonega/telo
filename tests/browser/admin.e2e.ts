@@ -252,7 +252,7 @@ test.describe
       });
       await expect(botDialog).toBeVisible();
       await expect(botDialog).toContainText("Current bot: @fixture_bot");
-      await expect(page).toHaveURL(/\/admin\/?$/);
+      await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/overview$/);
       const replacementToken = botDialog.getByLabel("New bot token");
       await expect(replacementToken).toHaveAttribute("type", "text");
       await expect(replacementToken).toHaveValue("");
@@ -301,7 +301,7 @@ test.describe
       await expect(botDialog).toHaveCount(0);
       await expect(page.getByText("Telegram bot token saved.")).toBeVisible();
       await expect(botCard).toContainText("@fixture_bot");
-      await expect(page).toHaveURL(/\/admin\/?$/);
+      await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/overview$/);
       await botCard.getByRole("button", { name: "Manage bot" }).click();
       await expect(
         page
@@ -1076,7 +1076,9 @@ test.describe
       await page.goto(
         `/admin/plugins/market/pi-web-access${new URL(page.url()).search}`,
       );
-      await expect(page).toHaveURL(/\/admin\/plugins\/market\/pi-web-access/);
+      await expect(page).toHaveURL(
+        /\/admin\/workspaces\/[^/]+\/plugins\/market\/pi-web-access/,
+      );
       await expect(page.locator(".plugin-back-link svg")).toBeVisible();
       await expect(
         page.getByText("Not installed or compatibility checked"),
@@ -1415,7 +1417,7 @@ test.describe
       expect(credentialWrites).toBe(0);
       await page.getByRole("button", { name: "Finish later in admin" }).click();
       await expect(page).toHaveURL(
-        new RegExp(`/admin\\?workspace=${secondId}`),
+        new RegExp(`/admin/workspaces/${secondId}/overview$`),
       );
       const telegram = page.getByRole("region", {
         name: "Telegram bot",
@@ -1669,9 +1671,9 @@ test.describe
         path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/github-create-desktop.png`,
         fullPage: true,
       });
-      await page.route(
-        "https://github.com/settings/apps/new**",
-        async (route) => {
+      await page
+        .context()
+        .route("https://github.com/settings/apps/new**", async (route) => {
           expect(route.request().method()).toBe("POST");
           const manifest = JSON.parse(
             new URLSearchParams(route.request().postData() ?? "").get(
@@ -1711,16 +1713,24 @@ test.describe
             status: 303,
             headers: { location: callback.href },
           });
-        },
-      );
+        });
+      const popupPromise = page.waitForEvent("popup");
       await page
         .getByRole("dialog", { name: "Create GitHub App", exact: true })
         .getByRole("button", { name: "Continue to GitHub", exact: true })
         .click();
-      await expect(page).toHaveURL(
-        new RegExp(`workspace=${workspaceId}&github=app-created`),
-      );
+      const popup = await popupPromise;
+      await popup.waitForEvent("close");
+      await expect(page).toHaveURL(overviewUrl);
+      await expect(
+        page.getByRole("dialog", { name: "Create GitHub App", exact: true }),
+      ).toHaveCount(0);
       await expect(manage).toBeVisible();
+      await expect(
+        manage.getByText(
+          "GitHub App created. Install it on the repositories you need, then connect this workspace.",
+        ),
+      ).toBeVisible();
       await expect(
         manage.getByRole("button", { name: "Connect GitHub", exact: true }),
       ).toBeEnabled();
@@ -1737,6 +1747,10 @@ test.describe
         manage.getByRole("button", { name: "Create GitHub App", exact: true }),
       ).toHaveCount(0);
       await page.reload();
+      await page
+        .getByRole("region", { name: "GitHub" })
+        .getByRole("button", { name: "Manage GitHub" })
+        .click();
       await expect(
         manage.getByRole("button", { name: "Connect GitHub", exact: true }),
       ).toBeEnabled();
@@ -1786,9 +1800,10 @@ test.describe
       await expect(secondDialog).toContainText(
         "This App will belong only to this workspace.",
       );
-      await page.route(
-        "https://github.com/settings/apps/new**",
-        async (route) => {
+      await page.context().unroute("https://github.com/settings/apps/new**");
+      await page
+        .context()
+        .route("https://github.com/settings/apps/new**", async (route) => {
           const url = new URL(route.request().url());
           const manifest = JSON.parse(
             new URLSearchParams(route.request().postData() ?? "").get(
@@ -1805,18 +1820,20 @@ test.describe
             status: 302,
             headers: { location: callback.href },
           });
-        },
-      );
+        });
+      const secondPopupPromise = page.waitForEvent("popup");
       await secondDialog
         .getByRole("button", { name: "Continue to GitHub", exact: true })
         .click();
+      const secondPopup = await secondPopupPromise;
+      await secondPopup.waitForEvent("close");
       await expect(
         manage.getByText("telo-fixture-2", { exact: true }),
       ).toBeVisible();
       await expect(
         manage.getByRole("button", { name: "Connect GitHub", exact: true }),
       ).toBeEnabled();
-      await page.unroute("https://github.com/settings/apps/new**");
+      await page.context().unroute("https://github.com/settings/apps/new**");
     });
     test("GitHub App authorization connects selected repositories to the returning workspace", async ({
       page,
@@ -1858,7 +1875,9 @@ test.describe
       await manage
         .getByRole("button", { name: "Connect GitHub", exact: true })
         .click();
-      await expect(page).toHaveURL(new RegExp(`workspace=${workspaceId}`));
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${workspaceId}/plugins`),
+      );
       await expect(
         manage.getByText("Choose repositories for this workspace"),
       ).toBeVisible();
@@ -2139,7 +2158,9 @@ test.describe
           .getByRole("button"),
       ).toHaveCount(4);
       await page.getByRole("button", { name: "Connect GitHub" }).click();
-      await expect(page).toHaveURL(new RegExp(`/admin\\?workspace=${other}$`));
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${other}/overview$`),
+      );
       await expect(
         page.getByRole("dialog", { name: "Welcome to Telo" }),
       ).toHaveCount(0);
@@ -2564,7 +2585,7 @@ test.describe
         ).toHaveCount(0);
         await page.goto(`/admin/access-policy?workspace=${workspaceId}`);
         await expect(page).toHaveURL(
-          new RegExp(`/admin/members\\?workspace=${workspaceId}`),
+          new RegExp(`/admin/workspaces/${workspaceId}/members$`),
         );
         await expect(
           page.getByRole("heading", { name: "Groups & Members", exact: true }),

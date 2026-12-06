@@ -333,7 +333,7 @@ test("reviewed rollback requires consent, disables the version and removal retur
   await remove
     .getByRole("button", { name: "Remove plugin", exact: true })
     .click();
-  await expect(page).toHaveURL(/admin\/plugins\?workspace=/);
+  await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/plugins$/);
   await expect(
     page.getByRole("link", { name: "Open Word count", exact: true }),
   ).toHaveCount(0);

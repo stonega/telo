@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { workspacePath } from "../src/admin/paths.ts";
 import type { GitHubRepository } from "../src/github/app.ts";
 import type { GitHubPage } from "../src/github/config.ts";
 import type { NotificationEvent } from "../src/github/notifications.ts";
@@ -10,6 +11,7 @@ import type {
 } from "../src/review-bot/config.ts";
 import {
   GitHubRegistration,
+  type GitHubRegistrationStatus,
   submitGitHubManifest,
 } from "./github-registration.tsx";
 import { IconButton } from "./icon-button.tsx";
@@ -229,7 +231,7 @@ export function GitHubSetup({
         </p>
       )}
       {needsInstallationSelection && (
-        <a href={`/admin/plugins?workspace=${workspaceId}`}>
+        <a href={workspacePath(workspaceId, "plugins")}>
           Choose an account in Plugins
         </a>
       )}
@@ -268,6 +270,9 @@ export function GitHubConnection({
   const [data, setData] = useState<GitHubPage>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [registrationStatus, setRegistrationStatus] = useState<
+    GitHubRegistrationStatus | ""
+  >("");
   const [syncNotice, setSyncNotice] = useState("");
   const [installation, setInstallation] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -307,6 +312,7 @@ export function GitHubConnection({
     onClose?.();
     setShowAllRepositories(false);
     setSyncNotice("");
+    setRegistrationStatus("");
     if (params.has("github")) {
       const next = new URLSearchParams(params);
       next.delete("github");
@@ -337,6 +343,7 @@ export function GitHubConnection({
     setError("");
     setRefreshError("");
     setSyncNotice("");
+    setRegistrationStatus("");
     setInstallation("");
     setRepositories([]);
     setSelected([]);
@@ -555,7 +562,8 @@ export function GitHubConnection({
                 {syncNotice}
               </p>
             )}
-            {params.get("github") === "registration-failed" && (
+            {(registrationStatus === "registration-failed" ||
+              params.get("github") === "registration-failed") && (
               <p className="notice" role="alert">
                 GitHub App setup did not complete. Reload the page to check
                 whether an App is already configured. If GitHub created an App
@@ -563,12 +571,14 @@ export function GitHubConnection({
                 retrying, or configure it manually.
               </p>
             )}
-            {params.get("github") === "app-created" && data?.configured && (
-              <p role="status">
-                GitHub App created. Install it on the repositories you need,
-                then connect this workspace.
-              </p>
-            )}
+            {(registrationStatus === "app-created" ||
+              params.get("github") === "app-created") &&
+              data?.configured && (
+                <p role="status">
+                  GitHub App created. Install it on the repositories you need,
+                  then connect this workspace.
+                </p>
+              )}
             {!data && !error && !refreshError && (
               <SkeletonRows label="GitHub connection" rows={2} />
             )}
@@ -576,7 +586,15 @@ export function GitHubConnection({
               <GitHubRegistration
                 request={request}
                 endpoint={endpoint}
+                workspaceId={workspaceId}
                 onError={(error) => setError(explain(error))}
+                onRegistered={(status) => {
+                  setRegistrationStatus(status);
+                  if (status === "app-created") {
+                    void load();
+                    onUpdated?.();
+                  }
+                }}
                 source={source}
                 dedicatedApp={data.dedicatedApp}
               />

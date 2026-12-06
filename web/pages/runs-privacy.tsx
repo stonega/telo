@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ChevronLeft } from "reicon-react";
+import { workspacePath } from "../../src/admin/paths.ts";
 import { runMessageEntries } from "../../src/admin/run-statistics.ts";
 import type {
   ThreadDetail,
@@ -121,7 +122,9 @@ function ThreadListPage({ id, offset }: { id: string; offset: number }) {
         <Link
           className="run-card thread-card"
           key={thread.id}
-          to={`/admin/threads/${encodeURIComponent(thread.id)}?${new URLSearchParams({ workspace: id, listOffset: String(offset) })}`}
+          to={workspacePath(id, `threads/${encodeURIComponent(thread.id)}`, {
+            query: { listOffset: String(offset) },
+          })}
         >
           <span className="run-card-heading">
             <span className="run-card-title">{thread.title}</span>
@@ -180,7 +183,9 @@ function ThreadDetailPage({
       <p>
         <Link
           className="page-back-link"
-          to={`/admin/threads?${new URLSearchParams({ workspace: id, offset: String(listOffset) })}`}
+          to={workspacePath(id, "threads", {
+            query: { offset: String(listOffset) },
+          })}
         >
           <ChevronLeft
             size={18}
@@ -300,7 +305,13 @@ function ThreadDetailPage({
                         {turn.status.replaceAll("_", " ")}
                       </span>
                       <Link
-                        to={`/admin/runs/${turn.id}?${new URLSearchParams({ workspace: id, thread: threadId, threadOffset: String(offset), listOffset: String(listOffset) })}`}
+                        to={workspacePath(id, `runs/${turn.id}`, {
+                          query: {
+                            thread: threadId,
+                            threadOffset: String(offset),
+                            listOffset: String(listOffset),
+                          },
+                        })}
                       >
                         Run details
                       </Link>
@@ -323,7 +334,7 @@ export function RunDetailRoute({ id }: { id: string }) {
 function RunDetailPage({ id, runId }: { id: string; runId: string }) {
   const [params] = useSearchParams();
   const backParams = new URLSearchParams(params);
-  backParams.set("workspace", id);
+  backParams.delete("workspace");
   const { data, error, reload, loading } = useData<{
     mode: "member" | "operator";
     threadId?: string;
@@ -332,7 +343,6 @@ function RunDetailPage({ id, runId }: { id: string; runId: string }) {
   const run = data?.run;
   const threadId = data?.threadId ?? params.get("thread");
   const threadParams = new URLSearchParams({
-    workspace: id,
     offset: params.get("threadOffset") ?? "0",
     listOffset: params.get("listOffset") ?? params.get("offset") ?? "0",
   });
@@ -343,8 +353,10 @@ function RunDetailPage({ id, runId }: { id: string; runId: string }) {
           className="page-back-link"
           to={
             threadId
-              ? `/admin/threads/${encodeURIComponent(threadId)}?${threadParams.toString()}`
-              : `/admin/threads?${backParams.toString()}`
+              ? workspacePath(id, `threads/${encodeURIComponent(threadId)}`, {
+                  query: threadParams,
+                })
+              : workspacePath(id, "threads", { query: backParams })
           }
         >
           <ChevronLeft

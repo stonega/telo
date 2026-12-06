@@ -303,7 +303,7 @@ for (const width of [1280, 390]) {
     // Legacy /admin/plugins/transcription redirects to /admin/model
     await page.goto(`/admin/plugins/transcription?workspace=${workspace}`);
     await expect(page).toHaveURL(
-      new RegExp(`/admin/model\\?workspace=${workspace}`),
+      new RegExp(`/admin/workspaces/${workspace}/model$`),
     );
   });
 }

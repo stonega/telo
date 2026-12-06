@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { useNavigate, useParams } from "react-router";
+import { workspacePath } from "../src/admin/paths.ts";
 import type { Capability, Json, JsonObject } from "../src/plugins/contract.ts";
 import type { DataSchema } from "../src/plugins/json-schema.ts";
 import type {
@@ -739,7 +740,7 @@ export function PackageDetail({
   const navigate = useNavigate();
   const notify = useToast();
   const base = `/api/admin/workspaces/${workspaceId}/plugin-packages`;
-  const back = `/admin/plugins?workspace=${encodeURIComponent(workspaceId)}`;
+  const back = workspacePath(workspaceId, "plugins");
   const [data, setData] = useState<PackageCatalog>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
