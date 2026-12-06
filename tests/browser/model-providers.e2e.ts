@@ -1418,9 +1418,26 @@ for (const width of [1280, 390]) {
     );
     await page.goto(`/admin/plugins?workspace=${w.id}&github=new`);
     const manage = page.getByRole("dialog", { name: "Manage GitHub" });
-    await manage
-      .getByRole("button", { name: "Create GitHub App", exact: true })
-      .click();
+    const createApp = manage.getByRole("button", {
+      name: "Create GitHub App",
+      exact: true,
+    });
+    await expect(createApp).toBeVisible();
+    await expect(createApp).toHaveText("New");
+    await expect(createApp.locator("svg")).toHaveCount(1);
+    const [manageBox, createAppBox] = await Promise.all([
+      manage.boundingBox(),
+      createApp.boundingBox(),
+    ]);
+    expect(manageBox && createAppBox).toBeTruthy();
+    if (manageBox && createAppBox) {
+      expect(createAppBox.width).toBeLessThan(manageBox.width / 2);
+    }
+    await page.screenshot({
+      path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/manage-github-new-button-${width}.png`,
+      fullPage: true,
+    });
+    await createApp.click();
     const editor = page.getByRole("dialog", {
       name: "Create GitHub App",
       exact: true,

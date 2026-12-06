@@ -1599,9 +1599,21 @@ test.describe
         .click();
       await expect(page).toHaveURL(overviewUrl);
       await expect(manage).toBeVisible();
-      await expect(
-        manage.getByRole("button", { name: "Create GitHub App" }),
-      ).toBeVisible();
+      const createAppButton = manage.getByRole("button", {
+        name: "Create GitHub App",
+        exact: true,
+      });
+      await expect(createAppButton).toBeVisible();
+      await expect(createAppButton).toHaveText("New");
+      await expect(createAppButton.locator("svg")).toHaveCount(1);
+      const [dialogBox, buttonBox] = await Promise.all([
+        manage.boundingBox(),
+        createAppButton.boundingBox(),
+      ]);
+      expect(dialogBox && buttonBox).toBeTruthy();
+      if (dialogBox && buttonBox) {
+        expect(buttonBox.width).toBeLessThan(dialogBox.width / 2);
+      }
       await page.keyboard.press("Escape");
       await expect(manage).toHaveCount(0);
       await expect(page).toHaveURL(overviewUrl);

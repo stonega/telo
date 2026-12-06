@@ -62,6 +62,7 @@ export function GitHubRegistration({
         <IconButton
           icon="add"
           label="Create GitHub App"
+          showLabel
           onClick={openCreation}
         />
       )}

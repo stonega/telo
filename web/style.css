@@ -1518,7 +1518,8 @@ button.github-repository-more:hover:not(:disabled) {
 .run-card-heading .pill {
   flex: 0 0 auto;
 }
-.github-details > .pill {
+.github-details > .pill,
+.github-details > .icon-button {
   justify-self: start;
 }
 .steps {
