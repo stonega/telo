@@ -6,6 +6,7 @@ import { runAllowed } from "../workspaces/policy.ts";
 import { type TaskExchange, taskMessage } from "./conversation.ts";
 import { type DevelopmentTask, developmentStopped } from "./development.ts";
 import { trackTaskMemory } from "./memory.ts";
+import { pendingExchangeCondition } from "./polling.ts";
 import { taskSave } from "./task-store.ts";
 import { checkDevelopment } from "./tasks.ts";
 
@@ -16,7 +17,7 @@ export async function taskExchanges(
 ): Promise<TaskExchange[]> {
   return (
     await sql.query(
-      "SELECT data FROM coding_task_events WHERE workspace_id=$1 AND task_id=$2 AND id LIKE 'conversation:message:%' AND (NOT $3::boolean OR data->>'state' NOT IN ('answered','unknown','cancelled') OR data->>'cleanup'='true') ORDER BY created_at,id LIMIT 100",
+      `SELECT data FROM coding_task_events WHERE workspace_id=$1 AND task_id=$2 AND id LIKE 'conversation:message:%' AND (NOT $3::boolean OR ${pendingExchangeCondition}) ORDER BY created_at,id LIMIT 100`,
       [task.workspaceId, task.id, pendingOnly],
     )
   ).rows.map((r) => r.data);

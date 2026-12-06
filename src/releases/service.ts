@@ -5,8 +5,10 @@ import {
   releaseFlagAuthorized,
   releaseVersionAuthorized,
 } from "../coding/objective.ts";
+import { releaseWorkDue } from "../coding/polling.ts";
 import {
   taskEvent,
+  taskFind,
   taskGet,
   taskInputs,
   taskSave,
@@ -53,23 +55,8 @@ export class RepositoryReleases {
   async advance(workspaceId: string, taskId: string, guard: Guard) {
     const lease = randomUUID();
     const task = await this.store.change(workspaceId, async (w, sql) => {
-      const t = await taskGet(sql, workspaceId, taskId);
-      if (
-        t.objective?.kind !== "release" ||
-        !t.release ||
-        !t.release.publishAuthorized ||
-        t.state !== "review" ||
-        t.revision !== t.release.revision ||
-        t.cleanupAttemptId ||
-        t.attemptId ||
-        t.release.state === "published" ||
-        t.release.state === "blocked" ||
-        t.cancelRequested ||
-        t.contentRemoved ||
-        Date.parse(t.release.nextPollAt ?? "1970-01-01") > Date.now() ||
-        Date.parse(t.leaseUntil ?? "1970-01-01") > Date.now()
-      )
-        return;
+      const t = await taskFind(sql, workspaceId, taskId, true);
+      if (!t?.release || !releaseWorkDue(t, Date.now())) return;
       try {
         await guard(w, sql, t);
       } catch {

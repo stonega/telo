@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { transaction } from "../db/pool.ts";
 import type { Store } from "../db/repositories.ts";
 import { Fault, requireThat, type Workspace } from "../domain.ts";
 import { PublicGitHubRepositories } from "../github/public-repositories.ts";
@@ -22,11 +23,12 @@ import {
   verifyDevelopmentGitHubInputs,
 } from "./input-sources.ts";
 import type { LocalRunner, LocalStart, LocalStatus } from "./local/protocol.ts";
+import { pollDelayed } from "./polling.ts";
 import {
   referenceReadToken,
   requireCurrentPublicReferences,
 } from "./reference-sources.ts";
-import { taskGet, taskInputs, taskSave } from "./task-store.ts";
+import { taskFind, taskGet, taskInputs, taskSave } from "./task-store.ts";
 import { checkDevelopment, notifyDevelopment } from "./tasks.ts";
 import { captureRunnerStatus } from "./transcript-store.ts";
 
@@ -101,23 +103,25 @@ export class TaskConversationExecutor {
       },
       true,
     );
-    if (!messages.length) return;
-    for (const message of messages
-      .filter((m) => !finished(m) || m.cleanup)
-      .slice(0, 8))
+    const now = Date.now();
+    const due = messages
+      .filter((m) => !pollDelayed(m.leaseUntil, now))
+      .slice(0, 8);
+    if (!due.length) return;
+    for (const message of due)
       await this.advanceMessage(workspaceId, taskId, message.id);
-    if (messages.length)
-      await this.store.change(workspaceId, async (_w, sql) => {
-        const task = await taskGet(sql, workspaceId, taskId);
-        if (
-          !(await taskExchanges(sql, task)).some(
-            (m) => !finished(m) || m.cleanup,
-          )
-        ) {
-          task.conversationPending = false;
-          await taskSave(sql, task);
-        }
-      });
+    // This flag is only a hint. Reconcile it under the task lock without a
+    // workspace mutation or snapshot. Enqueue also takes this task lock.
+    await transaction(this.store.pool, async (sql) => {
+      const task = await taskFind(sql, workspaceId, taskId, true);
+      if (
+        !task?.conversationPending ||
+        (await taskExchanges(sql, task, true)).length
+      )
+        return;
+      task.conversationPending = false;
+      await taskSave(sql, task);
+    });
   }
   private async advanceMessage(
     workspaceId: string,
@@ -126,7 +130,8 @@ export class TaskConversationExecutor {
   ) {
     const lease = randomUUID();
     const claimed = await this.store.change(workspaceId, async (_w, sql) => {
-      const task = await taskGet(sql, workspaceId, taskId);
+      const task = await taskFind(sql, workspaceId, taskId, true);
+      if (!task || task.contentRemoved || task.memoryInvalidated) return;
       const message = (await taskExchanges(sql, task)).find(
         (m) => m.id === messageId,
       );

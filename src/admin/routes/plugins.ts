@@ -2,7 +2,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { browserPanelTask } from "../../browser/privacy.ts";
 import { cloudflareStateWorkspace } from "../../cloudflare/oauth.ts";
-import { developmentPullClosed } from "../../coding/development.ts";
+import {
+  type DevelopmentTask,
+  developmentPullClosed,
+} from "../../coding/development.ts";
+import { taskMemoryView } from "../../coding/memory.ts";
 import {
   antigravityView,
   codingView,
@@ -15,7 +19,7 @@ import {
   taskList,
   taskSave,
 } from "../../coding/task-store.ts";
-import { requireThat } from "../../domain.ts";
+import { requireThat, type Workspace } from "../../domain.ts";
 import { ObsidianService } from "../../obsidian/service.ts";
 import { packageFault } from "../../plugins/package-service.ts";
 import { hash } from "../../setup/credentials.ts";
@@ -27,6 +31,10 @@ import {
   sessionCookieValue,
   validId,
 } from "./shared.ts";
+
+function panelTask(workspace: Workspace, task: DevelopmentTask) {
+  return browserPanelTask(taskMemoryView(workspace, task));
+}
 
 export function pluginRoutes(deps: AdminRouteDeps) {
   const { store, setup, plugins, github, encryptionKey, deviceAuth, review } =
@@ -97,7 +105,7 @@ export function pluginRoutes(deps: AdminRouteDeps) {
       )
     )
       .filter((t) => !t.payload.engine || t.payload.engine === "codex")
-      .map(browserPanelTask);
+      .map((t) => panelTask(workspace, t));
     if (deviceAuth)
       try {
         page.deviceAuth = await deviceAuth.deviceStatus(id);
@@ -110,15 +118,15 @@ export function pluginRoutes(deps: AdminRouteDeps) {
   app.put("/api/admin/workspaces/:id/plugins/coding", async (c) => {
     const input = await c.req.json();
     const id = validId(c.req.param("id"));
-    const page = await store.change(id, async (w) => {
+    const { page, workspace } = await store.change(id, async (w) => {
       const page = saveCoding(w, c.get("session").admin, input, encryptionKey);
       if (page.settings.model)
         await setup.models.selected(w, page.settings.model);
-      return page;
+      return { page, workspace: w };
     });
     page.tasks = (await taskList(store.pool, id))
       .filter((t) => !t.payload.engine || t.payload.engine === "codex")
-      .map(browserPanelTask);
+      .map((t) => panelTask(workspace, t));
     if (deviceAuth)
       try {
         page.deviceAuth = await deviceAuth.deviceStatus(id);
@@ -149,7 +157,7 @@ export function pluginRoutes(deps: AdminRouteDeps) {
       )
     )
       .filter((t) => t.payload.engine === "antigravity")
-      .map(browserPanelTask);
+      .map((t) => panelTask(workspace, t));
     if (deviceAuth?.antigravityStatus)
       try {
         page.oauthAuth = await deviceAuth.antigravityStatus(id);
@@ -162,12 +170,13 @@ export function pluginRoutes(deps: AdminRouteDeps) {
   app.put("/api/admin/workspaces/:id/plugins/antigravity", async (c) => {
     const input = await c.req.json();
     const id = validId(c.req.param("id"));
-    const page = await store.change(id, async (w) =>
-      saveAntigravity(w, c.get("session").admin, input, encryptionKey),
-    );
+    const { page, workspace } = await store.change(id, (w) => ({
+      page: saveAntigravity(w, c.get("session").admin, input, encryptionKey),
+      workspace: w,
+    }));
     page.tasks = (await taskList(store.pool, id))
       .filter((t) => t.payload.engine === "antigravity")
-      .map(browserPanelTask);
+      .map((t) => panelTask(workspace, t));
     if (deviceAuth?.antigravityStatus)
       try {
         page.oauthAuth = await deviceAuth.antigravityStatus(id);
@@ -229,15 +238,18 @@ export function pluginRoutes(deps: AdminRouteDeps) {
         .strict()
         .parse(await c.req.json());
       const status = await deviceAuth.antigravityComplete(id, code);
-      const updated = await store.change(id, (w) => {
+      const { updated, workspace } = await store.change(id, (w) => {
         antigravityView(w, c.get("session").admin);
         audit(w, c.get("session").admin.id, "antigravity.oauth_connected", id);
-        return antigravityView(w, c.get("session").admin);
+        return {
+          updated: antigravityView(w, c.get("session").admin),
+          workspace: w,
+        };
       });
       updated.oauthAuth = status;
       updated.tasks = (await taskList(store.pool, id))
         .filter((t) => t.payload.engine === "antigravity")
-        .map(browserPanelTask);
+        .map((t) => panelTask(workspace, t));
       return c.json(updated);
     },
   );
@@ -252,16 +264,19 @@ export function pluginRoutes(deps: AdminRouteDeps) {
         409,
       );
       const status = await deviceAuth.antigravityLogout(id);
-      const page = await store.change(id, (w) => {
+      const { page, workspace } = await store.change(id, (w) => {
         antigravityView(w, c.get("session").admin);
         if (w.antigravity) w.antigravity.revision++;
         audit(w, c.get("session").admin.id, "antigravity.oauth_logged_out", id);
-        return antigravityView(w, c.get("session").admin);
+        return {
+          page: antigravityView(w, c.get("session").admin),
+          workspace: w,
+        };
       });
       page.oauthAuth = status;
       page.tasks = (await taskList(store.pool, id))
         .filter((t) => t.payload.engine === "antigravity")
-        .map(browserPanelTask);
+        .map((t) => panelTask(workspace, t));
       return c.json(page);
     },
   );
@@ -325,15 +340,17 @@ export function pluginRoutes(deps: AdminRouteDeps) {
       codingView(await store.read(id), c.get("session").admin);
       requireThat(deviceAuth, "coding_runner_not_configured", 409);
       const status = await deviceAuth.deviceLogout(id);
-      const page = await store.change(id, (w) => {
+      const { page, workspace } = await store.change(id, (w) => {
         codingView(w, c.get("session").admin);
         requireThat(w.coding, "coding_local_configuration_required", 409);
         w.coding.revision++;
         audit(w, c.get("session").admin.id, "coding.device_logged_out", id);
-        return codingView(w, c.get("session").admin);
+        return { page: codingView(w, c.get("session").admin), workspace: w };
       });
       page.deviceAuth = status;
-      page.tasks = (await taskList(store.pool, id)).map(browserPanelTask);
+      page.tasks = (await taskList(store.pool, id)).map((t) =>
+        panelTask(workspace, t),
+      );
       return c.json(page);
     },
   );

@@ -2,6 +2,7 @@ import type { Sql } from "../db/pool.ts";
 import { requireThat } from "../domain.ts";
 import type { GitHubApp } from "../github/app.ts";
 import type { DevelopmentInput, DevelopmentTask } from "./development.ts";
+import type { TaskMemoryDependencies } from "./memory.ts";
 
 export async function taskList(
   sql: Sql,
@@ -18,24 +19,22 @@ export async function taskFind(
   sql: Sql,
   workspaceId: string,
   id: string,
+  lock = false,
 ): Promise<DevelopmentTask | undefined> {
-  const result = await sql.query(
-    "SELECT data FROM coding_tasks WHERE workspace_id=$1 AND id=$2",
+  const result = await sql.query<{ data: DevelopmentTask }>(
+    `SELECT data FROM coding_tasks WHERE workspace_id=$1 AND id=$2${lock ? " FOR UPDATE" : ""}`,
     [workspaceId, id],
   );
-  return result.rows[0]?.data as DevelopmentTask | undefined;
+  return result.rows[0]?.data;
 }
 export async function taskGet(
   sql: Sql,
   workspaceId: string,
   id: string,
 ): Promise<DevelopmentTask> {
-  const result = await sql.query(
-    "SELECT data FROM coding_tasks WHERE workspace_id=$1 AND id=$2 FOR UPDATE",
-    [workspaceId, id],
-  );
-  requireThat(result.rows[0], "not_found", 404);
-  return result.rows[0].data;
+  const task = await taskFind(sql, workspaceId, id, true);
+  requireThat(task, "not_found", 404);
+  return task;
 }
 export async function taskSave(
   sql: Sql,
@@ -157,6 +156,55 @@ export async function taskInputs(
       [task.workspaceId, task.id],
     )
   ).rows.map((r) => r.data);
+}
+
+export async function taskRetentionCandidates(sql: Sql, workspaceId: string) {
+  const { rows } = await sql.query<{
+    candidate: TaskMemoryDependencies &
+      Pick<DevelopmentTask, "id" | "createdAt">;
+  }>(
+    `SELECT jsonb_build_object(
+       'id', id, 'createdAt', data->'createdAt', 'sourceId', data->'sourceId',
+       'actor', data->'actor', 'botId', data->'botId', 'memoryInvalidated', data->'memoryInvalidated',
+       'memory', data->'memory', 'referenceMemory', data->'referenceMemory'
+     ) AS candidate FROM coding_tasks
+     WHERE workspace_id=$1 AND data->>'contentRemoved' IS DISTINCT FROM 'true'`,
+    [workspaceId],
+  );
+  return rows.map((r) => r.candidate);
+}
+
+/** Retention needs source IDs and GitHub expiry times, not input or transcript bodies. */
+export async function taskRetentionSources(
+  sql: Sql,
+  workspaceId: string,
+  taskIds: string[],
+) {
+  if (!taskIds.length) return [];
+  const { rows } = await sql.query<{
+    task_id: string;
+    source_id: string | null;
+    github: boolean;
+    expires_at: string | null;
+  }>(
+    `SELECT task_id,data->>'sourceId' AS source_id,data->>'github' IS NOT NULL AS github,
+            data->'github'->>'expiresAt' AS expires_at
+     FROM coding_task_inputs WHERE workspace_id=$1 AND task_id=ANY($2::uuid[])
+     UNION ALL
+     SELECT e.task_id,source->>'id',false,NULL
+     FROM coding_task_events e CROSS JOIN LATERAL jsonb_array_elements(
+       CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END
+     ) source
+     WHERE e.workspace_id=$1 AND e.task_id=ANY($2::uuid[]) AND e.id='context'
+     UNION ALL
+     SELECT e.task_id,source_id,false,NULL
+     FROM coding_task_events e CROSS JOIN LATERAL jsonb_array_elements_text(
+       CASE WHEN jsonb_typeof(e.data->'sourceIds')='array' THEN e.data->'sourceIds' ELSE '[]'::jsonb END
+     ) source_id
+     WHERE e.workspace_id=$1 AND e.task_id=ANY($2::uuid[]) AND e.id LIKE 'conversation:message:%'`,
+    [workspaceId, taskIds],
+  );
+  return rows;
 }
 export async function taskEvent(
   sql: Sql,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Sql } from "../db/pool.ts";
+import { type Sql, transaction } from "../db/pool.ts";
 import type { Store } from "../db/repositories.ts";
 import {
   type Deployment,
@@ -62,6 +62,7 @@ import {
   releasePreparation,
   releaseVersionAuthorized,
 } from "./objective.ts";
+import { type CodingWork, codingWork, developmentWorkDue } from "./polling.ts";
 import {
   checkReferenceSources,
   pinReferenceSources,
@@ -71,13 +72,14 @@ import {
 import {
   finishAttempt,
   taskEvent,
+  taskFind,
   taskGet,
   taskInputs,
-  taskList,
   taskSave,
 } from "./task-store.ts";
 import {
   checkDevelopment,
+  invalidateTaskMemory,
   notifyDevelopment,
   scrubTaskMemory,
 } from "./tasks.ts";
@@ -100,19 +102,15 @@ export class DevelopmentExecutor {
     private publicGitHub = new PublicGitHubRepositories(),
   ) {}
   async tick(workspaceId: string) {
-    for (const task of await taskList(this.store.pool, workspaceId)) {
-      if (
-        developmentStopped(task.state) &&
-        !task.conversationPending &&
-        !task.conversationAttemptId &&
-        !task.contentRemoved &&
-        !task.memory &&
-        !task.referenceMemory &&
-        !task.memoryInvalidated &&
-        !task.cleanupAttemptId
-      )
-        continue;
-      await this.advance(workspaceId, task.id);
+    for (const work of await codingWork(this.store.pool, workspaceId)) {
+      try {
+        await this.advanceWork(workspaceId, work);
+      } catch (error) {
+        this.store.log.write("worker_maintenance_failed", {
+          workspaceId,
+          error,
+        });
+      }
     }
   }
   private async allowed(w: Workspace, sql: Sql, task: DevelopmentTask) {
@@ -205,20 +203,29 @@ export class DevelopmentExecutor {
     );
   }
   async advance(workspaceId: string, id: string) {
-    const refreshing = await this.store.change(workspaceId, async (w, sql) => {
-      const task = await taskGet(sql, workspaceId, id);
-      if (
-        (!task.memory && !task.referenceMemory && !task.memoryInvalidated) ||
-        taskMemoryValid(w, task)
-      )
-        return false;
-      task.memoryInvalidated = true;
-      await scrubTaskMemory(sql, w, task);
-      await taskSave(sql, task);
-      return true;
-    });
+    const [work] = await codingWork(this.store.pool, workspaceId, id);
+    if (work) await this.advanceWork(workspaceId, work);
+  }
+  private async advanceWork(workspaceId: string, work: CodingWork) {
+    const { id } = work;
+    // Main execution can validate inside its own claim. Before a separate
+    // release or conversation, fence revoked memory on the task itself.
+    if (work.hasMemory && (work.release || work.conversation)) {
+      const blocked = await this.store.change(workspaceId, async (w, sql) => {
+        const task = await taskFind(sql, workspaceId, id, true);
+        return (
+          !task ||
+          task.contentRemoved ||
+          (await invalidateTaskMemory(sql, w, task))
+        );
+      });
+      if (blocked) {
+        await this.advanceTask(workspaceId, id);
+        return;
+      }
+    }
     if (
-      !refreshing &&
+      work.release &&
       (await new RepositoryReleases(this.store, this.apps).advance(
         workspaceId,
         id,
@@ -226,7 +233,7 @@ export class DevelopmentExecutor {
       ))
     )
       return;
-    if (!refreshing)
+    if (work.conversation)
       await new TaskConversationExecutor(
         this.store,
         this.apps,
@@ -234,7 +241,13 @@ export class DevelopmentExecutor {
         this.key,
         this.publicGitHub,
       ).advance(workspaceId, id);
-    await this.advanceTask(workspaceId, id);
+    // Finishing a conversation can release the boundary for an already queued change.
+    if (
+      work.development ||
+      (work.conversation &&
+        (await codingWork(this.store.pool, workspaceId, id))[0]?.development)
+    )
+      await this.advanceTask(workspaceId, id);
   }
   private async prepareReferences(
     task: DevelopmentTask,
@@ -288,7 +301,9 @@ export class DevelopmentExecutor {
   private async advanceTask(workspaceId: string, id: string) {
     const lease = randomUUID();
     const task = await this.store.change(workspaceId, async (w, sql) => {
-      const t = await taskGet(sql, workspaceId, id);
+      const t = await taskFind(sql, workspaceId, id, true);
+      if (!t || !developmentWorkDue(t, Date.now())) return;
+      if (!t.contentRemoved) await invalidateTaskMemory(sql, w, t);
       if (
         t.pendingObjective &&
         t.state === "queued" &&
@@ -312,34 +327,14 @@ export class DevelopmentExecutor {
         t.threadId = undefined;
         t.previousAttemptId = undefined;
       }
-      if (
-        t.conversationAttemptId &&
-        !t.cancelRequested &&
-        !t.contentRemoved &&
-        !t.memoryInvalidated
-      )
-        return;
-      if (
-        (developmentStopped(t.state) &&
-          !t.contentRemoved &&
-          !t.memoryInvalidated &&
-          !t.cleanupAttemptId) ||
-        Date.parse(t.leaseUntil ?? "1970-01-01") > Date.now() ||
-        Date.parse(t.nextPollAt ?? "1970-01-01") > Date.now()
-      )
-        return;
       if (t.cancelRequested && t.error === "github_user_access_unavailable")
         t.error = undefined;
-      // Completed artifacts remain history. Follow-ups reauthorize in appendDevelopment.
       if (
-        t.state === "review" &&
-        !t.memoryInvalidated &&
         !t.cancelRequested &&
         !t.contentRemoved &&
+        !t.memoryInvalidated &&
         !t.cleanupAttemptId
-      )
-        return;
-      if (!t.cancelRequested && !t.contentRemoved && !t.cleanupAttemptId) {
+      ) {
         try {
           await this.allowed(w, sql, t);
           if (
@@ -352,7 +347,7 @@ export class DevelopmentExecutor {
             t.error = undefined;
         } catch (error) {
           if (reason(error) === "coding_memory_revoked") {
-            t.memoryInvalidated = true;
+            await invalidateTaskMemory(sql, w, t, { knownRevoked: true });
           } else {
             if (githubAccessPending(error)) {
               await this.holdAccess(w, sql, t, error);
@@ -418,24 +413,16 @@ export class DevelopmentExecutor {
     let dispatched = false;
     let recovering = false;
     try {
-      requireThat(this.runner, "coding_runner_not_configured", 409);
-      if (task.memoryInvalidated) throw new Fault("coding_memory_revoked", 409);
       if (task.contentRemoved) {
-        requireThat(this.runner.erase, "coding_runner_cleanup_required", 503);
-        const attempts = await this.store.pool.query(
-          "SELECT id FROM coding_task_attempts WHERE workspace_id=$1 AND task_id=$2",
-          [workspaceId, id],
+        await this.eraseTaskAttempts(task);
+        await this.store.pool.query(
+          "DELETE FROM coding_tasks WHERE workspace_id=$1 AND id=$2 AND data->>'lease'=$3 AND data->>'contentRemoved'='true'",
+          [workspaceId, id, lease],
         );
-        for (const attempt of attempts.rows)
-          await this.runner.erase(workspaceId, attempt.id);
-        await this.store.change(workspaceId, async (_w, sql) => {
-          await sql.query(
-            "DELETE FROM coding_tasks WHERE workspace_id=$1 AND id=$2",
-            [workspaceId, id],
-          );
-        });
         return;
       }
+      if (task.memoryInvalidated) throw new Fault("coding_memory_revoked", 409);
+      requireThat(this.runner, "coding_runner_not_configured", 409);
       if (task.cleanupAttemptId) {
         await this.releaseCheckpoint(task, lease, task.cleanupAttemptId);
         return;
@@ -1221,21 +1208,37 @@ export class DevelopmentExecutor {
       });
     } catch (error) {
       const code = reason(error);
+      if (task.contentRemoved) {
+        await this.deferPrivacyCleanup(
+          task,
+          lease,
+          "coding_task_cleanup_pending",
+        );
+        return;
+      }
       if (code === "coding_memory_revoked") {
-        const attempts = (
-          await this.store.pool.query(
-            "SELECT id FROM coding_task_attempts WHERE workspace_id=$1 AND task_id=$2",
-            [workspaceId, id],
-          )
-        ).rows;
-        if (attempts.length) {
-          requireThat(
-            this.runner?.erase,
-            "coding_memory_cleanup_required",
-            409,
+        if (!task.memoryInvalidated) {
+          // A guard can detect revocation after the initial claim. Record it
+          // before calling the runner so an outage cannot lose the erasure job.
+          const fenced = await this.store.change(
+            workspaceId,
+            async (w, sql) => {
+              const t = await taskFind(sql, w.id, id, true);
+              if (!t || t.lease !== lease || t.contentRemoved) return false;
+              return invalidateTaskMemory(sql, w, t, { knownRevoked: true });
+            },
           );
-          for (const attempt of attempts)
-            await this.runner.erase(workspaceId, attempt.id);
+          if (!fenced) return;
+        }
+        try {
+          await this.eraseTaskAttempts(task);
+        } catch {
+          await this.deferPrivacyCleanup(
+            task,
+            lease,
+            "coding_memory_cleanup_pending",
+          );
+          return;
         }
         await this.update(task, lease, async (w, sql, t) => {
           const uncertain =
@@ -1261,23 +1264,18 @@ export class DevelopmentExecutor {
           t.attemptId = undefined;
           t.conversationAttemptId = undefined;
           t.conversationPending = false;
+          t.cleanupAttemptId = undefined;
           if (!complete) t.release = undefined;
           if (task.attemptId) t.usageUnknown = true;
-          t.state = uncertain
-            ? "unknown"
-            : t.cancelRequested
+          if (uncertain) t.state = "unknown";
+          else if (!developmentStopped(t.state))
+            t.state = t.cancelRequested
               ? "cancelled"
               : complete
                 ? "review"
                 : "queued";
           t.phase = "intake";
           if (uncertain) t.error = "coding_publication_unknown";
-        });
-        return;
-      }
-      if (task.contentRemoved) {
-        await this.update(task, lease, async (_w, _sql, t) => {
-          t.error = code;
         });
         return;
       }
@@ -1405,6 +1403,43 @@ export class DevelopmentExecutor {
       });
     }
   }
+  private async eraseTaskAttempts(task: DevelopmentTask) {
+    const { rows } = await this.store.pool.query<{ id: string }>(
+      "SELECT id FROM coding_task_attempts WHERE workspace_id=$1 AND task_id=$2",
+      [task.workspaceId, task.id],
+    );
+    const ids = new Set(rows.map((row) => row.id));
+    for (const id of [
+      task.attemptId,
+      task.conversationAttemptId,
+      task.cleanupAttemptId,
+    ])
+      if (id) ids.add(id);
+    if (!ids.size) return;
+    requireThat(this.runner?.erase, "coding_runner_cleanup_required", 503);
+    for (const id of ids) await this.runner.erase(task.workspaceId, id);
+  }
+
+  private async deferPrivacyCleanup(
+    task: DevelopmentTask,
+    lease: string,
+    code: string,
+  ) {
+    // The task's removal/invalidated flag stays set and continues to fence reuse.
+    await transaction(this.store.pool, async (sql) => {
+      const t = await taskFind(sql, task.workspaceId, task.id, true);
+      if (!t || t.lease !== lease) return;
+      t.lease = undefined;
+      t.leaseUntil = undefined;
+      t.nextPollAt = new Date(Date.now() + 30000).toISOString();
+      await taskSave(sql, t, false);
+    });
+    this.store.log.write("worker_maintenance_failed", {
+      workspaceId: task.workspaceId,
+      error: new Fault(code, 503),
+    });
+  }
+
   private async holdAccess(
     w: Workspace,
     sql: Sql,

@@ -170,6 +170,8 @@ const codes = new Set([
   "worker_shutdown",
   "run_budget_exhausted",
   "workspace_budget_exhausted",
+  "coding_memory_cleanup_pending",
+  "coding_task_cleanup_pending",
   "deployment_paused",
   "delivery_revoked",
   "lease_lost",

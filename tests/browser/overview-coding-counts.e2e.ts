@@ -33,6 +33,17 @@ for (const width of [1280, 390]) {
       id: randomUUID(),
       state: "review" as const,
       payload: { ...direct.payload, title: "Completed task" },
+      referenceMemory: {
+        text: "Revoked derived memory",
+        entryIds: [randomUUID()],
+        sourceIds: [],
+        sourceHash: "unavailable",
+      },
+      question: {
+        id: randomUUID(),
+        text: "Revoked derived question",
+        revision: 1,
+      },
     };
     // Retained tasks remain visible without an active GitHub connection.
     w.github = undefined;
@@ -115,7 +126,7 @@ for (const width of [1280, 390]) {
       ).toEqual({ before: "none", after: "none" });
       await expect(card).toHaveAttribute(
         "href",
-        `/admin/plugins/codex?workspace=${w.id}#coding-tasks`,
+        `/admin/workspaces/${w.id}/plugins/codex#coding-tasks`,
       );
       await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
       await page.screenshot({
@@ -145,6 +156,16 @@ for (const width of [1280, 390]) {
           tasks.getByRole("row").filter({ hasText: task.payload.title }),
         ).toBeVisible();
       await expect(tasks.getByRole("row")).toHaveCount(4);
+      const response = await page.request.get(
+        `/api/admin/workspaces/${w.id}/plugins/coding`,
+      );
+      expect(response.ok()).toBe(true);
+      const stored = (await response.json()).tasks.find(
+        (t: { id: string }) => t.id === completedTask.id,
+      );
+      expect(stored?.payload.title).toBe("Completed task");
+      expect(stored?.referenceMemory).toBeUndefined();
+      expect(stored?.question).toBeUndefined();
       await page.screenshot({
         path: test.info().outputPath("coding-tasks.png"),
         fullPage: true,

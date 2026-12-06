@@ -70,7 +70,17 @@ export function taskMemory(w: Workspace, task: DevelopmentTask) {
     ),
   };
 }
-export function taskMemoryValid(w: Workspace, task: DevelopmentTask) {
+export type TaskMemoryDependencies = Pick<
+  DevelopmentTask,
+  | "actor"
+  | "botId"
+  | "sourceId"
+  | "memory"
+  | "referenceMemory"
+  | "memoryInvalidated"
+>;
+
+export function taskMemoryValid(w: Workspace, task: TaskMemoryDependencies) {
   if (task.memoryInvalidated) return false;
   if (!referenceMemoryValid(w, task.referenceMemory, task.actor, task.botId))
     return false;
@@ -89,6 +99,25 @@ export function taskMemoryValid(w: Workspace, task: DevelopmentTask) {
     ) &&
     validMemory(task.memory, scopeSources(w, scope, Date.now(), task.actor))
   );
+}
+
+/** Admin history keeps original task metadata but never returns revoked derivatives. */
+export function taskMemoryView(
+  w: Workspace,
+  task: DevelopmentTask,
+): DevelopmentTask {
+  if (taskMemoryValid(w, task)) return task;
+  return {
+    ...task,
+    memory: undefined,
+    referenceMemory: undefined,
+    result: undefined,
+    question: undefined,
+    release: undefined,
+    progress: undefined,
+    threadId: undefined,
+    previousAttemptId: undefined,
+  };
 }
 
 /** A task result's memory dependencies follow it into Pi status and handoff replies. */

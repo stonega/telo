@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
@@ -21,7 +21,9 @@ import type {
   LocalStart,
   LocalStatus,
 } from "../../src/coding/local/protocol.ts";
+import { taskMemoryView } from "../../src/coding/memory.ts";
 import type { RepositoryObjective } from "../../src/coding/objective.ts";
+import { codingWork } from "../../src/coding/polling.ts";
 import { codingTaskContext } from "../../src/coding/task-context.ts";
 import {
   taskEvent,
@@ -342,6 +344,14 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await f.tick()).release?.state).toBe("waiting_ci");
     expect(f.writes).toEqual([]);
     f.passCI();
+    const read = spyOn(store, "read");
+    try {
+      await f.executor().tick(f.w.id);
+      expect(read).not.toHaveBeenCalled();
+      expect(f.writes).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
     expect((await f.tick()).release?.state).toBe("published");
     expect(f.starts).toHaveLength(2);
   });
@@ -783,6 +793,131 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await f.read()).memory?.preferences ?? []).toEqual([]);
     expect((await f.read()).id).toBe(f.task.id);
     expect((await taskInputs(store.pool, f.task))[0]?.text).toBe(original);
+  });
+
+  test("failed task memory stays off the fast loop and erasure retries without restarting it", async () => {
+    let preferenceId = "";
+    const f = await fixture(original, "101", undefined, (w) => {
+      const run = createRun(
+        w,
+        "101",
+        "Remember preference: Keep diagnostics concise",
+        "101",
+        3,
+        "gpt-4.1-mini",
+        { replyTo: 9, botId: "999" },
+      );
+      run.status = "running";
+      const source = present(
+        w.messages.find((s) => s.runId === run.id && s.role === "user"),
+      );
+      preferenceId = (
+        managePreference(w, run, {
+          action: "remember",
+          sourceId: source.id,
+        }) as { preferenceId: string }
+      ).preferenceId;
+      memoryState(w).preferenceSettings = {
+        derive: true,
+        recall: "pi_and_coding",
+      };
+    });
+    await f.tick();
+    const attempt = present((await f.read()).attemptId);
+    await store.change(f.w.id, async (w, sql) => {
+      const t = await taskGet(sql, w.id, f.task.id);
+      expect(t.memory?.text).toContain("diagnostics concise");
+      t.state = "failed";
+      t.error = "fixture_failure";
+      t.result = result({ summary: "Derived diagnostic result" });
+      t.attemptId = undefined;
+      t.previousAttemptId = attempt;
+      t.nextPollAt = new Date(Date.now() + 300000).toISOString();
+      await taskSave(sql, t);
+      await sql.query(
+        "UPDATE coding_task_attempts SET state='done' WHERE workspace_id=$1 AND task_id=$2",
+        [w.id, t.id],
+      );
+    });
+
+    const reads = spyOn(store, "read");
+    try {
+      await f.executor().tick(f.w.id);
+      await f.executor().tick(f.w.id);
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+    }
+    expect((await f.read()).memory).toBeDefined();
+    expect(f.erases).toEqual([]);
+
+    await store.change(f.w.id, async (w, sql) => {
+      const run = createRun(
+        w,
+        "101",
+        `Forget preference ${preferenceId}`,
+        "101",
+        3,
+        "gpt-4.1-mini",
+        { replyTo: 99, botId: "999" },
+      );
+      run.status = "running";
+      const source = present(
+        w.messages.find((s) => s.runId === run.id && s.role === "user"),
+      );
+      managePreference(w, run, {
+        action: "forget",
+        sourceId: source.id,
+        preferenceId,
+        expectedRevision: 1,
+      });
+      const t = await taskGet(sql, w.id, f.task.id);
+      expect(() => checkDevelopment(w, t, "101", false, true)).toThrow(
+        "coding_memory_revoked",
+      );
+      expect(taskMemoryView(w, t).result).toBeUndefined();
+      expect(taskMemoryView(w, t).memory).toBeUndefined();
+      expect(t.result?.summary).toBe("Derived diagnostic result");
+      await pruneDevelopment(sql, w);
+    });
+    expect((await f.read()).memoryInvalidated).toBe(true);
+    expect((await f.read()).result).toBeUndefined();
+    expect(await codingWork(store.pool, f.w.id)).toEqual([
+      {
+        id: f.task.id,
+        development: true,
+        release: false,
+        conversation: false,
+        hasMemory: false,
+      },
+    ]);
+
+    const erase = spyOn(f.runner, "erase").mockImplementationOnce(async () => {
+      throw new Error("Runner temporarily unavailable");
+    });
+    try {
+      await f.executor().tick(f.w.id);
+      expect((await f.read()).memoryInvalidated).toBe(true);
+      expect((await f.read()).state).toBe("failed");
+      expect(await codingWork(store.pool, f.w.id)).toEqual([]);
+      await f.executor().tick(f.w.id);
+      expect(erase).toHaveBeenCalledTimes(1);
+      await store.change(f.w.id, async (w, sql) => {
+        const t = await taskGet(sql, w.id, f.task.id);
+        t.nextPollAt = new Date(0).toISOString();
+        await taskSave(sql, t);
+      });
+      await f.executor().tick(f.w.id);
+      expect(erase).toHaveBeenCalledTimes(2);
+    } finally {
+      erase.mockRestore();
+    }
+    const saved = await f.read();
+    expect(saved.state).toBe("failed");
+    expect(saved.error).toBe("fixture_failure");
+    expect(saved.memoryInvalidated).toBeUndefined();
+    expect(f.starts).toHaveLength(1);
+    expect(f.erases).toEqual([attempt]);
   });
   test("an investigation objective remains read-only even if intake proposes implementation", async () => {
     const f = await fixture(
@@ -2618,6 +2753,21 @@ const url = process.env.TEST_DATABASE_URL;
     const message = await f.ask(
       "Explain the selected implementation; do not change code.",
     );
+    await store.change(f.w.id, async (w, sql) => {
+      const t = await taskGet(sql, w.id, f.task.id);
+      t.conversationPending = undefined;
+      await taskSave(sql, t);
+    });
+    expect(await codingWork(store.pool, randomUUID(), f.task.id)).toEqual([]);
+    expect(await codingWork(store.pool, f.w.id)).toEqual([
+      {
+        id: f.task.id,
+        development: false,
+        release: false,
+        conversation: true,
+        hasMemory: false,
+      },
+    ]);
     await f.tick();
     expect(f.starts).toHaveLength(1);
     expect(f.starts[0]?.development?.mode).toBe("analysis");

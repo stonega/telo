@@ -5,6 +5,35 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Coding worker idle polling and memory cleanup (2026-12-06)
+
+The local follow-up separates coding task advancement, release effects and
+conversation receipts from historical memory retention. The poll selects only
+due work and leaves settled history out of workspace reads. Retention batches
+source IDs and dependency snapshots; revoked results are hidden before runner
+erasure. Erasure retries use durable task flags and a 30-second backoff, preserve
+terminal state and keep the existing uncertain-publication fence. No migration
+or CI configuration change is required.
+
+In a local PostgreSQL 17 comparison against `1ed2544`, with 17 inactive coding
+tasks and 96 retained runs, a single coding tick went from 51 full workspace
+reads and 1,531 ms elapsed to zero reads and 10 ms. This is a local fixture result,
+not a production CPU measurement.
+
+Biome, strict TypeScript, production build and the offline Node runtime contract
+passed. The isolated full Bun rerun passed 1,950 cases with nine optional
+sandbox-image skips. The PostgreSQL teardown errors from the earlier concurrent
+run did not recur. All 203 selected real PostgreSQL integration cases also passed.
+Browser selection against the `1ed2544` base was limited to administrative task
+responses and their affected consumers. The administration, Antigravity, coding runtime,
+environment, Stop and workspace deletion suites passed 59 cases. Both Overview
+task-list cases passed after correcting their legacy URL expectation and extending
+them to verify memory redaction. No full browser result is claimed.
+
+This follow-up is local. After rollout, compare worker and PostgreSQL CPU and
+database-to-worker traffic across at least one complete retention cycle while
+there are no active coding tasks. Record CI load separately.
+
 ## Idle worker database load (2026-12-06)
 
 Production v0.1.54 showed a persistent idle cost separate from self-hosted CI.

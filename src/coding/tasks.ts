@@ -58,9 +58,12 @@ import {
 import { requireRepositoryTarget } from "./repository-target.ts";
 import {
   taskEvent,
+  taskFind,
   taskGet,
   taskInputs,
   taskList,
+  taskRetentionCandidates,
+  taskRetentionSources,
   taskSave,
 } from "./task-store.ts";
 
@@ -968,56 +971,68 @@ export async function scrubTaskMemory(
   }
 }
 
+/** Scrub local copies now and durably schedule runner erasure. */
+export async function invalidateTaskMemory(
+  sql: Sql,
+  w: Workspace,
+  task: DevelopmentTask,
+  { knownRevoked = false } = {},
+): Promise<boolean> {
+  if (task.memoryInvalidated) return true;
+  if (
+    !knownRevoked &&
+    ((!task.memory && !task.referenceMemory) || taskMemoryValid(w, task))
+  )
+    return false;
+  await scrubTaskMemory(sql, w, task);
+  task.memory = undefined;
+  task.referenceMemory = undefined;
+  task.memoryInvalidated = true;
+  // An old upstream/auth backoff must not delay newly requested erasure.
+  task.nextPollAt = undefined;
+  await taskSave(sql, task);
+  return true;
+}
+
 export async function pruneDevelopment(sql: Sql, w: Workspace) {
-  const cutoff = Date.now() - w.settings.retentionDays * 86400000;
-  for (const task of await taskList(sql, w.id)) {
-    if ((task.memory || task.referenceMemory) && !taskMemoryValid(w, task)) {
-      await scrubTaskMemory(sql, w, task);
-      task.memory = undefined;
-      task.referenceMemory = undefined;
-      task.memoryInvalidated = true;
-      await taskSave(sql, task);
+  const now = Date.now();
+  const cutoff = now - w.settings.retentionDays * 86400000;
+  const tasks = await taskRetentionCandidates(sql, w.id);
+  const invalidSources = new Set<string>();
+  if (!w.deletion) {
+    // Memory invalidation can remove derived context before source retention
+    // is checked. It must not make the original task look expired.
+    for (const candidate of tasks) {
+      if (candidate.memoryInvalidated || taskMemoryValid(w, candidate))
+        continue;
+      const task = await taskFind(sql, w.id, candidate.id, true);
+      if (task && !task.contentRemoved)
+        await invalidateTaskMemory(sql, w, task);
     }
-    const inputs = await taskInputs(sql, task);
-    const references =
-      (
-        await sql.query(
-          "SELECT data FROM coding_task_events WHERE workspace_id=$1 AND task_id=$2 AND id='context'",
-          [w.id, task.id],
-        )
-      ).rows[0]?.data?.sources ?? [];
-    const invalid =
-      !!w.deletion ||
-      (
-        await sql.query(
-          "SELECT data FROM coding_task_events WHERE workspace_id=$1 AND task_id=$2 AND id LIKE 'conversation:message:%'",
-          [w.id, task.id],
-        )
-      ).rows.some((row) =>
-        (row.data.sourceIds ?? []).some(
-          (id: string) =>
-            !w.messages.some(
-              (s) => s.id === id && Date.parse(s.expiresAt) > Date.now(),
-            ),
-        ),
-      ) ||
-      references.some(
-        (reference: { id: string }) =>
-          !w.messages.some(
-            (s) =>
-              s.id === reference.id && Date.parse(s.expiresAt) > Date.now(),
-          ),
-      ) ||
-      Date.parse(task.createdAt) <= cutoff ||
-      inputs.some((i) =>
-        i.github
-          ? Date.parse(i.github.expiresAt) <= Date.now()
-          : !w.messages.some(
-              (s) =>
-                s.id === i.sourceId && Date.parse(s.expiresAt) > Date.now(),
-            ),
-      );
-    if (!invalid || task.contentRemoved) continue;
+    const retained = new Set(
+      w.messages.filter((s) => Date.parse(s.expiresAt) > now).map((s) => s.id),
+    );
+    for (const ref of await taskRetentionSources(
+      sql,
+      w.id,
+      tasks.map((t) => t.id),
+    ))
+      if (
+        ref.github
+          ? Date.parse(ref.expires_at ?? "") <= now
+          : !retained.has(ref.source_id ?? "")
+      )
+        invalidSources.add(ref.task_id);
+  }
+  for (const candidate of tasks) {
+    if (
+      !w.deletion &&
+      !(Date.parse(candidate.createdAt) <= cutoff) &&
+      !invalidSources.has(candidate.id)
+    )
+      continue;
+    const task = await taskFind(sql, w.id, candidate.id, true);
+    if (!task || task.contentRemoved) continue;
     task.cancelRequested = true;
     task.contentRemoved = true;
     task.payload.title = "[removed]";

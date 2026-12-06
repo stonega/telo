@@ -100,6 +100,27 @@ transcript and conversation copies before reconstruction. Original authenticated
 inputs and confirmed remote receipts remain distinct. Forgotten-source tombstones
 and release hashes prevent resurrection/replay without retaining deleted prose.
 
+### Worker scheduling and cleanup
+
+The five-second coding poll reads tenant-scoped scheduling metadata rather than
+full task records or workspace history. It dispatches only due execution, an
+authorized release at its next poll, an unsettled conversation receipt, or a
+pending cleanup. Waiting for a user answer, a completed review and a failed or
+cancelled task with retained memory do not by themselves claim work. The
+conversation ledger can recover an exchange even if its task-level hint is
+missing. Each claim rechecks current state and fences, and each external effect
+keeps its current authorization checks.
+
+The existing workspace retention pass checks historical memory by workspace.
+It reads only task dependencies and batches input/source IDs instead of loading
+full task bodies and release assets for inspection. Invalid derivatives are
+hidden from the admin task view and denied to task consumers before physical
+erasure. When retention detects invalid memory, it scrubs local copies and
+records a durable runner-cleanup marker. Runner cleanup retries after 30 seconds
+if unavailable and can resume after worker restart. Erasing a failed or cancelled
+task's memory does not queue a new execution. Confirmed remote effects are not
+deleted, and uncertain effects are not replayed.
+
 ## Operations
 
 Apply migrations before starting this worker. Deploy compatible application,
