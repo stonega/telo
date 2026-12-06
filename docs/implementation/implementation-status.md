@@ -40,8 +40,30 @@ Missions. No previous results were reused. The browser fixtures do not run the
 worker, so production scheduling and delivery coverage comes from the real
 PostgreSQL integration tests. No full browser-suite pass is claimed.
 
-The candidate is local. Production resource use must be measured again after a
-separately authorized rollout, checking worker and database load with CI idle.
+The operator-authorized VPS rollout completed at 04:02:38 UTC in bundle
+`1796529214699-93881093`. It deployed main-reachable commit
+`1d82d6840fa8bf8753e862d1e19e2ae89f584553` (tree
+`eef626dc352ba173074838efbb36db9418d8f95a`) over `2cd84eb` without publishing a
+stable release or changing the package version. The exact VPS images passed
+the Node 24 startup contract, real offline Code Truth index/MCP, disposable
+Compose readiness, migration rerun and backup/restore. The protected production
+backup passed archive verification. All five services and the public health,
+readiness and admin routes passed the post-cutover checks. PostgreSQL identity
+and production mounts were unchanged.
+
+With no queued or running runs, measured PostgreSQL-to-worker traffic decreased
+from about 26.1 MB/s in the 12-second pre-cutover window to 11.9 MB/s across the
+72-second post-cutover window, including a normal retention interval. Worker
+CPU decreased from 0.89 to 0.78 cores, and production PostgreSQL from 0.45 to
+0.31 cores. CI did not contribute a valid delta in the longer window because
+its runner counters reset. The worker and database counters remained valid.
+A separate 24-second cross-check observed 0.86 worker cores and 1.44 CI runner
+cores, so the production CPU samples are not a controlled idle-CI comparison.
+The coding executor still polls terminal tasks with retained memory and loads
+full workspaces for its locked checks. Production had ten failed or cancelled
+tasks with retained memory and seven tasks in review, with no coding execution
+running. That residual path was not changed in this release.
+The image IDs, checks and resource samples are retained in the release bundle.
 
 ## Telegram webhook registration in bot settings (2026-12-06)
 
