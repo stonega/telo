@@ -151,6 +151,16 @@ PostgreSQL connection** to enqueue and acknowledge atomically. Jobs carry IDs on
 not user messages. Integration tests verify duplicate acceptance, rollback and
 concurrent dispatch with real PostgreSQL.
 
+Run recovery joins dispatched outbox records to queued or running runs by
+workspace and run ID. It skips live execution leases and rechecks the run and
+deployment under the workspace lock before acting. Five-second maintenance
+checks use workspace settings and targeted lookups for live runs, pending
+Mission waits, notifications and delivery retries. Idle workspaces run the full
+retention sweep at startup and roughly once a minute. Due workflows, live runs,
+new deletions and expired approvals can trigger maintenance between sweeps.
+The outbox wakeup, delivery permission checks and independent heartbeat retain
+their existing behavior.
+
 Pilot capacity: 2,000 retained source messages, 20 pending/running requests and
 1,000 retained run/accounting records per workspace. Source retention is 1–90 days;
 content is erased independently of the minimal 90-day usage ledger. Unknown charges

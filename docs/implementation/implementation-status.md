@@ -5,6 +5,44 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Idle worker database load (2026-12-06)
+
+Production v0.1.54 showed a persistent idle cost separate from self-hosted CI.
+After CI load subsided, the worker still averaged 1.10 cores and PostgreSQL
+0.37 cores. A separate 12-second capture measured about 375 MB from PostgreSQL
+to the worker with no pending run jobs or recent Telegram ingress. A CPU sample
+showed JSON parsing and serialization, and the deployed recovery loop reloaded
+the entire workspace for every dispatched run, including completed history.
+
+Recovery now selects only queued or running outbox candidates by tenant and
+run ID, skips live leases and rechecks state before rescheduling. Five-second
+maintenance uses lightweight workspace data and candidate queries. No-op
+notification and Review Bot ticks no longer hydrate retained run history.
+The full retention sweep still runs at startup, about once a minute while idle,
+and when work requires it. There is no schema, configuration, or CI change.
+
+In a single local PostgreSQL 17 comparison with 96 completed runs against
+`2cd84eb`, one idle recovery pass went from 96 full workspace reads and
+1,972 ms elapsed to zero full reads and 2 ms. This measures the recovery pass,
+not the predicted production CPU reduction. The PostgreSQL regressions exercise
+idle worker ticks, tenant isolation, live and expired leases, crash recovery,
+scheduled and Mission wakeup candidates, and retry timing.
+
+Biome, strict type checks, build and the offline Node runtime contract passed.
+The final Bun run passed 1,949 tests, with nine optional image cases skipped.
+The first run's transient PostgreSQL teardown error did not recur.
+
+Browser selection used the documented `e5cbe6b` comparison baseline and the
+`2cd84eb` working-tree base, including the intervening setup/navigation changes.
+All 59 selected cases passed across administration, Telegram bot settings,
+workspace deletion, run details, GitHub notifications, team workflows and
+Missions. No previous results were reused. The browser fixtures do not run the
+worker, so production scheduling and delivery coverage comes from the real
+PostgreSQL integration tests. No full browser-suite pass is claimed.
+
+The candidate is local. Production resource use must be measured again after a
+separately authorized rollout, checking worker and database load with CI idle.
+
 ## Telegram webhook registration in bot settings (2026-12-06)
 
 Saving a verified Telegram token in webhook mode now registers that bot's

@@ -54,10 +54,21 @@ export class ReviewExecutor {
     private key?: string,
   ) {}
   async tick(workspaceId: string) {
-    await this.prune(workspaceId);
-    const w = await this.store.read(workspaceId);
+    const w = await this.store.readCore(workspaceId);
+    const cutoff = Date.now() - w.settings.retentionDays * 86400000;
+    const hasExpired = w.reviewTasks?.some(
+      (task) => w.deletion || Date.parse(task.createdAt) < cutoff,
+    );
+    if (hasExpired || w.reviewCleanup?.length) await this.prune(workspaceId);
+    if (w.reviewTasks?.length || w.reviewCleanup?.length)
+      await this.store.pool.query(
+        "DELETE FROM review_bot_receipts WHERE workspace_id=$1 AND accepted_at<now()-interval '30 days'",
+        [workspaceId],
+      );
+    if (w.deletion) return;
     for (const task of w.reviewTasks ?? [])
       if (
+        !(Date.parse(task.createdAt) < cutoff) &&
         (!reviewTerminal(task.state) ||
           (task.state === "unknown" &&
             task.publicationReserved &&
@@ -1057,9 +1068,6 @@ export class ReviewExecutor {
     }
   }
   private async prune(workspaceId: string) {
-    const snapshot = await this.store.read(workspaceId);
-    if (!snapshot.reviewTasks?.length && !snapshot.reviewCleanup?.length)
-      return;
     const cleanup = await this.store.change(workspaceId, (w) => {
       const cutoff = Date.now() - w.settings.retentionDays * 86400000;
       const removed = (w.reviewTasks ?? []).filter(
@@ -1096,9 +1104,5 @@ export class ReviewExecutor {
         /* Keep the content-free cleanup intent for a later worker tick. */
       }
     }
-    await this.store.pool.query(
-      "DELETE FROM review_bot_receipts WHERE workspace_id=$1 AND accepted_at<now()-interval '30 days'",
-      [workspaceId],
-    );
   }
 }

@@ -765,11 +765,20 @@ export class GitHubNotifications {
     }
   }
   async tick(workspaceId: string) {
+    await this.cleanup(this.store.pool, workspaceId);
+    if (
+      !(
+        await this.store.pool.query(
+          "SELECT 1 FROM github_notification_events WHERE workspace_id=$1 AND processed_at IS NULL LIMIT 1",
+          [workspaceId],
+        )
+      ).rowCount
+    )
+      return;
     await this.store.change(workspaceId, async (w, sql) => {
       const deployment = await this.store.deployment(sql, {
         workspaceId: w.id,
       });
-      await this.cleanup(sql, w.id);
       if (
         !deployment.active ||
         deployment.paused ||

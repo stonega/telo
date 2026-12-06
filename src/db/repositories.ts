@@ -44,10 +44,13 @@ function workspaceDefaults(workspace: Workspace): Workspace {
   return workspace;
 }
 
+export type WorkspaceCore = Omit<
+  Workspace,
+  "messages" | "runs" | "deliveries" | "audit"
+>;
+
 /** Strips high-frequency collections stored in dedicated relational tables. */
-export function coreWorkspaceData(
-  workspace: Workspace,
-): Omit<Workspace, "messages" | "runs" | "deliveries" | "audit"> {
+export function coreWorkspaceData(workspace: Workspace): WorkspaceCore {
   const {
     messages: _messages,
     runs: _runs,
@@ -394,9 +397,11 @@ function hydrateWorkspace(
     audit: Array.isArray(raw.audit) ? (raw.audit as Audit[]) : audit,
   } as Workspace;
   const normalized = workspaceDefaults(assembled);
-  const snapshot = captureSnapshot(normalized, legacyInline, lockedSql);
+  const snapshot = lockedSql
+    ? captureSnapshot(normalized, legacyInline, lockedSql)
+    : undefined;
   const decoded = decodeBrowserWorkspace(normalized, privateStateKey);
-  snapshots.set(decoded, snapshot);
+  if (snapshot) snapshots.set(decoded, snapshot);
   return decoded;
 }
 
@@ -519,6 +524,17 @@ export class Store {
       return true;
     };
     return sql ? run(sql) : transaction(this.pool, run);
+  }
+  /** Settings and control records only. Never used as a mutation snapshot. */
+  async readCore(id: string): Promise<WorkspaceCore> {
+    const {
+      rows: [row],
+    } = await this.pool.query<{ data: WorkspaceCore }>(
+      "SELECT data - ARRAY['messages','runs','deliveries','audit'] AS data FROM workspaces WHERE id=$1",
+      [id],
+    );
+    if (!row) throw new Fault("not_found", 404);
+    return row.data;
   }
   async read(
     id: string,

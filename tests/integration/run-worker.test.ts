@@ -13,14 +13,20 @@ import type { AgentInput, AgentRunner } from "../../src/agent/runtime.ts";
 import { migrate, migrateJobs } from "../../src/db/migrate.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
+import { GitHubApps } from "../../src/github/registry.ts";
 import { Executor } from "../../src/jobs/execute.ts";
+import {
+  dueDeliveryIds,
+  needsWorkspaceMaintenance,
+} from "../../src/jobs/maintenance.ts";
 import { dispatch, queue, startWorker } from "../../src/jobs/queue.ts";
 import { recoverJobs } from "../../src/jobs/recovery.ts";
 import { RunWorker } from "../../src/jobs/runs.ts";
+import { ReviewExecutor } from "../../src/review-bot/executor.ts";
 import { encrypt } from "../../src/setup/credentials.ts";
 import { SetupService } from "../../src/setup/service.ts";
 import { cancelRun, createRun } from "../../src/workspaces/service.ts";
-import { workspace } from "../fixtures.ts";
+import { spec, workspace } from "../fixtures.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 (url ? describe : describe.skip)(
@@ -186,6 +192,168 @@ const url = process.env.TEST_DATABASE_URL;
         (await store.read(w.id)).runs.find((r) => r.id === run.id)?.status,
       ).toBe("succeeded");
     });
+
+    test("recovery does not hydrate workspaces for completed, missing, or live leased runs", async () => {
+      const { w, run } = await seed();
+      await store.change(w.id, (current) => {
+        const saved = current.runs.find((r) => r.id === run.id);
+        if (!saved) throw Error("Missing run");
+        saved.status = "succeeded";
+        saved.transcript = [{ role: "assistant", content: "x".repeat(65536) }];
+      });
+      const leased = await seed();
+      await store.change(leased.w.id, (current) => {
+        const saved = current.runs.find((r) => r.id === leased.run.id);
+        if (!saved) throw Error("Missing run");
+        saved.status = "running";
+        saved.leaseUntil = new Date(Date.now() + 60000).toISOString();
+      });
+      // Same target ID in another tenant must not make the missing row recoverable.
+      await store.pool.query(
+        "INSERT INTO outbox(id,kind,workspace_id,target_id,dispatched_at) VALUES($1,'run',$2,$3,now())",
+        [randomUUID(), w.id, leased.run.id],
+      );
+      await dispatch(store, boss);
+      const read = spyOn(store, "read");
+      const lookup = spyOn(boss, "getJobById");
+      try {
+        await recoverJobs(store, boss);
+        expect(read).not.toHaveBeenCalled();
+        expect(lookup).not.toHaveBeenCalled();
+        expect(await dispatch(store, boss)).toBe(0);
+      } finally {
+        lookup.mockRestore();
+        read.mockRestore();
+      }
+    });
+
+    test("fast maintenance recognizes due schedules, mission timers and delivery retries by tenant", async () => {
+      const { w, run } = await seed();
+      const other = await seed();
+      const now = new Date();
+      const time = (offset: number) =>
+        new Date(now.getTime() + offset).toISOString();
+      await store.change(w.id, (current) => {
+        const saved = current.runs.find((r) => r.id === run.id);
+        if (!saved) throw Error("Missing run");
+        saved.status = "succeeded";
+        current.workflows.push({
+          id: "report",
+          status: "active",
+          owner: "101",
+          version: 1,
+          spec: spec(current),
+          versions: [],
+          nextAt: time(1000),
+        });
+        current.deliveries.push(
+          ...(
+            [
+              { id: "due", state: "pending", nextAt: time(0) },
+              { id: "future", state: "pending", nextAt: time(1000) },
+              { id: "stale", state: "sending", startedAt: time(-30001) },
+              { id: "fresh", state: "sending", startedAt: time(-30000) },
+              { id: "terminal", state: "sent" },
+            ] as const
+          ).map((d) => ({
+            actor: "101",
+            chatId: "101",
+            topicId: 0,
+            text: "fixture",
+            attempts: 1,
+            at: time(-60000),
+            ...d,
+          })),
+        );
+      });
+      const deployment = await store.deployment();
+      const core = await store.readCore(w.id);
+      expect(
+        await needsWorkspaceMaintenance(store, core, deployment, now),
+      ).toBe(false);
+      expect(
+        await needsWorkspaceMaintenance(
+          store,
+          core,
+          deployment,
+          new Date(time(1000)),
+        ),
+      ).toBe(true);
+      expect(await dueDeliveryIds(store, w.id, now.getTime())).toEqual([
+        "due",
+        "stale",
+      ]);
+      expect(await dueDeliveryIds(store, other.w.id, now.getTime())).toEqual(
+        [],
+      );
+
+      await store.pool.query(
+        "INSERT INTO workspace_missions(workspace_id,id,actor,chat_id,status,data) VALUES($1,'mission','101','101','waiting','{}')",
+        [w.id],
+      );
+      await store.pool.query(
+        "INSERT INTO workspace_mission_waits(workspace_id,mission_id,id,join_group,kind,target_id,status,due_at,data) VALUES($1,'mission','wait','g','timer','t','pending',$2,'{}')",
+        [w.id, now.toISOString()],
+      );
+      expect(
+        await needsWorkspaceMaintenance(store, core, deployment, now),
+      ).toBe(true);
+      expect(
+        await needsWorkspaceMaintenance(
+          store,
+          core,
+          { ...deployment, paused: true },
+          now,
+        ),
+      ).toBe(false);
+    });
+
+    test("idle production worker ticks do not hydrate retained run history", async () => {
+      const { w, run } = await seed();
+      await store.change(w.id, (current) => {
+        const saved = current.runs.find((r) => r.id === run.id);
+        if (!saved) throw Error("Missing run");
+        saved.status = "succeeded";
+      });
+      const deployment = await store.deployment();
+      await store.saveDeployment(store.pool, { ...deployment, paused: true });
+      const ticks: (() => void)[] = [];
+      const interval = globalThis.setInterval;
+      const timers = spyOn(globalThis, "setInterval").mockImplementation(((
+        callback: (...args: unknown[]) => void,
+        delay?: number,
+        ...args: unknown[]
+      ) => {
+        if (delay === 5000) ticks.push(() => callback(...args));
+        return interval(callback, delay, ...args);
+      }) as typeof globalThis.setInterval);
+      let stop: (() => Promise<void>) | undefined;
+      try {
+        stop = await startWorker({
+          store,
+          setup,
+          databaseUrl: store.pool.options.connectionString ?? "",
+          review: new ReviewExecutor(store, new GitHubApps(store, key)),
+        });
+        timers.mockRestore();
+        const read = spyOn(store, "read");
+        const metadata = spyOn(store, "readCore");
+        try {
+          for (const tick of ticks) tick();
+          await stop();
+          stop = undefined;
+          expect(metadata).toHaveBeenCalledWith(w.id);
+          expect(read).not.toHaveBeenCalled();
+        } finally {
+          metadata.mockRestore();
+          read.mockRestore();
+        }
+      } finally {
+        timers.mockRestore();
+        await stop?.();
+        await store.saveDeployment(store.pool, deployment);
+      }
+    }, 15000);
 
     test("recovery stops an expired run with uncertain provider usage before redispatch", async () => {
       const { w, run } = await seed();

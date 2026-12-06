@@ -40,6 +40,7 @@ import { tick } from "../workflows/service.ts";
 import { deliverAccessHelp } from "./control.ts";
 import { DeliveryWorker } from "./delivery.ts";
 import { Executor } from "./execute.ts";
+import { dueDeliveryIds, needsWorkspaceMaintenance } from "./maintenance.ts";
 import { recoverJobs } from "./recovery.ts";
 import { RunWorker } from "./runs.ts";
 
@@ -360,6 +361,7 @@ export async function startWorker(
     return heartbeatBusy;
   };
   let lastLogCleanup = 0;
+  let nextRetentionSweep = 0;
   const maintain = async () => {
     if (busy) return;
     busy = true;
@@ -373,69 +375,83 @@ export async function startWorker(
         }
       }
       await setup.autoActivate();
+      const retentionSweep = Date.now() >= nextRetentionSweep;
       let sawDeleted = false;
       for (const workspaceId of await store.ids()) {
         const d = await store.deployment(undefined, { workspaceId });
         if (d.telegramWorkspaceId && d.bot && !d.active)
           await setup.autoActivate(undefined, workspaceId);
-        await store.change(workspaceId, async (w, sql) => {
-          sweep(w);
-          await pruneDevelopment(sql, w);
-          if (w.deletion) {
-            sawDeleted = true;
-            await store.releaseWorkspaceTelegramBot(sql, w.id);
-            await sql.query(
-              "DELETE FROM github_user_flows WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query(
-              "DELETE FROM github_user_accounts WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query(
-              "DELETE FROM github_app_flows WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query(
-              "DELETE FROM workspace_github_apps WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query(
-              "DELETE FROM workspace_github_webhook_recovery WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query("DELETE FROM github_flows WHERE workspace_id=$1", [
-              w.id,
-            ]);
-            await sql.query("DELETE FROM chat_bindings WHERE workspace_id=$1", [
-              w.id,
-            ]);
-            await sql.query("DELETE FROM outbox WHERE workspace_id=$1", [w.id]);
-            await sql.query("DELETE FROM inbox WHERE workspace_id=$1", [w.id]);
-            await sql.query(
-              "DELETE FROM github_notification_events WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query(
-              "DELETE FROM plugin_notification_events WHERE workspace_id=$1",
-              [w.id],
-            );
-            await sql.query("DELETE FROM runtime_logs WHERE workspace_id=$1", [
-              w.id,
-            ]);
-            await purgeWorkspaceMissions(sql, w.id);
-            await purgeAutomationEvents(sql, w.id);
-            await purgeRepoQueues(sql, w.id);
-            return;
-          }
-          if (d.active && !d.paused) {
-            tick(w, d.model);
-            await tickMissions(sql, w, d.model, { botId: d.bot?.id });
-          }
-        });
+        let current = await store.readCore(workspaceId);
+        if (
+          retentionSweep ||
+          (await needsWorkspaceMaintenance(store, current, d))
+        ) {
+          await store.change(workspaceId, async (w, sql) => {
+            sweep(w);
+            await pruneDevelopment(sql, w);
+            if (w.deletion) {
+              sawDeleted = true;
+              await store.releaseWorkspaceTelegramBot(sql, w.id);
+              await sql.query(
+                "DELETE FROM github_user_flows WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM github_user_accounts WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM github_app_flows WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM workspace_github_apps WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM workspace_github_webhook_recovery WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM github_flows WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM chat_bindings WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query("DELETE FROM outbox WHERE workspace_id=$1", [
+                w.id,
+              ]);
+              await sql.query("DELETE FROM inbox WHERE workspace_id=$1", [
+                w.id,
+              ]);
+              await sql.query(
+                "DELETE FROM github_notification_events WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM plugin_notification_events WHERE workspace_id=$1",
+                [w.id],
+              );
+              await sql.query(
+                "DELETE FROM runtime_logs WHERE workspace_id=$1",
+                [w.id],
+              );
+              await purgeWorkspaceMissions(sql, w.id);
+              await purgeAutomationEvents(sql, w.id);
+              await purgeRepoQueues(sql, w.id);
+              return;
+            }
+            if (d.active && !d.paused) {
+              tick(w, d.model);
+              await tickMissions(sql, w, d.model, { botId: d.bot?.id });
+            }
+          });
+          current = await store.readCore(workspaceId);
+        }
         // Durable rate-limit retries and ambiguous-send detection do not rely on queue retry timing.
         await notifications.tick(workspaceId);
-        const current = await store.read(workspaceId);
         if (current.deletion || !current.chatModel?.transcriptionProviderId)
           transcription.forget(workspaceId);
         browser?.maintain(workspaceId, shutdown.signal);
@@ -490,15 +506,10 @@ export async function startWorker(
               (!approval.cloudflare || approval.cloudflare.state === "sending")
             )
               await cloudflare.send(workspaceId, approval.id);
-        for (const intent of current.deliveries)
-          if (
-            (intent.state === "pending" &&
-              (!intent.nextAt || Date.parse(intent.nextAt) <= Date.now())) ||
-            (intent.state === "sending" &&
-              Date.parse(intent.startedAt ?? "") + 30000 < Date.now())
-          )
-            await delivery.send(workspaceId, intent.id);
+        for (const id of await dueDeliveryIds(store, workspaceId))
+          await delivery.send(workspaceId, id);
       }
+      if (retentionSweep) nextRetentionSweep = Date.now() + 60000;
       if (sawDeleted) await store.releaseDeletedDeploymentBot();
       await store.pool.query(
         "DELETE FROM plugin_notification_events WHERE created_at<now()-interval '30 days'",

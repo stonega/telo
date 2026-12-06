@@ -1,32 +1,49 @@
 import { randomUUID } from "node:crypto";
 import type { PgBoss } from "pg-boss";
 import type { Store } from "../db/repositories.ts";
-import { requireThat, type Workspace } from "../domain.ts";
+import { type Run, requireThat, type Workspace } from "../domain.ts";
 import { notifyRunFailure } from "../telegram/feedback.ts";
 import { audit, authorize } from "../workspaces/policy.ts";
 import { visibleRuns } from "../workspaces/service.ts";
+
+function needsRecovery(status: Run["status"], leaseUntil?: string | null) {
+  return (
+    status === "queued" ||
+    (status === "running" && !(Date.parse(leaseUntil ?? "") > Date.now()))
+  );
+}
+
 export async function recoverJobs(store: Store, boss: PgBoss) {
   const deployment = await store.deployment();
   if (deployment.paused) return;
-  const rows = await store.pool.query(
-    "SELECT id,workspace_id,target_id FROM outbox WHERE kind='run' AND dispatched_at IS NOT NULL",
+  const rows = await store.pool.query<{
+    id: string;
+    workspace_id: string;
+    target_id: string;
+    status: Run["status"];
+    lease_until: string | null;
+  }>(
+    `SELECT o.id,o.workspace_id,o.target_id,r.status,r.data->>'leaseUntil' AS lease_until
+     FROM workspace_runs r
+     JOIN outbox o ON o.workspace_id=r.workspace_id AND o.target_id=r.id
+     WHERE r.status IN ('queued','running') AND o.kind='run' AND o.dispatched_at IS NOT NULL`,
   );
   for (const row of rows.rows) {
-    if (
-      !(await store.deployment(undefined, { workspaceId: row.workspace_id }))
-        .active
-    )
-      continue;
-    const w = await store.read(row.workspace_id);
-    const r = w.runs.find((r) => r.id === row.target_id);
-    if (!r || !["queued", "running"].includes(r.status)) continue;
-    if (r.status === "running" && Date.parse(r.leaseUntil ?? "") > Date.now())
-      continue;
+    if (!needsRecovery(row.status, row.lease_until)) continue;
+    const scope = { workspaceId: row.workspace_id };
+    if (!(await store.deployment(undefined, scope)).active) continue;
     const job = await boss.getJobById("run", row.id);
     if (job && ["created", "retry", "active"].includes(job.state)) continue;
-    await store.change(w.id, async (current, sql) => {
+    await store.change(scope.workspaceId, async (current, sql) => {
       const run = current.runs.find((r) => r.id === row.target_id);
-      if (!run || !["queued", "running"].includes(run.status)) return;
+      if (
+        current.deletion ||
+        !run ||
+        !needsRecovery(run.status, run.leaseUntil)
+      )
+        return;
+      const fresh = await store.deployment(sql, scope);
+      if (!fresh.active || fresh.paused) return;
       if (job?.state === "failed" && run.status === "queued") {
         run.status = "failed";
         run.error = "queue_retries_exhausted";
@@ -35,8 +52,8 @@ export async function recoverJobs(store: Store, boss: PgBoss) {
         audit(current, "worker", "run.queue_failed", run.id);
       } else
         await sql.query(
-          "UPDATE outbox SET dispatched_at=NULL,id=$2 WHERE id=$1",
-          [row.id, randomUUID()],
+          "UPDATE outbox SET dispatched_at=NULL,id=$2 WHERE id=$1 AND workspace_id=$3 AND dispatched_at IS NOT NULL",
+          [row.id, randomUUID(), scope.workspaceId],
         );
     });
   }
