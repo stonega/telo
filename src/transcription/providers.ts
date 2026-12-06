@@ -130,10 +130,13 @@ export async function transcribeAudio(
   let init: RequestInit;
 
   if (type === "deepgram") {
+    const multilingual =
+      effectiveModel === "nova-3" || effectiveModel === "nova-3-general";
     const params = new URLSearchParams({
       model: effectiveModel,
       smart_format: "true",
-      detect_language: "true",
+      // Deepgram's single-language detector overrides an explicit language.
+      ...(multilingual ? { language: "multi" } : { detect_language: "true" }),
     });
     url = `https://api.deepgram.com/v1/listen?${params}`;
     init = {

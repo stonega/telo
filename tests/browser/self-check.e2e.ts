@@ -19,7 +19,7 @@ const result = {
       name: "Chat model",
       status: "pass",
       detail: "A chat model is configured. Provider access was not tested.",
-      path: "/admin/model",
+      path: "/admin/settings",
     },
   ],
 };
@@ -131,6 +131,9 @@ for (const width of [1280, 390]) {
       .getByText("1 check needs attention · View findings")
       .click();
     await expect(popup(page)).toContainText("No recent worker heartbeat");
+    await expect(
+      popup(page).getByRole("link", { name: "Open Settings", exact: true }),
+    ).toHaveAttribute("href", `/admin/workspaces/${first}/settings`);
     await shot(page, "findings-light");
     await page.evaluate(() =>
       document.documentElement.setAttribute("data-theme", "dark"),

@@ -1,21 +1,22 @@
 # Built-in online voice transcription
 
 Telo transcribes Telegram voice notes, audio messages, and audio files sent as
-documents using online speech-to-text API providers configured in **Model**
+documents using online speech-to-text API providers configured in **Model settings**
 (`/admin/model`). This replaces the previous local Qwen3-ASR plugin and Python
 runtime.
 
 ## Providers and configuration
 
-Deployment operators manage transcription providers in **Model → Transcription
+Deployment operators manage transcription providers in **Model settings → Transcription
 providers** (`/api/admin/operator/transcription-providers`) and select a
-provider per workspace in **Bot chat model** (`chatModel.transcriptionProviderId`):
+provider in **Workspace settings → Bot chat model → Edit**
+(`chatModel.transcriptionProviderId`):
 
 | Provider | Endpoint | Auth | Default model |
 | --- | --- | --- | --- |
 | **OpenAI** (`openai`) | `POST https://api.openai.com/v1/audio/transcriptions` | `Authorization: Bearer <key>` | `gpt-4o-mini-transcribe` |
 | **Groq** (`groq`) | `POST https://api.groq.com/openai/v1/audio/transcriptions` | `Authorization: Bearer <key>` | `whisper-large-v3-turbo` |
-| **Deepgram** (`deepgram`) | `POST https://api.deepgram.com/v1/listen?model=<model>&smart_format=true&detect_language=true` | `Authorization: Token <key>` | `nova-3` |
+| **Deepgram** (`deepgram`) | `POST https://api.deepgram.com/v1/listen` | `Authorization: Token <key>` | `nova-3` |
 | **ElevenLabs** (`elevenlabs`) | `POST https://api.elevenlabs.io/v1/speech-to-text` | `xi-api-key: <key>` | `scribe_v2` |
 
 - Each provider record is operator-scoped, stores an AES-GCM encrypted
@@ -25,6 +26,12 @@ provider per workspace in **Bot chat model** (`chatModel.transcriptionProviderId
   while any active workspace selects it.
 - Legacy links to `/admin/plugins/transcription` redirect to `/admin/model`.
 - No Python, PyTorch, FFmpeg, or local model volume is required.
+
+Deepgram's `nova-3` and `nova-3-general` use `language=multi` with smart
+formatting. Other model overrides retain `detect_language=true` and smart
+formatting. These two language options are not sent together because Deepgram
+gives detection precedence over an explicit language. See the
+[incident investigation](../../postmortem/2026-12-06-deepgram-voice-language-detection.md).
 
 ## Input, authorization and retention
 
@@ -36,7 +43,7 @@ rejected (`audio_plugin_disabled`) before downloading from Telegram.
 - Existing attachment limits apply: up to 5 MiB per file, four attachments and
   10 MiB combined per request.
 - Audio format and MIME type are inferred from attachment metadata or magic
-  bytes so Telegram Ogg Opus voice notes work directly across all three APIs.
+  bytes so Telegram Ogg Opus voice notes work directly across the supported APIs.
 - Chat runs and coding task requirements pin the workspace's transcription
   provider (`TranscriptionPin`) and re-verify both workspace configuration and
   provider version before and after calling the upstream API. Reconfiguring or

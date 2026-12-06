@@ -278,7 +278,7 @@ test("transcribeAudio calls OpenAI, Groq, and Deepgram APIs and maps errors safe
   );
   expect(deepgramText).toBe("Hello Deepgram");
   expect(calls[2]?.url).toBe(
-    "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&detect_language=true",
+    "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi",
   );
 
   const elevenLabsText = await transcribeAudio(
@@ -371,3 +371,29 @@ test("transcribeAudio calls OpenAI, Groq, and Deepgram APIs and maps errors safe
     ),
   ).rejects.toThrow("audio_transcription_failed");
 });
+
+test.each([
+  ["nova-3-general", "multi", null],
+  ["nova-2", null, "true"],
+] as const)(
+  "Deepgram model override %s uses compatible language options",
+  async (model, language, detection) => {
+    await transcribeAudio(
+      "deepgram",
+      "dg-secret",
+      model,
+      Buffer.from("OggS"),
+      signal,
+      undefined,
+      async (url) => {
+        const { searchParams } = new URL(url);
+        expect(searchParams.get("model")).toBe(model);
+        expect(searchParams.get("language")).toBe(language);
+        expect(searchParams.get("detect_language")).toBe(detection);
+        return Response.json({
+          results: { channels: [{ alternatives: [{ transcript: "你好" }] }] },
+        });
+      },
+    );
+  },
+);

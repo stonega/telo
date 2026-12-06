@@ -33,9 +33,9 @@ Member pagination and search do not paginate or hide the workspace's linked grou
 | First-run setup | Claim deployment, create local admin, configure workspace and bot, set up a GitHub App, enter the panel | Resumable; one initial admin; no public reinitialization. Successful model setup activates the bot automatically once Telegram reception and an enabled published skill are ready. |
 | Sign-in/workspace selector | Local admin sign-in; optional linked Telegram sign-in, authorized workspaces, operator-only New workspace entry in the selector, logout | Login does not grant a workspace role; revoked sessions stop working. New workspace opens a fresh setup wizard and is selected when entering the panel. |
 | Overview | Linked count cards for members, conversation threads, scheduled workflows and operator-visible coding tasks (opening the Codex task list); deployment-administrator cards for the configured Telegram bot and workspace GitHub App, with token editing in a Manage bot dialog and GitHub controls in a management dialog; broader bot/worker, group and budget status remain planned | Loading, empty, stale and failure states are visible; tenant-scoped metrics matching their detail lists. |
-| Workspace settings | Team configuration card showing saved workspace values with one Edit dialog and versioned form; saved team currency card with a focused Edit dialog; workspace activity status and Pause/Resume action; Settings follows Plugins in the sidebar | Team configuration edits workspace name, timezone, budgets and retention in one modal while keeping fixed policy values read-only. Currency defaults to USD and guides assistant responses when no currency is specified; explicit source currencies and USD budget/usage accounting are preserved. Versioned saves preserve other configuration and show conflicts. Pause requires confirmation and is absent from the team configuration editor. |
+| Workspace settings | Saved team configuration and currency, Bot chat model summary and editor for the workspace operator, and Pause/Resume action | The team editor keeps fixed policy values read-only. The chat editor manages model, search and transcription selection, thinking level, optional capacity and token prices. Versioned saves preserve other settings and show conflicts. Pause requires confirmation. |
 | Bot settings | Display label, timezone, base instructions, response style, directed-response mode, pause switch | Validated form, versioned save, audit entry, saved/effective version shown. |
-| Model settings | Operator-configured model/search providers and bot chat model, search selection, thinking level, optional capacity and token prices; saved summaries and modal editors | Successful model setup activates automatically when prerequisites are ready, without a separate activation card. Invalid settings rejected locally; provider capabilities require evaluation. Runs pin provider/selection versions and endpoint/thinking/prices at first execution; configuration changes stop old runs. |
+| Model settings | Deployment-level model, search and transcription provider catalogs for operators, with saved lists and modal editors | Keep credentials write-only and reusable across the operator's workspaces. Chat model selection lives in Workspace settings and successful model setup activates automatically when prerequisites are ready. Runs still pin provider and selection versions at first execution. |
 | Workflows | Authorized panel admins inspect owner profiles and details and use lifecycle controls; only the linked workflow owner can edit its definition | Server-enforced owner identity and expected version govern Save, including for administrators. Apply exact edits immediately without a separate approval. Explicit Telegram requests activate schedules immediately. Preserve execution ownership, destination/repository checks and team budgets. |
 | Plugins | Compact Installed catalog with Markets hidden; dedicated detail pages for Code Truth, Codex and registered file extensions; operator-managed version/path/tool editing, enable/disable/remove, file status and revision conflicts | Database-backed settings reach workers without restart; settings and revisions isolated per workspace; existing direct market detail routes remain discovery links and no code executes on API reads/saves. |
 | GitHub | Manage GitHub modal for guided App creation, workspace OAuth, installation/repository selection and connected repository links, opened on Overview without navigation; GitHub callbacks return to Plugins; disconnect API | Manifest state bound to operator/session/workspace; encrypted operator App credentials; one-use PKCE OAuth; verify user installation/repository access; installation tokens limited to selected repositories and Contents read. |
@@ -155,7 +155,7 @@ deletion are checked again before each costly/action step and before delivery.
 Workspace pause and resume are confirmed in a dedicated dialog on Settings.
 Pausing cancels queued/running assistant work and pending run deliveries; resuming
 allows new work and does not restart cancelled runs or deliveries. Model capacity
-is shown in deployment Model settings.
+is shown in the Bot chat model summary in Workspace settings.
 
 Operations keeps health metrics, deployment activity, workspace setup status and
 operator audit records in read-only summaries. New panel accounts, identity
@@ -383,11 +383,11 @@ while a request is pending. Latest logs remains the shortcut to the first page.
 The Overview connection cards link the configured Telegram bot handle and connected
 GitHub account name to their respective profiles in new tabs when those identities
 are available. The Manage buttons continue to open their existing dialogs.
-Model settings uses the same compact grid for saved provider configuration, key
-status, thinking level, effective capacity and price overrides. One Edit icon opens
-the model configuration modal; basic fields and advanced settings retain their
-validation and write-only key behavior. Cancel discards changes, failed saves keep
-the draft, and successful saves close the modal and refresh the summary.
+The Bot chat model in Workspace settings uses a compact grid for the saved
+provider selections, thinking level, effective capacity and price overrides.
+One Edit icon opens the chat model modal. Deployment Model settings keeps
+provider setup and write-only keys in separate provider dialogs. Cancel discards
+changes, failed saves keep the draft, and successful saves refresh the summary.
 Price overrides support USD, CNY, TWD, HKD, EUR, GBP, JPY and SGD. Non-USD prices
 require an operator-entered USD exchange rate (USD per one currency unit). Saved
 prices show their currency code and rate; switching currency retains entered prices

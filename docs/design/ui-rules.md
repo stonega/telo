@@ -1644,7 +1644,7 @@ when implementing or reviewing a change.
   errors, conflict reload and toast confirmation. Verify loading/error/saved
   states and card spacing at desktop and mobile widths in both themes.
 - **Exceptions:** Pause is managed separately on Workspace settings with
-  confirmation. Model capacity is available in deployment Model settings.
+  confirmation. The Bot chat model card has its own editor on that page.
 
 ### Model configuration uses a summary card and one editor
 
@@ -1654,9 +1654,17 @@ when implementing or reviewing a change.
   Saved provider summaries have their own New/Edit dialogs for the URL and key. Keep explanations and validation in the editor; show only
   configured/missing status for the write-only API key. Cancel discards the draft;
   successful saves close the modal and refresh the summary.
-- **Scope:** Model settings in the admin panel.
+- **Scope:** Workspace settings owns the Bot chat model card, including model,
+  search and transcription selection, and advanced settings. Deployment Model
+  settings owns the shared model, search and transcription provider catalogs.
 - **Source:** 2026-10-06 — user showed the inline model form and requested the
   Overview team-card layout with an edit modal.
+- **Source update:** 2026-12-06 — user requested moving the Bot chat model card
+  from Model settings into Workspace settings.
+- **Acceptance:** Authorized operators see one Bot chat model summary in
+  Workspace settings for the selected workspace. Its top-right Edit action
+  opens the existing modal. Model settings keeps the provider catalogs and does
+  not repeat the workspace card.
 - **Exceptions:** Setup steps retain their guided forms. Bot activation follows
   successful model setup automatically when its prerequisites are ready; there is
   no separate activation card or action.
@@ -2214,7 +2222,7 @@ Use this format for each preference:
 - **Preference:** Let operators select the currency of model price overrides and
   show its code with saved prices. Use the shared dropdown in the existing model
   editor; keep entered prices when switching currency.
-- **Scope:** Bot chat model prices in setup and Model settings. Existing prices
+- **Scope:** Bot chat model prices in setup and Workspace settings. Existing prices
   default to USD. Non-USD prices include an explicit positive USD exchange rate;
   saved summaries show that rate. Currency changes clear the previous rate.
 - **Source:** 2026-10-13 — user requested support for setting model-price 币种.

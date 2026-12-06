@@ -113,8 +113,8 @@ export class SelfCheckService {
       modelReady,
       modelReady
         ? "A chat model is configured. This alone does not verify provider connectivity."
-        : "The chat model is missing or its saved provider selection is unavailable. Configure it in Model settings.",
-      "/admin/model",
+        : "The chat model is missing or its saved provider selection is unavailable. Ask the deployment operator to configure it in Workspace settings.",
+      "/admin/settings",
     );
     add(
       "Members",
@@ -216,7 +216,7 @@ export class SelfCheckService {
         signal.throwIfAborted();
         succeeded = true;
         return fallback(
-          "Set up a chat model in Model settings for conversational help. Basic checks are available now.",
+          "Set up a chat model in Workspace settings for conversational help. Basic checks are available now.",
         );
       }
       const controller = new AbortController();

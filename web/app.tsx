@@ -626,7 +626,7 @@ function Shell() {
                   path="model"
                   element={
                     current.admin.operator ? (
-                      <ModelSettings workspaceId={chosen} />
+                      <ModelSettings />
                     ) : (
                       <Page title="Operator access required">
                         <p>

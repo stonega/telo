@@ -366,10 +366,9 @@ test.describe
       const providerCard = page.getByRole("region", {
         name: "Model providers",
       });
-      await expect(modelCard).toContainText("gpt-4.1-mini");
+      await expect(modelCard).toHaveCount(0);
       await expect(providerCard).toContainText("Team API");
       await expect(providerCard.locator("input,select")).toHaveCount(0);
-      await expect(modelCard.locator("input,select")).toHaveCount(0);
       await providerCard.getByRole("button", { name: "Edit Team API" }).click();
       const providerEditor = page.getByRole("dialog", {
         name: "Edit model provider",
@@ -383,6 +382,13 @@ test.describe
       await providerEditor
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
+      await page.getByRole("link", { name: "Settings", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "Workspace settings" }),
+      ).toBeVisible();
+      await expect(modelCard).toContainText("gpt-4.1-mini");
+      await expect(modelCard.locator("input,select")).toHaveCount(0);
+      await expect(providerCard).toHaveCount(0);
       await modelCard.getByRole("button", { name: "Edit chat model" }).click();
       const modelDialog = page.getByRole("dialog", { name: "Edit chat model" });
       await expect(

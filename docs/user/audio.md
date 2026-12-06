@@ -2,8 +2,9 @@
 
 Telo can transcribe Telegram voice notes and audio recordings using built-in
 online speech-to-text providers. Your workspace operator configures a provider
-in **Model → Transcription providers** (OpenAI, Groq, Deepgram, or ElevenLabs)
-and selects it in the **Bot chat model** editor.
+in **Model settings → Transcription providers** (OpenAI, Groq, Deepgram, or
+ElevenLabs). In the intended workspace, open **Settings → Bot chat model → Edit**
+and choose it under **Transcription provider**.
 
 Send a voice note in a private conversation. Telo responds to what you say
 just as it would to a typed message. It shows a transcript when you ask for one.
@@ -20,7 +21,7 @@ Supported providers:
 
 - **OpenAI** — defaults to `gpt-4o-mini-transcribe` (can be overridden with `whisper-1` or `gpt-4o-transcribe`).
 - **Groq** — defaults to `whisper-large-v3-turbo` (can be overridden with `whisper-large-v3`).
-- **Deepgram** — defaults to `nova-3` with automatic language detection and smart formatting.
+- **Deepgram** — defaults to multilingual `nova-3` with smart formatting.
 - **ElevenLabs** — defaults to `scribe_v2` (can be overridden with `scribe_v1` or `scribe_v3`).
 
 API keys are encrypted and write-only. Recent transcripts are briefly cached

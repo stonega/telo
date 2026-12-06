@@ -12,7 +12,7 @@ import {
   useData,
 } from "../admin-shared.tsx";
 import { GitHubSetup } from "../github.tsx";
-import { ModelProvidersPanel } from "../model-providers.tsx";
+import { ModelConfiguration } from "../model-providers.tsx";
 import { Select } from "../select.tsx";
 import { SkeletonRows } from "../skeleton.tsx";
 import {
@@ -385,10 +385,10 @@ export function Setup() {
       )}
       {currentStep === "model" &&
         (workspace ? (
-          <ModelProvidersPanel
+          <ModelConfiguration
+            mode="setup"
             request={api}
             workspaceId={workspace.id}
-            legacyModel={data.model}
             onPending={setCredentialSaving}
             onContinue={() => {
               reload();
@@ -583,19 +583,13 @@ export function Setup() {
     </Page>
   );
 }
-export function ModelSettings({ workspaceId }: { workspaceId: string }) {
-  const { data } = useData<Progress>("/api/setup/progress");
+export function ModelSettings() {
   return (
     <Page
       title="Model settings"
-      description="Choose your model provider and chat model. The bot activates automatically when setup is ready."
+      description="Manage providers shared across your workspaces. Choose the bot chat model and its providers in Workspace settings."
     >
-      <ModelProvidersPanel
-        key={workspaceId}
-        request={api}
-        workspaceId={workspaceId}
-        legacyModel={data?.model}
-      />
+      <ModelConfiguration mode="catalog" request={api} />
     </Page>
   );
 }

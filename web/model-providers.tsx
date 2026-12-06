@@ -416,23 +416,29 @@ export function ModelPicker({
     </>
   );
 }
-export function ModelProvidersPanel({
-  request,
-  workspaceId,
-  legacyModel,
-  onContinue,
-  onPending,
-  onSaved,
-}: {
+type ModelConfigurationProps = {
   request: Request;
-  workspaceId: string;
-  legacyModel?: string;
-  onContinue?: () => void;
-  onPending?: (pending: boolean) => void;
-  onSaved?: () => void;
-}) {
-  const path = `/api/admin/workspaces/${workspaceId}/models`;
+} & (
+  | { mode: "catalog" }
+  | { mode: "workspace"; workspaceId: string; legacyModel?: string }
+  | {
+      mode: "setup";
+      workspaceId: string;
+      onContinue: () => void;
+      onPending: (pending: boolean) => void;
+    }
+);
+
+export function ModelConfiguration(props: ModelConfigurationProps) {
+  const { mode, request } = props;
+  const path =
+    mode === "catalog"
+      ? undefined
+      : `/api/admin/workspaces/${props.workspaceId}/models`;
+  const setup = mode === "setup";
+  const legacyModel = mode === "workspace" ? props.legacyModel : undefined;
   const [page, setPage] = useState<WorkspaceModels>();
+  const [providerCatalog, setProviderCatalog] = useState<ProviderCatalog>();
   const [searchCatalog, setSearchCatalog] = useState<SearchCatalog>();
   const [transcriptionCatalog, setTranscriptionCatalog] =
     useState<TranscriptionCatalog>();
@@ -456,30 +462,38 @@ export function ModelProvidersPanel({
   >();
   const [retry, setRetry] = useState(0);
   const notify = useToast();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the saved workspace configuration.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the saved configuration.
   useEffect(() => {
     let active = true;
     setPage(undefined);
+    setProviderCatalog(undefined);
     setSearchCatalog(undefined);
     setTranscriptionCatalog(undefined);
     setError("");
     setProviderDraft(undefined);
     setRemoving(undefined);
     setEditingModel(false);
+    const models = path
+      ? request<WorkspaceModels>(path).then((page) => ({ page, catalog: page }))
+      : request<ProviderCatalog>(catalogPath).then((catalog) => ({
+          page: undefined,
+          catalog,
+        }));
     void Promise.all([
-      request<WorkspaceModels>(path),
+      models,
       request<SearchCatalog>("/api/admin/operator/search-providers"),
       request<TranscriptionCatalog>(
         "/api/admin/operator/transcription-providers",
       ),
     ])
-      .then(([value, searches, transcriptions]) => {
+      .then(([{ page, catalog }, searches, transcriptions]) => {
         if (active) {
-          setPage(value);
+          setPage(page);
+          setProviderCatalog(catalog);
           setSearchCatalog(searches);
           setTranscriptionCatalog(transcriptions);
-          setSelection(value.selection ?? undefined);
-          setFollowupSelection(value.followupSelection ?? undefined);
+          setSelection(page?.selection ?? undefined);
+          setFollowupSelection(page?.followupSelection ?? undefined);
         }
       })
       .catch((error) => {
@@ -491,51 +505,50 @@ export function ModelProvidersPanel({
   }, [path, request, retry]);
   const pending = (value: boolean) => {
     setBusy(value);
-    onPending?.(value);
+    if (props.mode === "setup") props.onPending(value);
+  };
+  const updateCatalogVersion = (version: number) => {
+    setProviderCatalog((current) => current && { ...current, version });
+    setSearchCatalog((current) => current && { ...current, version });
+    setTranscriptionCatalog((current) => current && { ...current, version });
   };
   const saveChat = async (form: HTMLFormElement) => {
-    if (!page || busy) return;
+    if (!path || !page || busy) return;
     pending(true);
     setFormError("");
     try {
       const result = await request<WorkspaceModels>(path, "PUT", {
         revision: page.revision,
         selection: selectionFromForm(selection, form),
-        ...(!onContinue
-          ? { followupSelection: followupSelection ?? null }
-          : {}),
+        ...(!setup ? { followupSelection: followupSelection ?? null } : {}),
         searchProviderId: new FormData(form).get("searchProviderId") || null,
         transcriptionProviderId:
           new FormData(form).get("transcriptionProviderId") || null,
       });
       setPage(result);
-      setSearchCatalog((current) =>
-        current ? { ...current, version: result.version } : current,
-      );
-      setTranscriptionCatalog((current) =>
-        current ? { ...current, version: result.version } : current,
-      );
+      updateCatalogVersion(result.version);
+      setProviderCatalog(result);
       setSelection(result.selection ?? undefined);
       setFollowupSelection(result.followupSelection ?? undefined);
       setEditingModel(false);
       notify("Chat model saved.");
-      onSaved?.();
-      onContinue?.();
+      if (props.mode === "setup") props.onContinue();
     } catch (error) {
       setFormError(modelError(error));
     } finally {
       pending(false);
     }
   };
-  const selectedProvider = page?.providers.find(
-    (p) => p.id === page.selection?.providerId,
+  const selectedProvider = providerCatalog?.providers.find(
+    (p) => p.id === page?.selection?.providerId,
   );
-  const followupProvider = page?.providers.find(
-    (p) => p.id === page.followupSelection?.providerId,
+  const followupProvider = providerCatalog?.providers.find(
+    (p) => p.id === page?.followupSelection?.providerId,
   );
-  const draftFollowupProvider = page?.providers.find(
+  const draftFollowupProvider = providerCatalog?.providers.find(
     (p) => p.id === followupSelection?.providerId,
   );
+  const unloadedValue = error ? "Unavailable" : <Skeleton />;
   const modelForm = (
     <form
       id="setup-model-form"
@@ -547,15 +560,15 @@ export function ModelProvidersPanel({
     >
       <fieldset className="plugin-fields" disabled={busy || !page}>
         <ModelPicker
-          key={page?.version ?? "loading"}
+          key={providerCatalog?.version ?? "loading"}
           request={request}
           value={selection}
           onChange={setSelection}
           advanced
-          autoFocus={!onContinue}
+          autoFocus={!setup}
           disabled={busy}
         />
-        {!onContinue && (
+        {!setup && (
           <>
             <label className="field" htmlFor="chat-followup-provider">
               <span>Group follow-up classifier</span>
@@ -563,14 +576,14 @@ export function ModelProvidersPanel({
                 id="chat-followup-provider"
                 aria-label="Group follow-up provider"
                 value={followupSelection?.providerId ?? ""}
-                disabled={busy || !page?.providers.length}
+                disabled={busy || !providerCatalog?.providers.length}
                 onChange={(event) => {
                   const providerId = event.target.value;
                   if (!providerId) {
                     setFollowupSelection(undefined);
                     return;
                   }
-                  const chosen = page?.providers.find(
+                  const chosen = providerCatalog?.providers.find(
                     (p) => p.id === providerId,
                   );
                   const firstModel = chosen?.models[0];
@@ -580,7 +593,7 @@ export function ModelProvidersPanel({
                 }}
               >
                 <option value="">Same as chat model</option>
-                {page?.providers.map((provider) => (
+                {providerCatalog?.providers.map((provider) => (
                   <option key={provider.id} value={provider.id}>
                     {provider.name}
                   </option>
@@ -662,7 +675,7 @@ export function ModelProvidersPanel({
               {formError}
             </p>
           )}
-          {!onContinue && (
+          {!setup && (
             <ModalActions>
               <button type="submit" disabled={!selection?.model || busy}>
                 {busy ? "Saving…" : "Save chat model"}
@@ -673,19 +686,12 @@ export function ModelProvidersPanel({
       </fieldset>
     </form>
   );
-  return (
+  const providerPanels = (
     <>
-      {error && (
-        <ErrorToast message={error}>
-          <button type="button" onClick={() => setRetry((v) => v + 1)}>
-            Retry
-          </button>
-        </ErrorToast>
-      )}
       <section
         className="card model-settings-card"
         aria-label="Model providers"
-        aria-busy={!page}
+        aria-busy={!providerCatalog && !error}
       >
         <div className="card-heading">
           <h2>Model providers</h2>
@@ -693,10 +699,10 @@ export function ModelProvidersPanel({
             icon="add"
             label="New model provider"
             showLabel
-            disabled={!page || busy}
+            disabled={!providerCatalog || busy}
             onClick={() => {
-              if (page) {
-                setProviderDraft({ version: page.version });
+              if (providerCatalog) {
+                setProviderDraft({ version: providerCatalog.version });
                 setFormError("");
               }
             }}
@@ -706,11 +712,15 @@ export function ModelProvidersPanel({
           Save each OpenAI-compatible API provider once. Chat, Codex and Code
           Review can reuse its models across your workspaces.
         </p>
-        {!page ? (
-          <SkeletonRows label="Model providers" />
-        ) : page.providers.length ? (
+        {!providerCatalog ? (
+          error ? (
+            <p>Model providers are unavailable.</p>
+          ) : (
+            <SkeletonRows label="Model providers" />
+          )
+        ) : providerCatalog.providers.length ? (
           <ul className="settings-list">
-            {page.providers.map((provider) => (
+            {providerCatalog.providers.map((provider) => (
               <li
                 className="settings-item model-provider-item"
                 key={provider.id}
@@ -738,7 +748,7 @@ export function ModelProvidersPanel({
                     onClick={() => {
                       setProviderDraft({
                         original: provider,
-                        version: page.version,
+                        version: providerCatalog.version,
                       });
                       setFormError("");
                     }}
@@ -769,13 +779,8 @@ export function ModelProvidersPanel({
         busy={busy}
         onPending={pending}
         onSaved={(catalog) => {
+          updateCatalogVersion(catalog.version);
           setSearchCatalog(catalog);
-          setTranscriptionCatalog((current) =>
-            current ? { ...current, version: catalog.version } : current,
-          );
-          setPage((current) =>
-            current ? { ...current, version: catalog.version } : current,
-          );
         }}
       />
       <TranscriptionProvidersPanel
@@ -784,19 +789,22 @@ export function ModelProvidersPanel({
         busy={busy}
         onPending={pending}
         onSaved={(catalog) => {
+          updateCatalogVersion(catalog.version);
           setTranscriptionCatalog(catalog);
-          setSearchCatalog((current) =>
-            current ? { ...current, version: catalog.version } : current,
-          );
-          setPage((current) =>
-            current ? { ...current, version: catalog.version } : current,
-          );
         }}
       />
-      <section className="card" aria-label="Bot chat model" aria-busy={!page}>
-        <div className="row team-card-heading">
+    </>
+  );
+  const chatPanel = (
+    <>
+      <section
+        className="card model-settings-card"
+        aria-label="Bot chat model"
+        aria-busy={!page && !error}
+      >
+        <div className="card-heading">
           <h2>Bot chat model</h2>
-          {!onContinue && (
+          {!setup && (
             <IconButton
               icon="edit"
               label="Edit chat model"
@@ -810,7 +818,7 @@ export function ModelProvidersPanel({
             />
           )}
         </div>
-        {onContinue ? (
+        {setup ? (
           modelForm
         ) : (
           <>
@@ -818,75 +826,63 @@ export function ModelProvidersPanel({
               <div>
                 <dt>Search provider</dt>
                 <dd>
-                  {page && searchCatalog ? (
-                    (searchCatalog.providers.find(
-                      (p) => p.id === page.searchProviderId,
-                    )?.name ??
-                    (page.searchProviderId ? "Unavailable" : "Disabled"))
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page && searchCatalog
+                    ? (searchCatalog.providers.find(
+                        (p) => p.id === page.searchProviderId,
+                      )?.name ??
+                      (page.searchProviderId ? "Unavailable" : "Disabled"))
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Transcription provider</dt>
                 <dd>
-                  {page && transcriptionCatalog ? (
-                    (transcriptionCatalog.providers.find(
-                      (p) => p.id === page.transcriptionProviderId,
-                    )?.name ??
-                    (page.transcriptionProviderId ? "Unavailable" : "Disabled"))
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page && transcriptionCatalog
+                    ? (transcriptionCatalog.providers.find(
+                        (p) => p.id === page.transcriptionProviderId,
+                      )?.name ??
+                      (page.transcriptionProviderId
+                        ? "Unavailable"
+                        : "Disabled"))
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Provider</dt>
                 <dd>
-                  {page ? (
-                    (selectedProvider?.name ??
-                    (page.legacy
-                      ? "Previous deployment configuration"
-                      : "Not selected"))
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? (selectedProvider?.name ??
+                      (page.legacy
+                        ? "Previous deployment configuration"
+                        : "Not selected"))
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Model</dt>
                 <dd>
-                  {page ? (
-                    (page.selection?.model ??
-                    (page.legacy ? legacyModel : "Not selected"))
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? (page.selection?.model ??
+                      (page.legacy ? legacyModel : "Not selected"))
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Group follow-up</dt>
                 <dd>
-                  {page ? (
-                    page.followupSelection ? (
-                      `${followupProvider?.name ? `${followupProvider.name} · ` : ""}${page.followupSelection.model}`
-                    ) : (
-                      "Same as chat model"
-                    )
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? page.followupSelection
+                      ? `${followupProvider?.name ? `${followupProvider.name} · ` : ""}${page.followupSelection.model}`
+                      : "Same as chat model"
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Thinking</dt>
                 <dd>
-                  {page ? (
-                    (page.selection?.thinkingLevel ?? "off")
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? (page.selection?.thinkingLevel ?? "off")
+                    : unloadedValue}
                 </dd>
               </div>
               {selectedProvider?.modelMetadata?.find(
@@ -904,51 +900,39 @@ export function ModelProvidersPanel({
               <div>
                 <dt>Context window</dt>
                 <dd>
-                  {page ? (
-                    (page.selection?.modelLimits?.contextWindow?.toLocaleString() ??
-                    "Provider default")
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? (page.selection?.modelLimits?.contextWindow?.toLocaleString() ??
+                      "Provider default")
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Maximum output</dt>
                 <dd>
-                  {page ? (
-                    (page.selection?.modelLimits?.maxOutputTokens?.toLocaleString() ??
-                    "Automatic")
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? (page.selection?.modelLimits?.maxOutputTokens?.toLocaleString() ??
+                      "Automatic")
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Input price</dt>
                 <dd>
-                  {page ? (
-                    page.selection?.modelPricing?.input !== undefined ? (
-                      `${page.selection.modelPricing.input} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`
-                    ) : (
-                      "Automatic"
-                    )
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? page.selection?.modelPricing?.input !== undefined
+                      ? `${page.selection.modelPricing.input} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`
+                      : "Automatic"
+                    : unloadedValue}
                 </dd>
               </div>
               <div>
                 <dt>Output price</dt>
                 <dd>
-                  {page ? (
-                    page.selection?.modelPricing?.output !== undefined ? (
-                      `${page.selection.modelPricing.output} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`
-                    ) : (
-                      "Automatic"
-                    )
-                  ) : (
-                    <Skeleton />
-                  )}
+                  {page
+                    ? page.selection?.modelPricing?.output !== undefined
+                      ? `${page.selection.modelPricing.output} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`
+                      : "Automatic"
+                    : unloadedValue}
                 </dd>
               </div>
               {(["cacheRead", "cacheWrite"] as const).map((key) => (
@@ -959,13 +943,11 @@ export function ModelProvidersPanel({
                       : "Cache write price"}
                   </dt>
                   <dd>
-                    {!page ? (
-                      <Skeleton />
-                    ) : page.selection?.modelPricing?.[key] === undefined ? (
-                      "Automatic"
-                    ) : (
-                      `${page.selection.modelPricing[key]} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`
-                    )}
+                    {!page
+                      ? unloadedValue
+                      : page.selection?.modelPricing?.[key] === undefined
+                        ? "Automatic"
+                        : `${page.selection.modelPricing[key]} ${page.selection.modelPricing.currency ?? "USD"} / million tokens`}
                   </dd>
                 </div>
               ))}
@@ -975,11 +957,9 @@ export function ModelProvidersPanel({
                 <div>
                   <dt>USD exchange rate</dt>
                   <dd>
-                    {page ? (
-                      `1 ${page.selection?.modelPricing?.currency} = ${page.selection?.modelPricing?.usdRate} USD`
-                    ) : (
-                      <Skeleton />
-                    )}
+                    {page
+                      ? `1 ${page.selection?.modelPricing?.currency} = ${page.selection?.modelPricing?.usdRate} USD`
+                      : unloadedValue}
                   </dd>
                 </div>
               )}
@@ -1004,6 +984,19 @@ export function ModelProvidersPanel({
           {modelForm}
         </Modal>
       )}
+    </>
+  );
+  return (
+    <>
+      {error && (
+        <ErrorToast message={error}>
+          <button type="button" onClick={() => setRetry((v) => v + 1)}>
+            Retry
+          </button>
+        </ErrorToast>
+      )}
+      {mode !== "workspace" && providerPanels}
+      {mode !== "catalog" && chatPanel}
       {providerDraft && (
         <Modal
           title={
@@ -1047,16 +1040,14 @@ export function ModelProvidersPanel({
                     ...(key ? { apiKey: key } : {}),
                   },
                 );
-                if (page) setPage({ ...page, ...catalog });
-                setSearchCatalog((current) =>
-                  current ? { ...current, version: catalog.version } : current,
-                );
-                setTranscriptionCatalog((current) =>
-                  current ? { ...current, version: catalog.version } : current,
-                );
-                if (!providerDraft.original && !selection) {
+                updateCatalogVersion(catalog.version);
+                setProviderCatalog(catalog);
+                if (setup && !providerDraft.original && !selection) {
                   const created = catalog.providers.find(
-                    (p) => !page?.providers.some((old) => old.id === p.id),
+                    (p) =>
+                      !providerCatalog?.providers.some(
+                        (old) => old.id === p.id,
+                      ),
                   );
                   if (created)
                     setSelection({
@@ -1188,26 +1179,17 @@ export function ModelProvidersPanel({
               className="danger"
               disabled={busy}
               onClick={async () => {
-                if (!page || busy) return;
+                if (!providerCatalog || busy) return;
                 pending(true);
                 setFormError("");
                 try {
                   const catalog = await request<ProviderCatalog>(
                     `${catalogPath}/${removing.id}`,
                     "DELETE",
-                    { version: page.version },
+                    { version: providerCatalog.version },
                   );
-                  setPage({ ...page, ...catalog });
-                  setSearchCatalog((current) =>
-                    current
-                      ? { ...current, version: catalog.version }
-                      : current,
-                  );
-                  setTranscriptionCatalog((current) =>
-                    current
-                      ? { ...current, version: catalog.version }
-                      : current,
-                  );
+                  updateCatalogVersion(catalog.version);
+                  setProviderCatalog(catalog);
                   setRemoving(undefined);
                   notify("Model provider removed.");
                 } catch (error) {

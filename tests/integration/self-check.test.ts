@@ -122,9 +122,8 @@ const url = process.env.TEST_DATABASE_URL;
     expect(response.status).toBe(200);
     const result = await response.json();
     expect(
-      result.checks.find((c: { name: string }) => c.name === "Chat model")
-        .status,
-    ).toBe("warning");
+      result.checks.find((c: { name: string }) => c.name === "Chat model"),
+    ).toMatchObject({ status: "warning", path: "/admin/settings" });
     expect(result.note).toContain("Set up a chat model");
     expect(result.checks).toHaveLength(8);
     expect(response.headers.get("cache-control")).toBe("no-store");

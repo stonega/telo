@@ -5,6 +5,49 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Deepgram Nova-3 uses multilingual voice transcription (2026-12-06)
+
+The Deepgram adapter now sends `language=multi` for `nova-3` and
+`nova-3-general`. Other model overrides keep their existing language-detection
+behavior. No settings, database schema, or audio processing changes are needed.
+The Telegram ingress-to-delivery regression fails against the old request
+options and passes with the new options, including successive English and
+Mandarin voice notes in a single Topic. See the
+[incident investigation](../../postmortem/2026-12-06-deepgram-voice-language-detection.md)
+for the live synthetic comparison and its limits.
+
+This is a backend request change against the locally verified settings move
+below. Lint, strict TypeScript, the production build and the offline Node
+runtime contract passed. The disposable PostgreSQL Bun run passed 1,952 tests
+with nine optional sandbox-image skips. There are no new UI, route, dependency,
+or browser fixture changes, so no additional browser suite was selected.
+The change has not been deployed.
+
+## Bot chat model moves to Workspace settings (2026-12-06)
+
+The workspace operator now finds the saved Bot chat model and its Edit dialog
+in **Workspace settings**. Model settings keeps the shared model, search and
+transcription provider catalogs. Setup keeps its guided model form. The move
+does not change saved selections, credentials, authorization, or the model API.
+Telegram's disabled-transcription message and the self-check finding point to
+the new location.
+
+The local candidate is the working tree on `96d950e`. The verified deployment
+baseline is `0a2acc7`; the intervening commit changes only this ledger. Lint,
+strict TypeScript, the production build and the offline Node runtime contract
+pass. The Bun run with disposable PostgreSQL passed 1,950 cases with nine
+optional sandbox-image cases skipped.
+
+Browser scope covered administration and setup, model providers and workspace
+selection, transcription, web search, and the self-check link. The admin,
+model-provider, transcription and self-check files passed 58 cases. Web
+search passed eight more after correcting its sign-in fixture to expect the
+canonical Model settings URL. At 1280 px and 390 px, the checks covered the
+separate saved summary and editor, loading/empty/error states, pending saves,
+retry, workspace isolation and operator access. Light and dark layouts were
+inspected. Other browser suites and live provider calls were not exercised.
+The change has not been deployed.
+
 ## Coding worker idle polling and memory cleanup (2026-12-06)
 
 The local follow-up separates coding task advancement, release effects and

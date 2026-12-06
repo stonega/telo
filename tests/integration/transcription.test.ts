@@ -336,7 +336,7 @@ const url = process.env.TEST_DATABASE_URL;
       ).rejects.toThrow("audio_plugin_disabled");
     });
 
-    test("successive voice messages reach the model as current text via online provider", async () => {
+    test("Nova-3 multilingual sends successive English and Chinese voice notes as current text", async () => {
       const w = await fresh();
       const d = await store.deployment();
       const catalog = await setup.transcription.save(admin, {
@@ -387,9 +387,22 @@ const url = process.env.TEST_DATABASE_URL;
         "webhook",
         fetch,
         fetch,
-        async (u) => {
-          expect(u).toContain("https://api.deepgram.com/v1/listen");
-          const transcript = voices[transcriptions++] ?? "unexpected repeat";
+        async (u, init) => {
+          const url = new URL(u);
+          expect(url.origin + url.pathname).toBe(
+            "https://api.deepgram.com/v1/listen",
+          );
+          expect(url.searchParams.get("model")).toBe("nova-3");
+          expect(new Headers(init.headers).get("content-type")).toBe(
+            "audio/ogg",
+          );
+          const next = voices[transcriptions++] ?? "unexpected repeat";
+          // The live comparison reproduced an empty transcript when automatic
+          // single-language detection chose the wrong language for Mandarin.
+          const multilingual =
+            url.searchParams.get("language") === "multi" &&
+            !url.searchParams.has("detect_language");
+          const transcript = next === voices[1] && !multilingual ? "" : next;
           return Response.json({
             results: { channels: [{ alternatives: [{ transcript }] }] },
           });

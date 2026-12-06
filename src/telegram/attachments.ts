@@ -152,7 +152,7 @@ export function isAudioAttachment(attachment: Attachment) {
 
 export const attachmentErrors: Record<string, string> = {
   audio_plugin_disabled:
-    "Voice transcription is disabled. Ask your workspace operator to select a transcription provider in Model settings, or send text.",
+    "Voice transcription is disabled. Ask your workspace operator to select a transcription provider under Bot chat model in Workspace settings, or send text.",
   audio_provider_auth_failed:
     "The configured transcription provider rejected the API key. Ask your workspace operator to check Model settings, or send text.",
   audio_provider_rate_limited:

@@ -83,6 +83,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { w } = await fixture(page);
     const providerId = await addProvider(page);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -357,6 +358,7 @@ for (const width of [1280, 390]) {
     const providers = page.getByRole("region", { name: "Model providers" });
     await expect(providers).toContainText("OpenRouter · API key configured");
     await expect(providers.locator("input")).toHaveCount(0);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -474,7 +476,7 @@ for (const width of [1280, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await fixture(page);
+    const { w } = await fixture(page);
     for (const [name, type, url] of [
       ["New API fixture", "newapi", "https://newapi.example/v1"],
       ["DeepSeek fixture", "deepseek", "https://api.deepseek.com/v1"],
@@ -496,6 +498,7 @@ for (const width of [1280, 390]) {
       await editor.getByRole("button", { name: "Save provider" }).click();
       await expect(editor).toHaveCount(0);
     }
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -575,46 +578,56 @@ for (const width of [1280, 390]) {
     });
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
   });
-  test(`model settings keeps its layout without activation during loading and errors at ${width}px`, async ({
+  test(`provider catalogs and workspace chat retain separate loading and error states at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const { w } = await fixture(page);
+    const providers = page.getByRole("region", { name: "Model providers" });
+    const chat = page.getByRole("region", { name: "Bot chat model" });
+    await expect(providers).toContainText("No providers yet");
+    await expect(chat).toHaveCount(0);
+
     const path = `**/api/admin/workspaces/${w.id}/models`;
     let held: Route | undefined;
     await page.route(path, (route) => {
       held = route;
     });
-    await page.reload({ waitUntil: "domcontentloaded" });
-    const providers = page.getByRole("region", { name: "Model providers" });
-    const chat = page.getByRole("region", { name: "Bot chat model" });
-    await expect(providers.locator(".skeleton").first()).toBeVisible();
-    await expect(
-      chat.getByRole("heading", { name: "Bot chat model" }),
-    ).toBeVisible();
-    await expect(
-      providers.getByRole("button", { name: "New model provider" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("region", { name: "Activation", exact: true }),
-    ).toHaveCount(0);
+    await page.goto(workspacePath(w.id, "settings"), {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(chat).toBeVisible();
+    await expect(chat).toHaveAttribute("aria-busy", "true");
+    await expect(chat.locator(".skeleton").first()).toBeVisible();
+    const edit = chat.getByRole("button", { name: "Edit chat model" });
+    await expect(edit).toBeDisabled();
+    await expect(providers).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Activation" })).toHaveCount(
+      0,
+    );
     await page.screenshot({
       path: test.info().outputPath("model-loading.png"),
       fullPage: true,
     });
+    await expect.poll(() => !!held).toBe(true);
     await held?.fulfill({ status: 503, json: { error: "unavailable" } });
     await expect(page.getByRole("alert")).toBeVisible();
-    await expect(providers).toBeVisible();
-    await expect(chat).toBeVisible();
+    await expect(chat).toContainText("Unavailable");
+    await expect(chat).toHaveAttribute("aria-busy", "false");
+    await expect(edit).toBeDisabled();
     await page.screenshot({
       path: test.info().outputPath("model-load-error.png"),
       fullPage: true,
     });
     await page.unroute(path);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(providers).toContainText("No providers yet");
-    await expect(providers.locator(".skeleton")).toHaveCount(0);
+    await expect(chat).toContainText("Not selected");
+    await expect(edit).toBeEnabled();
+    await expect(
+      chat.locator("form, input, select, [role=combobox]"),
+    ).toHaveCount(0);
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+    await chat.screenshot({ path: test.info().outputPath("model-empty.png") });
   });
   test(`model save activates automatically without an activation card at ${width}px`, async ({
     page,
@@ -672,6 +685,7 @@ for (const width of [1280, 390]) {
     });
     const provider = await addProvider(page);
     expect(await active()).toBe(false);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -737,6 +751,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { w } = await fixture(page);
     const provider = await addProvider(page);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     const edit = chat.getByRole("button", { name: "Edit chat model" });
     await edit.click();
@@ -822,6 +837,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { w } = await fixture(page);
     const provider = await addProvider(page);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     const edit = chat.getByRole("button", { name: "Edit chat model" });
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -1086,6 +1102,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { w, sibling } = await fixture(page);
     const provider = await addProvider(page);
+    await page.goto(workspacePath(w.id, "settings"));
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const editor = page.getByRole("dialog", { name: "Edit chat model" });
@@ -1101,13 +1118,16 @@ for (const width of [1280, 390]) {
     await expect(editor).toHaveCount(0);
     await expect(chat).toContainText("gpt-4.1-mini");
     await expect(chat.locator("input,select")).toHaveCount(0);
-    await page.goto(`/admin/model?workspace=${sibling.id}`);
+    await page.goto(workspacePath(sibling.id, "model"));
     await expect(
       page.getByRole("region", { name: "Model providers" }),
     ).toContainText("Shared API");
-    await expect(
-      page.getByRole("region", { name: "Bot chat model" }),
-    ).not.toContainText("gpt-4.1-mini");
+    await expect(chat).toHaveCount(0);
+    await page.goto(workspacePath(sibling.id, "settings"));
+    await expect(chat).toContainText("Not selected");
+    await expect(chat).not.toContainText("gpt-4.1-mini");
+    await page.goto(workspacePath(w.id, "settings"));
+    await expect(chat).toContainText("gpt-4.1-mini");
     await page.goto(`/admin/plugins/codex?workspace=${w.id}`);
     await page
       .getByRole("button", { name: "Edit Codex configuration" })

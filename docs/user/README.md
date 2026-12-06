@@ -19,7 +19,7 @@ Telo 是一个自托管的 Telegram AI 助手，让你在聊天中查询 GitHub 
 
 | 文档 | 你可以完成什么 |
 | --- | --- |
-| [Voice notes and audio](audio.md) | Configure online voice transcription (OpenAI, Groq, Deepgram, ElevenLabs) in Model settings |
+| [Voice notes and audio](audio.md) | Add a transcription provider and select it for a workspace |
 | [Interactive widgets](widgets.md) | Use local charts, comparisons and calculators in private Telegram conversations |
 | [Telegram 使用指南](telegram-experience.md) | 开始对话，使用 Topic、附件、状态和停止操作 |
 | [Chat requests](commands.md) | Ask for features in ordinary language |

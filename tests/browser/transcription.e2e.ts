@@ -1,11 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
+import { workspacePath } from "../../src/admin/paths.ts";
+import { settingsSchema } from "../../src/domain.ts";
 import type { TranscriptionCatalog } from "../../src/transcription/config.ts";
 import { expectTopRightAction } from "./card-layout.ts";
 
 const workspace = "d2ce2eab-3b09-4e8e-858e-75c20d832517";
 const modelProviderId = "11111111-1111-4111-8111-111111111111";
 
-async function fixture(page: Page) {
+async function fixture(page: Page, operator = true) {
   let version = 1;
   let chatRevision = 1;
   let transcriptionProviderId: string | null = null;
@@ -150,18 +152,27 @@ async function fixture(page: Page) {
           ? { initialized: true }
           : path === "/api/admin/auth/session"
             ? {
-                admin: { id: "operator", username: "fixture", operator: true },
+                admin: { id: "fixture-admin", username: "fixture", operator },
                 csrf: "test",
               }
             : path === "/api/admin/workspaces"
               ? [{ id: workspace, name: "Audio workspace" }]
-              : { providers: [] },
+              : path === `/api/admin/workspaces/${workspace}/settings`
+                ? {
+                    version: 1,
+                    settings: settingsSchema.parse({
+                      name: "Audio workspace",
+                      timezone: "Asia/Taipei",
+                    }),
+                  }
+                : { providers: [] },
     });
   });
 
   return {
     controls,
-    openModel: () => page.goto(`/admin/model?workspace=${workspace}`),
+    openModel: () => page.goto(workspacePath(workspace, "model")),
+    openSettings: () => page.goto(workspacePath(workspace, "settings")),
   };
 }
 
@@ -175,8 +186,28 @@ async function choose(
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
+test("workspace settings do not load operator model controls for other admins", async ({
+  page,
+}) => {
+  const f = await fixture(page, false);
+  const modelRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/models") || path.startsWith("/api/admin/operator/"))
+      modelRequests.push(path);
+  });
+  await f.openSettings();
+  await expect(
+    page.getByRole("region", { name: "Team", exact: true }),
+  ).toContainText("Audio workspace");
+  await expect(
+    page.getByRole("region", { name: "Bot chat model" }),
+  ).toHaveCount(0);
+  expect(modelRequests).toEqual([]);
+});
+
 for (const width of [1280, 390]) {
-  test(`Transcription providers CRUD and chat model selection on /admin/model at ${width}px`, async ({
+  test(`Transcription provider management and workspace selection at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 950 });
@@ -238,8 +269,17 @@ for (const width of [1280, 390]) {
     await expect(section).toContainText("Groq Fast STT");
     await expect(section).toContainText("Groq · whisper-large-v3");
 
-    // Select in Bot chat model
     const chatCard = page.getByRole("region", { name: "Bot chat model" });
+    await expect(chatCard).toHaveCount(0);
+    await f.openSettings();
+    await expect(section).toHaveCount(0);
+    await expect(
+      chatCard.locator("form,input,select,[role=combobox]"),
+    ).toHaveCount(0);
+    await expectTopRightAction(
+      chatCard,
+      chatCard.getByRole("button", { name: "Edit chat model" }),
+    );
     await expect(chatCard).toContainText("Transcription provider");
     await expect(chatCard).toContainText("Disabled");
     await chatCard.getByRole("button", { name: "Edit chat model" }).click();
@@ -248,6 +288,21 @@ for (const width of [1280, 390]) {
     await chatDialog.getByRole("button", { name: "Save chat model" }).click();
     await expect(chatDialog).toBeHidden();
     await expect(chatCard).toContainText("Groq Fast STT");
+    await page.reload();
+    await expect(chatCard).toContainText("Groq Fast STT");
+    expect(
+      await chatCard.evaluate((card) => {
+        const style = getComputedStyle(card);
+        const bottom = card.getBoundingClientRect().bottom;
+        const last = card.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+        return (
+          bottom -
+          last -
+          parseFloat(style.borderBottomWidth) -
+          parseFloat(style.paddingBottom)
+        );
+      }),
+    ).toBeCloseTo(0, 0);
 
     // Layout & theme checks (light + dark, zero horizontal overflow)
     for (const theme of ["light", "dark"]) {
@@ -268,6 +323,7 @@ for (const width of [1280, 390]) {
     }
 
     // Attempt to remove while in use shows in-dialog error
+    await f.openModel();
     await section
       .getByRole("button", {
         name: "Remove transcription provider Groq Fast STT",
@@ -283,12 +339,16 @@ for (const width of [1280, 390]) {
     await removeDialog.getByRole("button", { name: "Cancel" }).click();
 
     // Disable on chat model, then remove succeeds
+    await f.openSettings();
     await chatCard.getByRole("button", { name: "Edit chat model" }).click();
     const disableDialog = page.getByRole("dialog", { name: "Edit chat model" });
     await choose(page, disableDialog, "Transcription provider", "Disabled");
     await disableDialog
       .getByRole("button", { name: "Save chat model" })
       .click();
+    await expect(disableDialog).toBeHidden();
+    await expect(chatCard).toContainText("Disabled");
+    await f.openModel();
     await section
       .getByRole("button", {
         name: "Remove transcription provider Groq Fast STT",

@@ -11,11 +11,13 @@ import {
   Notice,
   Page,
   Pager,
+  type Progress,
   useData,
 } from "../admin-shared.tsx";
 import { GitHubConnection } from "../github.tsx";
 import { IconButton } from "../icon-button.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
+import { ModelConfiguration } from "../model-providers.tsx";
 import {
   formatOverviewStatSub,
   OverviewCapabilitiesCard,
@@ -52,7 +54,12 @@ export function WorkspacePage({
   if (resource === "model-usage") return <ModelUsagePage key={id} id={id} />;
   if (resource === "settings")
     return (
-      <SettingsPage key={id} id={id} onWorkspaceDeleted={onWorkspaceDeleted} />
+      <SettingsPage
+        key={id}
+        id={id}
+        canManageChatModel={admin.operator}
+        onWorkspaceDeleted={onWorkspaceDeleted}
+      />
     );
   if (resource === "skills") return <SkillsPage id={id} />;
   if (resource === "missions") return <MissionsPage key={id} id={id} />;
@@ -332,9 +339,11 @@ export function ReadPage({
 }
 export function SettingsPage({
   id,
+  canManageChatModel,
   onWorkspaceDeleted,
 }: {
   id: string;
+  canManageChatModel: boolean;
   onWorkspaceDeleted?: (deletedId: string) => Promise<void> | void;
 }) {
   const { data, error, reload, loading } = useData<{
@@ -354,7 +363,7 @@ export function SettingsPage({
   return (
     <Page
       title="Workspace settings"
-      description="Manage team configuration, preferred currency, workspace activity and deletion."
+      description="Manage team configuration, bot behavior, workspace activity and deletion."
     >
       <ErrorToast message={error}>
         <button type="button" disabled={loading} onClick={reload}>
@@ -414,6 +423,7 @@ export function SettingsPage({
           }}
         />
       )}
+      {canManageChatModel && <WorkspaceChatModel id={id} />}
       <section
         className="card"
         aria-label="Workspace activity"
@@ -510,6 +520,17 @@ export function SettingsPage({
         />
       )}
     </Page>
+  );
+}
+function WorkspaceChatModel({ id }: { id: string }) {
+  const { data } = useData<Progress>("/api/setup/progress");
+  return (
+    <ModelConfiguration
+      mode="workspace"
+      request={api}
+      workspaceId={id}
+      legacyModel={data?.model}
+    />
   );
 }
 function DeleteWorkspaceModal({

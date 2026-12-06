@@ -174,8 +174,9 @@ Webhook remains the default transport; polling starts only when explicitly confi
    activation. Alternatively, explicitly run
    `REGISTER_STAGING_WEBHOOK=yes bun run register:webhook` with host configuration.
    For a dedicated workspace bot, set `TELEGRAM_WORKSPACE_ID` to its workspace UUID.
-4. Configure the OpenAI-compatible model base URL, API key, model ID and thinking
-   level under **Model settings**. The default base URL is
+4. Configure the OpenAI-compatible model base URL and API key under **Model
+   settings**. Choose the model ID and thinking level in **Workspace settings →
+   Bot chat model → Edit**. The default base URL is
    `https://api.openai.com/v1`, model `gpt-4.1-mini`, and thinking `off`.
    Choose a suggested model or enter any custom ID. Set budgets and enabled skills.
 5. Successful model setup activates the bot automatically when its Telegram receiver
@@ -214,15 +215,16 @@ who are not workspace members, and does not import old history.
 
 ## OpenAI-compatible model settings
 
-The admin panel's **Model settings** page shows provider and chat-model summaries with modal
-editors. A successful model save activates the bot automatically once its Telegram
+The admin panel's **Model settings** page shows shared provider catalogs with
+modal editors. The selected workspace's **Settings** page shows **Bot chat model**.
+A successful model save activates the bot automatically once its Telegram
 receiver and an enabled published skill are ready. The worker retries that transition
 when later prerequisites become ready or after restart. Replacing a bot token
 temporarily disables reception until it is ready again, then activation is automatic.
 Deployment pause and member approvals remain independent. Errors leave entered values in place.
-Model settings shows saved
-values in a compact summary card, with only configured/missing status for the API
-key. Click **Edit** to open the model configuration modal. Open **Advanced model
+Model settings shows only configured/missing status for provider API keys.
+Click **Edit** on **Bot chat model** in Workspace settings to open the chat
+configuration modal. Open **Advanced model
 settings** inside it for thinking level, capacity overrides and token prices,
 including optional overrides for custom models. Cancel discards the draft; saving
 closes the modal and updates the summary. You can return to those controls later.
@@ -280,11 +282,11 @@ the legacy deployment API. Omitted overrides there persist for the
 same model/endpoint; changing either clears them unless explicitly supplied again.
 Model limits are pinned at first execution, alongside endpoint, thinking and pricing.
 
-Deployment Model settings show model capacity. Workspace settings contain the
+Workspace settings show model capacity in the Bot chat model card and contain the
 workspace Pause/Resume action and saved status; Settings follows Plugins in the
 sidebar. Confirm the action in its dialog, or Cancel to leave the workspace
 unchanged. Pause cancels queued/running assistant work and pending run deliveries;
-resuming allows new work without restarting cancelled work. The Overview team
+resuming allows new work without restarting cancelled work. The team configuration
 editor manages the remaining workspace configuration and has no pause checkbox.
 Response language follows the model; there is no workspace language override.
 Input byte and output token budgets

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { workspacePath } from "../../src/admin/paths.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
 import { DUCKDUCKGO_PRESET_ID } from "../../src/search/config.ts";
@@ -82,9 +83,8 @@ async function fixture(page: Page, legacy = false) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(
-    new RegExp(`/admin/workspaces/${w.id}/overview$`),
+    (url) => url.pathname === workspacePath(w.id, "model"),
   );
-  await page.goto(`/admin/model?workspace=${w.id}`);
   await expect(
     page.getByRole("region", { name: "Search providers", exact: true }),
   ).toBeVisible();
@@ -100,13 +100,17 @@ for (const width of [1280, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await fixture(page, true);
+    const w = await fixture(page, true);
+    const settings = workspacePath(w.id, "settings");
+    const catalog = workspacePath(w.id, "model");
     const section = page.getByRole("region", {
       name: "Search providers",
       exact: true,
     });
     const chat = page.getByRole("region", { name: "Bot chat model" });
+    await page.goto(settings);
     await expect(chat).toContainText("Saved DuckDuckGo");
+    await page.goto(catalog);
     await section
       .getByRole("button", { name: "Edit search provider Saved DuckDuckGo" })
       .click();
@@ -120,6 +124,7 @@ for (const width of [1280, 390]) {
     await screenshot(page, `legacy-editor-${width}`);
     await editor.getByRole("button", { name: "Save search provider" }).click();
     await expect(editor).toHaveCount(0);
+    await page.goto(settings);
     await expect(chat).toContainText("Previous free search");
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     const model = page.getByRole("dialog", { name: "Edit chat model" });
@@ -129,6 +134,7 @@ for (const width of [1280, 390]) {
     );
     await model.getByRole("button", { name: "Save chat model" }).click();
     await expect(model).toHaveCount(0);
+    await page.goto(catalog);
     await section
       .getByRole("button", {
         name: "Remove search provider Previous free search",
@@ -140,6 +146,7 @@ for (const width of [1280, 390]) {
       .click();
     await expect(remove).toHaveCount(0);
     await expect(section.getByRole("listitem")).toHaveCount(1);
+    await page.goto(settings);
     await expect(chat).toContainText("DuckDuckGo (free)");
     await page.reload();
     await expect(chat).toContainText("DuckDuckGo (free)");
@@ -149,6 +156,8 @@ for (const width of [1280, 390]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const w = await fixture(page);
+    const settings = workspacePath(w.id, "settings");
+    const catalogPath = workspacePath(w.id, "model");
     const section = page.getByRole("region", {
         name: "Search providers",
         exact: true,
@@ -162,7 +171,7 @@ for (const width of [1280, 390]) {
     await expect(preset.locator("button,input,select")).toHaveCount(0);
     await expect(section.getByRole("listitem")).toHaveCount(1);
     await expect(section.locator("input,select")).toHaveCount(0);
-    await expect(chat).toContainText("Disabled");
+    await expect(chat).toHaveCount(0);
     for (const title of ["Model providers", "Search providers"]) {
       const region = page.getByRole("region", { name: title, exact: true });
       const layout = await region.evaluate((element) => {
@@ -187,6 +196,9 @@ for (const width of [1280, 390]) {
       expect(Math.abs(layout.lastBottom - layout.bottom)).toBeLessThan(1);
     }
     await screenshot(page, `empty-${width}`);
+    await page.goto(settings);
+    await expect(section).toHaveCount(0);
+    await expect(chat).toContainText("Disabled");
     const model = page.getByRole("dialog", { name: "Edit chat model" });
     let providerSaves = 0;
     page.on("request", (request) => {
@@ -219,6 +231,7 @@ for (const width of [1280, 390]) {
     ).json();
     expect(savedModel.searchProviderId).toBe(DUCKDUCKGO_PRESET_ID);
     await screenshot(page, `preset-selected-${width}`);
+    await page.goto(catalogPath);
     await section.getByRole("button", { name: "New search provider" }).click();
     const editor = page.getByRole("dialog", { name: "New search provider" });
     await expect(editor.getByLabel("API key", { exact: true })).toHaveAttribute(
@@ -255,6 +268,7 @@ for (const width of [1280, 390]) {
       (p: { name: string }) => p.name === "Paid web",
     );
     expect(JSON.stringify(catalog)).not.toContain("fixture-search-secret");
+    await page.goto(settings);
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     await chooseOption(
       model.getByLabel("Search provider", { exact: true }),
@@ -268,6 +282,7 @@ for (const width of [1280, 390]) {
     await expect(chat).toContainText("Paid web");
     await expect(chat.locator("input,select")).toHaveCount(0);
     await screenshot(page, `selected-${width}`);
+    await page.goto(catalogPath);
     await section
       .getByRole("button", { name: "Edit search provider Paid web" })
       .click();
@@ -276,7 +291,9 @@ for (const width of [1280, 390]) {
     await edit.getByLabel("Provider name").fill("Exa web");
     await edit.getByRole("button", { name: "Save search provider" }).click();
     await expect(edit).toHaveCount(0);
+    await page.goto(settings);
     await expect(chat).toContainText("Exa web");
+    await page.goto(catalogPath);
     await section
       .getByRole("button", { name: "Remove search provider Exa web" })
       .click();
@@ -287,6 +304,7 @@ for (const width of [1280, 390]) {
     await expect(remove.getByRole("alert")).toContainText("disable search");
     await screenshot(page, `in-use-${width}`);
     await remove.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.goto(settings);
     await chat.getByRole("button", { name: "Edit chat model" }).click();
     await chooseOption(
       model.getByLabel("Search provider", { exact: true }),
@@ -294,6 +312,7 @@ for (const width of [1280, 390]) {
     );
     await model.getByRole("button", { name: "Save chat model" }).click();
     await expect(model).toHaveCount(0);
+    await page.goto(catalogPath);
     await section
       .getByRole("button", { name: "Remove search provider Exa web" })
       .click();
@@ -302,6 +321,7 @@ for (const width of [1280, 390]) {
       .click();
     await expect(remove).toHaveCount(0);
     await expect(section).not.toContainText("Exa web");
+    await page.goto(settings);
     await expect(chat).toContainText("Disabled");
     await page.evaluate(() =>
       document.documentElement.setAttribute("data-theme", "dark"),

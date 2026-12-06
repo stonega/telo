@@ -18,7 +18,8 @@ uses empty strings. A failed read returns a fixed error such as:
 {"error":"web_read_unsupported_content"}
 ```
 
-To search and then read, first select a search provider in Model settings, ask
+To search and then read, first select a search provider in **Workspace settings
+→ Bot chat model → Edit**, then ask
 for current sources, and have the assistant read the relevant result URLs.
 Direct page reading works with search disabled. It also works in an authorized
 daily/weekly workflow whose task names the public page; stopping the workflow or
