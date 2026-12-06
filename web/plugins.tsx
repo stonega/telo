@@ -791,7 +791,13 @@ export function Plugins({
               >
                 View package on Pi ↗
               </a>
-              <Link to={`${path()}&add=1`}>Register a reviewed local file</Link>
+              <Link
+                to={workspacePath(workspaceId, "plugins", {
+                  query: { add: "1" },
+                })}
+              >
+                Register a reviewed local file
+              </Link>
             </div>
             <p className="muted">
               Telo does not install Pi packages from this page. To use a

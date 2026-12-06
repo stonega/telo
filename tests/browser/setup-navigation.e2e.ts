@@ -109,7 +109,9 @@ for (const width of [1280, 390]) {
     await fixture(page, { active: true }, async (route) => {
       held.push(route);
     });
-    await page.goto("/admin/logs");
+    // Start from the canonical URL so this test holds only the status request
+    // for each navigation. The cases above also cover the legacy redirect.
+    await page.goto("/admin/workspaces/workspace/logs");
     await expect.poll(() => held.length).toBe(1);
     await openNavigation(page, width);
     const setup = page.getByRole("link", { name: "Setup", exact: true });

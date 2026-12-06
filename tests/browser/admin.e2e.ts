@@ -1118,9 +1118,14 @@ test.describe
       await expect(
         page.getByText("Not installed or compatibility checked"),
       ).toBeVisible();
-      await page
-        .getByRole("link", { name: "Register a reviewed local file" })
-        .click();
+      const registerLocal = page.getByRole("link", {
+        name: "Register a reviewed local file",
+      });
+      await expect(registerLocal).toHaveAttribute(
+        "href",
+        `/admin/workspaces/${workspaceId}/plugins?add=1`,
+      );
+      await registerLocal.click();
       await expect(
         page.getByRole("dialog", { name: "Register a Pi extension" }),
       ).toBeVisible();
