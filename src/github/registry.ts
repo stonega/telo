@@ -24,7 +24,7 @@ export const registrationInput = z.discriminatedUnion("owner", [
       owner: z.literal("personal"),
       name: z.string().trim().min(1).max(34).default("telo"),
       public: z.boolean(),
-      source: z.literal("setup").optional(),
+      source: z.enum(["setup", "popup"]).optional(),
     })
     .strict(),
   z
@@ -33,7 +33,7 @@ export const registrationInput = z.discriminatedUnion("owner", [
       organization: account,
       name: z.string().trim().min(1).max(34).default("telo"),
       public: z.boolean(),
-      source: z.literal("setup").optional(),
+      source: z.enum(["setup", "popup"]).optional(),
     })
     .strict(),
 ]);

@@ -39,8 +39,12 @@ const selectionSchema = z.union([
     })
     .strict(),
 ]);
-const flowState = (source?: "setup") =>
-  source === "setup" ? `setup_${token()}` : token();
+const flowState = (source?: "setup" | "popup") =>
+  source === "setup"
+    ? `setup_${token()}`
+    : source === "popup"
+      ? `popup_${token()}`
+      : token();
 export function githubAuthority(admin: Admin, w: Workspace) {
   operator(admin);
   requireThat(w.operatorId === admin.id && !w.deletion, "access_denied", 403);
