@@ -156,16 +156,16 @@ export const attachmentErrors: Record<string, string> = {
   audio_provider_auth_failed:
     "The configured transcription provider rejected the API key. Ask your workspace operator to check Model settings, or send text.",
   audio_provider_rate_limited:
-    "The transcription provider is temporarily rate limited. Please retry shortly or send your request as text.",
+    "The transcription provider is temporarily rate limited. Send the recording again shortly or type your request.",
   audio_transcription_timeout:
-    "Transcribing this recording timed out. Please retry or send your request as text.",
+    "Transcribing this recording timed out. Send it again or type your request.",
   audio_transcription_failed:
-    "I couldn't transcribe this recording. Please retry or send your request as text.",
+    "I couldn't transcribe this recording. Send it again or type your request.",
   audio_invalid:
     "I couldn't read this audio file. Send a voice note or a valid audio recording.",
   audio_too_long: "This recording is too long. Send audio up to two minutes.",
   audio_no_speech:
-    "I couldn't detect speech in this recording. Please retry or send text.",
+    "I couldn't detect speech in this recording. Send a fresh voice note or type your request.",
   attachment_too_large:
     "This attachment is too large. Send images or PDFs up to 5 MiB, or text/code files up to 256 KiB.",
   attachment_context_limit:

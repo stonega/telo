@@ -38,6 +38,16 @@ a new thread with a brief explanation. Native-topic threads cannot be selected
 from outside Topics through reply fallback. Control commands such as `/help`,
 `/status` and `/workspace` do not create threads.
 
+After dedicated task controls (including Browser resume), bare text retry cues
+such as “try again” are handled before creating a private assistant run. A
+retained reply anchor takes precedence over the last interactive request in the
+current native Topic. Both lookups are confined to the current workspace, bot,
+chat, actor and Topic. Outside Topics, only a retained reply anchor can select a
+request. A known audio error and a still-retained original recording yield
+resend guidance; otherwise the bot asks the member to specify what to retry.
+This control does not replay a run, download its audio or retrieve long-term
+memory. Qualified requests still follow ordinary conversation routing.
+
 Ordinary final answers stay in their original Topic without automatically quoting
 the triggering message. When the model explicitly cites a retained human message
 to emphasize its wording or attribution, that same-bot/chat/Topic message can be

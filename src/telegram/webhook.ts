@@ -59,6 +59,7 @@ import { closeGroupAttention, followupCandidate } from "./followup.ts";
 import { stopGeneration } from "./generation.ts";
 import { privateForwardAnchor } from "./private-forward.ts";
 import { repositoryMenu, selectRepository } from "./repositories.ts";
+import { privateRetryReply } from "./retry-context.ts";
 import { command, forwardedRequest, type Update } from "./router.ts";
 import { selectTaskControl, taskControl } from "./task-controls.ts";
 import { groupVisibility } from "./visibility.ts";
@@ -1420,6 +1421,18 @@ export class Ingress {
     const text = messageText(msg, d.bot.id);
     const chat = w.chats.find((c) => c.id === chatId && c.active);
     if (msg.chat.type !== "private" && !chat) return;
+    // Browser and other explicit controls have already had first refusal.
+    if (!controlOnly && !u.edited_message && cmd?.name === "ask") {
+      const guidance = privateRetryReply(w, msg, d.bot.id, attachments.length);
+      if (guidance) {
+        deliver(w, actor, chatId, guidance, {
+          topicId: topic,
+          replyTo: msg.message_id,
+          id: `event:${u.update_id}:retry-guidance`,
+        });
+        return;
+      }
+    }
     if (!controlOnly && (await routeDevelopment(sql, w, u, d.bot.id, msg, cmd)))
       return;
     const sourceId = `${msg.chat.type === "private" ? `${d.bot.id}:` : ""}${chatId}:${msg.message_id}`;

@@ -1424,10 +1424,11 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       async (topicId) => {
         const w = await seed();
         const first = message("First attempt", undefined, topicId);
+        const followup = "Try again and summarize the request in one sentence.";
         await ingress.accept(first);
         await ingress.accept(
           message(
-            "Try again",
+            followup,
             topicId ? undefined : first.message?.message_id,
             topicId,
           ),
@@ -1440,7 +1441,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
             const historyJson = JSON.stringify(input.historyMessages ?? []);
             expect(historyJson).toContain("First attempt");
             expect(historyJson).toContain("No assistant reply was recorded");
-            expect(input.prompt).toContain("Try again");
+            expect(input.prompt).toContain(followup);
             return {
               text: "Recovered",
               status: "succeeded",

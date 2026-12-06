@@ -14,7 +14,9 @@ automatically. Audio files sent as documents are supported too.
 
 Each recording can be up to **5 MiB**. A request can include up to four files
 and 10 MiB total. Invalid files, recordings with no detected speech, and files
-over these limits receive an error. If a technical term or repository name is
+over these limits receive an error. If transcription fails, send a fresh
+recording or type your request. A standalone “try again” does not resend the old
+recording. If a technical term or repository name is
 misheard, send the corrected text in the same conversation.
 
 Supported providers:

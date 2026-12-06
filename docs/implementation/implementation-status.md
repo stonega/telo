@@ -5,6 +5,23 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Private Telegram retry guidance stays in scope (2026-12-06)
+
+A bare retry in private chat is handled before queuing a model run, after
+dedicated task controls including Browser resume. A retained reply or the latest
+request in the same native Topic can identify a transcription failure. The bot
+sends resend guidance or asks the member what to retry. The lookup remains bound
+to the current workspace, bot, actor, chat and Topic and cannot replay media or
+use cross-Topic memory. See the [incident analysis](../../postmortem/2026-12-06-unanchored-telegram-retry.md).
+
+Local verification with isolated PostgreSQL covered the failed voice-to-retry
+flow through ingress, execution and the Telegram delivery worker, with unrelated
+retained memory and a duplicate update. The focused transcription, retry-scope
+and Browser continuation run passed all 37 tests. The full suite passed 1,957
+tests across 210 files with nine optional sandbox cases skipped. Lint, strict
+types, the production build and the Node runtime contract passed. This behavior
+has not been verified against live Telegram or deployed.
+
 ## Workspace model settings and multilingual voice deployed (2026-12-06)
 
 The direct VPS cutover was verified at 09:56:34 UTC in bundle

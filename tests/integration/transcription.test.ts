@@ -10,12 +10,14 @@ import { Store } from "../../src/db/repositories.ts";
 import type { Admin } from "../../src/domain.ts";
 import { DeliveryWorker } from "../../src/jobs/delivery.ts";
 import { Executor } from "../../src/jobs/execute.ts";
+import { memoryScope, memoryState } from "../../src/memory/state.ts";
 import { encrypt } from "../../src/setup/credentials.ts";
 import { SetupService } from "../../src/setup/service.ts";
 import { audioMessageRequest } from "../../src/telegram/attachments.ts";
 import { updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
 import type { TranscriptionTransport } from "../../src/transcription/providers.ts";
+import { memoryReferences } from "../../src/workspaces/conversation-memory.ts";
 import { workspace } from "../fixtures.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -467,6 +469,154 @@ const url = process.env.TEST_DATABASE_URL;
         sends.filter((method) => method === "sendRichMessage"),
       ).toHaveLength(2);
       expect((await store.read(w.id)).deliveries).toHaveLength(2);
+    });
+
+    test("bare retry after a failed voice note gives same-Topic guidance without recalling or starting other work", async () => {
+      const w = await fresh();
+      const deployment = await store.deployment();
+      Object.assign(deployment, {
+        active: true,
+        paused: false,
+        bot: { id: "999", username: "test_bot", visibleAll: true },
+        credentials: { bot: encrypt(key, "bot", "999:fake") },
+      });
+      await store.saveDeployment(store.pool, deployment);
+      await store.pool.query(
+        "INSERT INTO telegram_selections(actor,workspace_id) VALUES('101',$1) ON CONFLICT(actor) DO UPDATE SET workspace_id=excluded.workspace_id",
+        [w.id],
+      );
+      const selection = { providerId: modelProviderId, model: "gpt-4.1-mini" };
+      await setup.models.saveChat(admin, w.id, { revision: 0, selection });
+      let downloads = 0;
+      let transcriptions = 0;
+      const sent: Record<string, unknown>[] = [];
+      const execSetup = new SetupService(
+        store,
+        key,
+        origin,
+        () => ({
+          async call<T>(method: string, params?: Record<string, unknown>) {
+            if (method === "sendMessage" && params) sent.push(params);
+            return { message_id: 84000 } as T;
+          },
+          async downloadFile() {
+            downloads++;
+            return Buffer.from("OggS");
+          },
+        }),
+        "webhook",
+        fetch,
+        fetch,
+        async () => {
+          transcriptions++;
+          return Response.json({ text: "old audio" });
+        },
+      );
+      const ingress = new Ingress(store, execSetup);
+      const input = (
+        number: number,
+        topic: number,
+        payload: Record<string, unknown>,
+      ) =>
+        updateSchema.parse({
+          update_id: number,
+          message: {
+            message_id: number,
+            date: Math.floor(Date.now() / 1000),
+            from: { id: 101, is_bot: false },
+            chat: { id: 101, type: "private" },
+            message_thread_id: topic,
+            ...payload,
+          },
+        });
+      const unrelated = "Port example/shaders into example/wall.";
+      await ingress.accept(input(83001, 70, { text: unrelated }));
+      await store.change(w.id, (current) => {
+        const old = current.runs[0];
+        const source = current.messages.find((m) => m.runId === old?.id);
+        const scope = old && memoryScope(current, old);
+        if (!old || !source || !scope || !old.threadId)
+          throw Error("Missing memory fixture");
+        old.status = "succeeded";
+        old.finishedAt = old.at;
+        memoryState(current).entries.push({
+          id: "unrelated-work",
+          scope,
+          threadId: old.threadId,
+          title: unrelated,
+          summary: unrelated,
+          authors: ["101"],
+          updatedAt: old.at,
+          usageCount: 0,
+          ...memoryReferences([source]),
+        });
+      });
+      await ingress.accept(
+        input(83002, 71, { voice: { file_id: "old-voice", duration: 3 } }),
+      );
+      const voiceRun = (await store.read(w.id)).runs.at(-1);
+      if (!voiceRun) throw Error("Missing voice run");
+      let modelCalls = 0;
+      await new Executor(store, execSetup, {
+        async run() {
+          modelCalls++;
+          throw Error("The failed voice run should never reach Pi");
+        },
+      }).execute(w.id, voiceRun.id);
+      const failed = (await store.read(w.id)).runs.at(-1);
+      expect(failed?.error).toBe("audio_plugin_disabled");
+      expect(failed?.memoryContext?.text).toContain(unrelated);
+      const catalog = await setup.transcription.save(admin, {
+        version: (await store.deployment()).version,
+        name: "Voice retry fixture",
+        type: "deepgram",
+        apiKey: "dg-test",
+      });
+      await setup.models.saveChat(admin, w.id, {
+        revision: 1,
+        selection,
+        transcriptionProviderId: catalog.providers.at(-1)?.id,
+      });
+      const retry = input(83003, 71, {
+        text: "try again",
+        reply_to_message: { message_id: 89999 },
+      });
+      await ingress.accept(retry);
+      expect(await ingress.accept(retry)).toEqual({ duplicate: true });
+      const saved = await store.read(w.id);
+      expect(saved.runs).toHaveLength(2);
+      expect(saved.runs.at(-1)?.id).toBe(voiceRun.id);
+      expect(saved.runs.at(-1)?.error).toBe("audio_plugin_disabled");
+      expect(
+        saved.messages.some((message) => message.text === "try again"),
+      ).toBe(false);
+      const guidance = saved.deliveries.filter((d) => d.replyTo === 83003);
+      expect(guidance).toEqual([
+        expect.objectContaining({
+          topicId: 71,
+          actor: "101",
+          chatId: "101",
+          text: expect.stringMatching(/voice.*send it again/i),
+        }),
+      ]);
+      const reply = guidance[0];
+      if (!reply) throw Error("Missing retry guidance");
+      await new DeliveryWorker(store, execSetup).send(w.id, reply.id);
+      expect(sent).toEqual([
+        expect.objectContaining({
+          chat_id: "101",
+          message_thread_id: 71,
+          reply_parameters: expect.objectContaining({ message_id: 83003 }),
+        }),
+      ]);
+      expect((await store.read(w.id)).deliveries.at(-1)).toMatchObject({
+        state: "sent",
+        topicId: 71,
+        remoteId: 84000,
+      });
+      expect(modelCalls).toBe(0);
+      expect(downloads).toBe(0);
+      expect(transcriptions).toBe(0);
     });
   },
 );

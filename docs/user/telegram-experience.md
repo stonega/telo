@@ -23,6 +23,13 @@ within the Topic to continue; replies and controls stay in their originating Top
 Outside Topics, a standalone message starts a new conversation after the answer
 finishes. Use **Reply** on a retained user message or bot answer to continue it.
 
+In private chat, a standalone “try again” is a retry cue. If the latest request
+in the current Topic is a voice note that failed transcription, Telo explains how
+to resend it. You can also reply directly to the failed request or its error
+message. Without a clear target, Telo asks what you want to retry. It does not
+re-run old work from another Topic. Browser tasks that can be resumed still use
+their existing controls.
+
 While the bot is answering, send additional details directly. They join the active
 response at the next generation boundary. Supported files, recordings and private
 forwarded references can also supply input. An external operation may finish before
