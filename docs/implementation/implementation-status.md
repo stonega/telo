@@ -20,9 +20,24 @@ delivery for a synthetic Mandarin Telegram voice note. All five transcription
 browser scenarios passed, including Gemini catalog and workspace selection at
 desktop and mobile sizes. The browser scope was selected against the verified
 `20cb9ad` deployment, focusing on the changed provider catalog and workspace
-selector. This was not a full browser suite. Google rejected the test
+selector. This was not a full browser suite. Lint, typecheck, build and the
+Node runtime contract passed, and 1,968 Bun tests passed on isolated PostgreSQL
+with nine optional sandbox-image cases skipped.
+
+Verified on `dev.stonegate.me` at 14:47:14 UTC in bundle
+`1796567991379-2062854328`, replacing `1796553191470-847345165`. The source was
+`a877a251dfa9bb7f97a6b67abac8c668b5fc25a2` on `origin/main` (tree
+`230f44337917155878d3b17986fdaa0ffca3369f`). The application image was
+`sha256:800c68606278e61a1f7a33ab1f786117c8adc974c694da6e319c5489078c53fc`.
+The exact images passed the offline runtime and Code Truth checks, disposable
+Compose readiness, migration rerun and backup/restore. The protected production
+backup, preserved config and mounts, five healthy services, matching browser
+and deployed assets, and repeated public readiness were verified. The affected
+workspace retained its Deepgram selection. No stable release or version bump
+was made. GitHub Verify run `47662181482` was pending at post-cutover
+verification. No live Telegram message was sent. Google rejected the test
 environment's API key, so live Gemini transcription of the original recording
-is unverified. This change is not deployed.
+remains unverified.
 
 ## Private Telegram retry guidance stays in scope (2026-12-06)
 
