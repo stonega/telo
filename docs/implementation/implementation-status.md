@@ -5,6 +5,34 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Workspace model settings and multilingual voice deployed (2026-12-06)
+
+The direct VPS cutover was verified at 09:56:34 UTC in bundle
+`1796550532251-1617437313`. It deployed the freshly fetched `origin/main`
+commit `46d6d9f497463b46b03030a7bb90c026743a4cb7` (tree
+`eb9d28d47cdf97e9d79dad0b26ae199213410129`) over `0a2acc7`. The application
+image is `sha256:9aa9b2be4c2c153c98060d0ccc8725aaf7ffa1801b7979846fadf8af6df38c34`.
+No stable release or version bump was made. GitHub Verify was still pending
+at post-cutover verification.
+
+With Bun 1.3.14 and Node 24.21.0, lint, strict types, production build and the
+Node startup contract passed, along with 1,952 Bun cases on the pinned
+PostgreSQL image (nine optional sandbox-image cases skipped). The browser
+selection against `0a2acc7` reused the 66 earlier results for unchanged
+behavior and reran 16 affected setup, settings, authorization, search,
+transcription and self-check journeys. The browser-tested HTML, JavaScript
+and CSS matched the image byte for byte. This was not the full browser suite.
+
+The exact images passed the offline app and Code Truth checks, disposable
+Compose readiness, migration rerun, and backup/restore. The protected
+production backup was verified. Runtime configuration, credentials,
+production mounts and the PostgreSQL container were preserved. All five
+services were healthy, all 30 application distribution files matched in
+both writers, and the public admin bundle and repeated readiness checks
+passed. The workspace retained its selected Deepgram provider. No historical
+run was replayed, and a fresh native Telegram voice note remains the live
+end-to-end check.
+
 ## Deepgram Nova-3 uses multilingual voice transcription (2026-12-06)
 
 The Deepgram adapter now sends `language=multi` for `nova-3` and
@@ -19,9 +47,8 @@ for the live synthetic comparison and its limits.
 This is a backend request change against the locally verified settings move
 below. Lint, strict TypeScript, the production build and the offline Node
 runtime contract passed. The disposable PostgreSQL Bun run passed 1,952 tests
-with nine optional sandbox-image skips. There are no new UI, route, dependency,
-or browser fixture changes, so no additional browser suite was selected.
-The change has not been deployed.
+with nine optional sandbox-image skips. The backend correction alone did not
+require a browser rerun. See the combined rollout above for release checks.
 
 ## Bot chat model moves to Workspace settings (2026-12-06)
 
@@ -45,8 +72,8 @@ search passed eight more after correcting its sign-in fixture to expect the
 canonical Model settings URL. At 1280 px and 390 px, the checks covered the
 separate saved summary and editor, loading/empty/error states, pending saves,
 retry, workspace isolation and operator access. Light and dark layouts were
-inspected. Other browser suites and live provider calls were not exercised.
-The change has not been deployed.
+inspected. Other browser suites and live provider calls were not exercised
+in this browser run. See the combined rollout above for release checks.
 
 ## Coding worker idle polling and memory cleanup (2026-12-06)
 

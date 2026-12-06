@@ -28,3 +28,9 @@ empty transcript when the previous options are used for Mandarin.
 
 See [Nova-3 language prompting](https://developers.deepgram.com/docs/nova-3-language-prompting)
 and [language parameter precedence](https://developers.deepgram.com/docs/language-detection#interaction-with-language-query-parameter).
+
+The fix was deployed and verified at 09:56:34 UTC in bundle
+`1796550532251-1617437313` from commit `46d6d9f`. The selected provider and its
+credentials were preserved. The original run was not retried. See the
+[rollout record](../docs/implementation/implementation-status.md#workspace-model-settings-and-multilingual-voice-deployed-2026-12-06)
+for validation and the remaining native Telegram check.
