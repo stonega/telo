@@ -19,8 +19,23 @@ flow through ingress, execution and the Telegram delivery worker, with unrelated
 retained memory and a duplicate update. The focused transcription, retry-scope
 and Browser continuation run passed all 37 tests. The full suite passed 1,957
 tests across 210 files with nine optional sandbox cases skipped. Lint, strict
-types, the production build and the Node runtime contract passed. This behavior
-has not been verified against live Telegram or deployed.
+types, the production build and the Node runtime contract passed. Browser
+selection against the verified deployed baseline `46d6d9f` covered 24 Threads,
+Run Details and Transcription scenarios. The candidate's tested admin assets
+matched the image byte for byte. This was not a full browser suite.
+
+Verified on `dev.stonegate.me` at 10:40:15 UTC in bundle
+`1796553191470-847345165`, replacing `1796550532251-1617437313`. The source was
+`20cb9ad6ae4be01f535e54e1b1a4f94f85901033` on `origin/main` (tree
+`6e8362f28dd9f0bea00eed7acef01218d9db38cb`), and the app image was
+`sha256:63c9bd9a1736fe8487ae4df5c7c782ad2ea1699bd8fc1381005015494aabedca`.
+The exact images passed the offline runtime and Code Truth tests, disposable
+Compose readiness, migration rerun and backup/restore. The protected production
+backup was verified, and configuration, mounts and the PostgreSQL container
+were preserved. All five services were healthy, both writers matched the tested
+distribution, and independent public readiness returned HTTP 200. GitHub Verify
+run `47638953901` was pending at post-cutover verification. No stable release or
+version bump was made, and no live Telegram message was sent.
 
 ## Workspace model settings and multilingual voice deployed (2026-12-06)
 
