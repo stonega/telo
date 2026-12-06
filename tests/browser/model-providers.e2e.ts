@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
+import { workspacePath } from "../../src/admin/paths.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
 import { encrypt, hash, passwordHash } from "../../src/setup/credentials.ts";
@@ -53,17 +54,8 @@ async function fixture(page: Page) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(
-    new RegExp(`/admin/workspaces/${w.id}/overview$`),
+    (url) => url.pathname === workspacePath(w.id, "model"),
   );
-  await expect(
-    page.getByRole("heading", { name: "Your team, in view", exact: true }),
-  ).toBeVisible();
-  if ((page.viewportSize()?.width ?? 1280) <= 800)
-    await page.getByRole("button", { name: "Open navigation" }).click();
-  await expect(
-    page.getByRole("button", { name: "Workspace", exact: true }),
-  ).toBeVisible();
-  await page.goto(`/admin/model?workspace=${w.id}`);
   await expect(
     page.getByRole("region", { name: "Model providers" }),
   ).toBeVisible();

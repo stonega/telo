@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { parseAdminPath, workspacePath } from "../../src/admin/paths.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
 import { Fault, workflowSchema } from "../../src/domain.ts";
@@ -1828,8 +1829,9 @@ test.describe
         .getByRole("menu", { name: "Workspaces" })
         .getByRole("menuitemradio", { name: "Independent team" })
         .click();
-      const secondUrl = new URL(page.url());
-      const secondWorkspaceId = secondUrl.searchParams.get("workspace");
+      const secondWorkspaceId = parseAdminPath(
+        new URL(page.url()).pathname,
+      )?.workspaceId;
       expect(secondWorkspaceId).toBeTruthy();
       expect(secondWorkspaceId).not.toBe(workspaceId);
       await page
@@ -2668,8 +2670,8 @@ test.describe
           "Search members by name, username or ID",
         );
         await search.fill("@applicant");
-        expect(new URL(page.url()).searchParams.get("workspace")).toBe(
-          workspaceId,
+        await expect(page).toHaveURL(
+          (url) => url.pathname === workspacePath(workspaceId, "members"),
         );
         await expect(table.getByRole("row")).toHaveCount(2);
         await expect(row("808")).toBeVisible();
