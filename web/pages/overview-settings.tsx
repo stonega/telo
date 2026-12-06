@@ -8,11 +8,9 @@ import {
   Action,
   ApiError,
   api,
-  Field,
   Notice,
   Page,
   Pager,
-  type Progress,
   useData,
 } from "../admin-shared.tsx";
 import { GitHubConnection } from "../github.tsx";
@@ -26,6 +24,7 @@ import {
 import { Select } from "../select.tsx";
 import { workspaceFields } from "../settings-fields.ts";
 import { Skeleton } from "../skeleton.tsx";
+import { TelegramBotDialog } from "../telegram-bot-dialog.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 import { Usage } from "../usage.tsx";
 import { GroupsAndMembersPage } from "./members-groups.tsx";
@@ -85,7 +84,6 @@ export function ReadPage({
       items?: Audit[];
     }
   >(`/api/admin/workspaces/${id}/${resource}`);
-  const notify = useToast();
   const [managingBot, setManagingBot] = useState(false);
   const [managingGitHub, setManagingGitHub] = useState(false);
   const counts = {
@@ -292,10 +290,7 @@ export function ReadPage({
               key={id}
               workspaceId={id}
               onClose={() => setManagingBot(false)}
-              onSaved={() => {
-                notify("Telegram bot token saved.");
-                reload();
-              }}
+              onUpdated={reload}
             />
           )}
           {managingGitHub && (
@@ -333,117 +328,6 @@ export function ReadPage({
         </section>
       )}
     </Page>
-  );
-}
-export function TelegramBotDialog({
-  workspaceId,
-  onClose,
-  onSaved,
-}: {
-  onClose: () => void;
-  onSaved: () => void;
-  workspaceId: string;
-}) {
-  const {
-    data,
-    error: loadError,
-    loading,
-    reload,
-  } = useData<Progress>("/api/setup/progress");
-  const workspace = data?.workspaces.find(
-    (w) => w.id === workspaceId && !w.deleted,
-  );
-  const connection = workspace?.telegram;
-  const bot = connection ? connection.bot : data?.bot;
-  const [token, setToken] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  return (
-    <Modal title="Manage Telegram bot" onClose={onClose} busy={saving}>
-      <form
-        aria-busy={saving}
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (saving || !data || !workspace || !token.trim()) return;
-          setSaving(true);
-          setError("");
-          try {
-            await api(
-              connection
-                ? `/api/setup/workspaces/${workspaceId}/telegram`
-                : "/api/admin/operator/credentials",
-              "PUT",
-              {
-                version: connection?.version ?? data.version,
-                botToken: token.trim(),
-              },
-            );
-            setToken("");
-            onSaved();
-            onClose();
-          } catch (cause) {
-            const message =
-              cause instanceof Error
-                ? cause.message
-                : "Could not save bot token.";
-            setError(message);
-            if (message.includes("version_conflict")) reload();
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        {loadError && (
-          <>
-            <Notice error>{loadError}</Notice>
-            <Action loading={loading} onClick={async () => reload()}>
-              Try again
-            </Action>
-          </>
-        )}
-        {data && !loadError && (
-          <>
-            <p>
-              {bot ? `Current bot: @${bot.username}` : "No bot configured."}
-            </p>
-            <Field label="New bot token">
-              <input
-                type="text"
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => {
-                  setToken(event.target.value);
-                  setError("");
-                }}
-                placeholder="Paste your BotFather token"
-                required
-              />
-            </Field>
-            <p className="muted">
-              {bot && "Use a new token for the same bot. "}
-              Saving a token pauses the bot until Telegram reception is ready.
-              It activates automatically once the model and skills are
-              configured.
-            </p>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="notice">
-            {error}
-          </p>
-        )}
-        <ModalActions>
-          <button
-            type="submit"
-            disabled={!workspace || !!loadError || loading || !token.trim()}
-          >
-            {saving ? "Saving…" : "Save token"}
-          </button>
-        </ModalActions>
-      </form>
-    </Modal>
   );
 }
 export function SettingsPage({

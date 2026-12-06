@@ -48,11 +48,14 @@ curl --fail https://telo.example.com/readyz
 
 ## 注册 Telegram webhook
 
-1. 确认同一个 Bot Token 没有被其他 polling 实例使用。
-2. 在管理面板 **Site domain** 点击 **Register Telegram webhook**。
-3. 检查 Setup 的接收器状态，以及 Telegram 中的 `/help` 和普通问答。
+Token save registers the selected bot’s webhook when the deployment uses webhook
+mode. If registration fails or the public address has changed, verify DNS and
+HTTPS, then use the registration action in **Overview → Manage bot** for each
+affected bot. A retry does not require re-entering the token. Check the registration
+status there, then send `/help` from an authorized Telegram account.
 
-安装、构建镜像和普通 webhook 模式启动不会替你注册 webhook。注册需要明确执行，已有待处理消息会保留。激活与成员权限独立：机器人已激活，也只有获准成员能使用。
+Installation, image builds and ordinary startup do not register webhooks.
+Registration preserves pending updates and does not grant workspace membership.
 
 ### 从 polling 切换
 

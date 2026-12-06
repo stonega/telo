@@ -31,6 +31,8 @@ Cookie: telo_session={{session}}
 
 ### Connect an additional workspace with its own new bot from @BotFather.
 ### Use the selected workspace's telegram.version from progress.
+### Webhook mode attempts registration after saving. If it fails, the response
+### includes webhookRegistrationError, and the token remains saved.
 PUT {{baseUrl}}/api/setup/workspaces/{{workspaceId}}/telegram
 Origin: {{baseUrl}}
 Cookie: telo_session={{session}}
@@ -42,7 +44,7 @@ Content-Type: application/json
   "botToken": "REPLACE_WITH_NEW_BOT_TOKEN"
 }
 
-### Register this workspace’s receiver when the deployment uses webhook mode.
+### Retry or re-register this workspace’s webhook without saving the token again.
 POST {{baseUrl}}/api/setup/workspaces/{{workspaceId}}/telegram/webhook
 Origin: {{baseUrl}}
 Cookie: telo_session={{session}}

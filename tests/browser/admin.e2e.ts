@@ -185,6 +185,20 @@ test.describe
       } finally {
         finishVerification();
       }
+      if (process.env.BROWSER_TELEGRAM_TRANSPORT !== "polling") {
+        await expect(
+          page.getByRole("heading", { name: "Telegram bot saved" }),
+        ).toBeVisible();
+        await expect(page.getByRole("alert")).toContainText(
+          "Set a public HTTPS address",
+        );
+        await expect(
+          page.getByRole("button", { name: "Retry webhook registration" }),
+        ).toBeVisible();
+        await page
+          .getByRole("button", { name: "Continue to GitHub App" })
+          .click();
+      }
       await expect(
         page.getByRole("heading", { name: "Connect GitHub" }),
       ).toBeVisible();
@@ -217,6 +231,17 @@ test.describe
       );
       await page.unroute(registrationRoute);
       await page.goto("/admin");
+      if (process.env.BROWSER_TELEGRAM_TRANSPORT === "polling") {
+        // Wait for the receiver's initial activation write before taking the
+        // versioned bot settings snapshot used by the rotation assertions.
+        await expect
+          .poll(
+            async () =>
+              (await (await page.request.get("/api/setup/progress")).json())
+                .active,
+          )
+          .toBe(true);
+      }
       const nav = page.getByRole("navigation");
       await expect(
         nav.getByRole("link", { name: "Threads", exact: true }),
@@ -298,8 +323,18 @@ test.describe
         "999:fake-token-that-is-never-sent-to-Telegram",
       );
       await botDialog.getByRole("button", { name: "Save token" }).click();
-      await expect(botDialog).toHaveCount(0);
-      await expect(page.getByText("Telegram bot token saved.")).toBeVisible();
+      if (process.env.BROWSER_TELEGRAM_TRANSPORT === "polling") {
+        await expect(botDialog).toHaveCount(0);
+        await expect(page.getByText("Telegram bot token saved.")).toBeVisible();
+      } else {
+        await expect(botDialog.getByRole("alert")).toContainText(
+          "Bot token saved. Set a public HTTPS address",
+        );
+        await expect(replacementToken).toHaveValue("");
+        await botDialog
+          .getByRole("button", { name: "Close Manage Telegram bot" })
+          .click();
+      }
       await expect(botCard).toContainText("@fixture_bot");
       await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/overview$/);
       await botCard.getByRole("button", { name: "Manage bot" }).click();
@@ -1388,6 +1423,15 @@ test.describe
       }
       await field.fill("888:fixture-token-for-the-second-bot");
       await next.click();
+      if (process.env.BROWSER_TELEGRAM_TRANSPORT !== "polling") {
+        await expect(
+          page.getByRole("heading", { name: "Telegram bot saved" }),
+        ).toBeVisible();
+        await expect(page.getByRole("alert")).toContainText(
+          "Set a public HTTPS address",
+        );
+        await next.click();
+      }
       await expect(
         page.getByRole("heading", { name: "Connect GitHub" }),
       ).toBeVisible();
@@ -1435,18 +1479,20 @@ test.describe
         .getByLabel("New bot token")
         .fill("888:rotated-fixture-for-the-second-bot");
       await botEditor.getByRole("button", { name: "Save token" }).click();
-      await expect(botEditor).toHaveCount(0);
-      expect(credentialWrites).toBe(0);
-      await page.goto(`/admin/site?workspace=${secondId}`);
       if (process.env.BROWSER_TELEGRAM_TRANSPORT === "polling") {
-        await expect(
-          page.getByText("Telegram uses polling.", { exact: false }),
-        ).toBeVisible();
+        await expect(botEditor).toHaveCount(0);
       } else {
+        await expect(botEditor.getByRole("alert")).toContainText(
+          "Bot token saved.",
+        );
         await expect(
-          page.getByText(new RegExp(`/telegram/webhook/${secondId}$`)),
+          botEditor.getByText(new RegExp(`/telegram/webhook/${secondId}$`)),
         ).toBeVisible();
+        await botEditor
+          .getByRole("button", { name: "Close Manage Telegram bot" })
+          .click();
       }
+      expect(credentialWrites).toBe(0);
       await page.goto(`/admin?workspace=${workspaceId}`);
       await expect(
         telegram.getByRole("link", { name: "@fixture_bot" }),

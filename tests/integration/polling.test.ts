@@ -162,6 +162,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         params: Record<string, unknown>;
       }[] = [];
       const urls = new Map<string, string>();
+      const rejectedWebhooks = new Set<string>();
       const responses = new Map<string, unknown[]>();
       const service = new SetupService(
         store,
@@ -178,7 +179,14 @@ const rootUrl = process.env.TEST_DATABASE_URL;
                 username: `fixture_${bot}_bot`,
               } as T;
             if (method === "getUpdates") return (responses.get(bot) ?? []) as T;
-            if (method === "setWebhook") urls.set(bot, String(params.url));
+            if (method === "setWebhook") {
+              if (rejectedWebhooks.has(bot))
+                throw new TelegramError(
+                  "telegram_destination_rejected",
+                  "permanent",
+                );
+              urls.set(bot, String(params.url));
+            }
             if (method === "getWebhookInfo")
               return { url: urls.get(bot) ?? "" } as T;
             if (method === "sendMessage") return { message_id: 88 } as T;
@@ -187,7 +195,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         }),
         mode,
       );
-      return { service, received, urls, responses };
+      return { service, received, urls, responses, rejectedWebhooks };
     }
     async function additional(service: SetupService, name: string) {
       return (
@@ -237,21 +245,86 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           .bot,
       ).toBeUndefined();
       await expect(
-        service.saveWorkspaceBot(admin, winner, credential("501", 2)),
+        service.saveWorkspaceBot(admin, winner, credential("501", 3)),
       ).rejects.toThrow("workspace_bot_identity_locked");
       await expect(
         service.saveWorkspaceBot(admin, winner, credential("500", 1)),
       ).rejects.toThrow("version_conflict");
       await service.saveWorkspaceBot(admin, winner, {
-        version: 2,
+        version: 3,
         botToken: "500:rotated-fixture-token-for-local-use",
       });
       const progress = await service.progress(admin);
       expect(
         progress.workspaces.find((w) => w.id === winner)?.telegram,
-      ).toMatchObject({ version: 3, bot: { id: "500" } });
+      ).toMatchObject({ version: 5, bot: { id: "500" }, webhookReady: true });
+      expect(
+        received
+          .filter((call) => call.method === "setWebhook")
+          .map((call) => ({
+            bot: call.bot,
+            url: call.params.url,
+            dropPending: call.params.drop_pending_updates,
+          })),
+      ).toEqual(
+        Array.from({ length: 2 }, () => ({
+          bot: "500",
+          url: `https://example.test/telegram/webhook/${winner}`,
+          dropPending: false,
+        })),
+      );
       expect(JSON.stringify(progress)).not.toContain("rotated-fixture");
       expect((await store.deployment()).bot?.id).toBe("999");
+    });
+    test("a rejected webhook keeps the saved credential and retries without affecting another bot", async () => {
+      const { service, urls, received, rejectedWebhooks } =
+        botFixture("webhook");
+      await seed();
+      const a = await additional(service, "Registered bot");
+      const b = await additional(service, "Retry bot");
+      await service.saveWorkspaceBot(admin, a, credential("501"));
+      rejectedWebhooks.add("502");
+      const result = await service.saveWorkspaceBot(
+        admin,
+        b,
+        credential("502"),
+      );
+      expect(result.webhookRegistrationError).toBe(
+        "telegram_destination_rejected",
+      );
+      expect(result.workspaces.find((w) => w.id === b)?.telegram).toMatchObject(
+        {
+          bot: { id: "502" },
+          version: 2,
+          webhookReady: false,
+        },
+      );
+      expect(
+        (await store.deployment(undefined, { workspaceId: b })).active,
+      ).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(
+        "fixture-workspace-bot-local-use-only",
+      );
+      rejectedWebhooks.delete("502");
+      received.length = 0;
+      await service.register(admin, b);
+      expect(received.map(({ bot, method }) => [bot, method])).toEqual([
+        ["502", "getWebhookInfo"],
+        ["502", "setWebhook"],
+        ["502", "getWebhookInfo"],
+      ]);
+      expect(urls.get("501")).toBe(
+        `https://example.test/telegram/webhook/${a}`,
+      );
+      expect(urls.get("502")).toBe(
+        `https://example.test/telegram/webhook/${b}`,
+      );
+      expect(
+        await store.deployment(undefined, { workspaceId: b }),
+      ).toMatchObject({
+        active: true,
+        webhookReady: true,
+      });
     });
     test("webhooks isolate secrets, private messages, access buttons and outbound deliveries by workspace bot", async () => {
       const { service, received, urls } = botFixture("webhook");
@@ -280,7 +353,6 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           "101",
           (await store.read(id)).memberVersion,
         );
-        await service.register(admin, id);
         expect(urls.get(bot)).toBe(
           `https://example.test/telegram/webhook/${id}`,
         );

@@ -367,6 +367,9 @@ export interface Progress {
   modelLimits?: ModelLimits | null;
   modelCapabilities?: ModelCapabilities;
   webhookReady: boolean;
+  telegramWebhookUrl: string;
+  telegramMiniAppUrl: string;
+  webhookRegistrationError?: string;
   telegramTransport: "webhook" | "polling";
   receiver: { ready: boolean; error?: string };
   paused: boolean;
@@ -377,7 +380,12 @@ export interface Progress {
     settings: Settings;
     ownerVerified: boolean;
     chatModelConfigured?: boolean;
-    telegram?: { version: number; bot?: DeploymentBot; webhookReady: boolean };
+    telegram?: {
+      version: number;
+      bot?: DeploymentBot;
+      webhookReady: boolean;
+      webhookUrl: string;
+    };
     skills: {
       id: string;
       name: string;

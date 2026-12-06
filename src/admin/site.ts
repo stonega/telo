@@ -4,6 +4,7 @@ import { z } from "zod";
 import { transaction } from "../db/pool.ts";
 import type { Store } from "../db/repositories.ts";
 import { type Admin, type Deployment, requireThat } from "../domain.ts";
+import { telegramWebhookUrl } from "../telegram/client.ts";
 import { operator } from "./auth.ts";
 
 export const siteDomain = z
@@ -90,7 +91,10 @@ export class SiteService {
       githubCallbackUrl: `${origin}/api/admin/github/callback`,
       githubSetupUrl: `${origin}/api/admin/github/app/callback`,
       telegramWorkspaceId: deployment.telegramWorkspaceId,
-      telegramWebhookUrl: `${origin}/telegram/webhook${deployment.telegramWorkspaceId ? `/${workspaceId}` : ""}`,
+      telegramWebhookUrl: telegramWebhookUrl(
+        origin,
+        deployment.telegramWorkspaceId,
+      ),
       webhookReady: deployment.webhookReady,
       telegramTransport,
     };

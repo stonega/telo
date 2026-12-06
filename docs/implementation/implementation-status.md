@@ -5,6 +5,34 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Telegram webhook registration in bot settings (2026-12-06)
+
+Saving a verified Telegram token in webhook mode now registers that bot's
+workspace URL, or the original URL for the shared legacy bot. The token remains
+saved if registration fails. Setup and **Overview → Manage bot** show the
+failure and let the operator retry registration without re-entering the token.
+The bot stays subject to the existing activation and membership requirements.
+Polling makes no registration calls. Webhook status and copyable Telegram URLs
+are in **Manage bot**, while changing a site domain still requires deliberate
+re-registration after DNS and HTTPS are ready.
+
+Browser selection compared the working tree with clean `e5cbe6b`. The selected
+checks cover bot setup and rotation in both transports, workspace isolation,
+the saved Overview and editor, error recovery, Site domain's remaining service
+controls, and the adjacent GitHub setup and navigation. The new settings and
+site browser checks passed, and the loading, pending, failure and registered
+views were reviewed at 390px and 1280px. Two setup-navigation cases also failed
+on the clean baseline and remain unverified. An unrelated plugin test stopped
+the rest of the clean serial admin run, so the two affected admin journeys
+were selected explicitly on the candidate. In all, 35 selected browser cases
+passed and the two baseline navigation failures reproduced. No baseline passes
+were reused and no full browser-suite pass is claimed.
+
+Biome, strict TypeScript, build and the offline runtime contract passed. The
+full Bun test run on disposable PostgreSQL passed 1,912 tests with nine optional
+sandbox-image skips and no failures. No live Telegram registration or production
+deployment was performed.
+
 ## Dedicated GitHub Apps for new workspaces (2026-12-05)
 
 Each additional workspace created through setup gets a dedicated GitHub App slot

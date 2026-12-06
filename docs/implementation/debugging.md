@@ -23,6 +23,13 @@ encryption keys, private messages and database dumps out of debugging reports.
 
 ## Missing Telegram replies
 
+If a dedicated bot has no ingress records, check **Overview → Manage bot**
+in its workspace. A verified token is not proof of reception. In webhook mode,
+compare the displayed registration status and workspace URL with Telegram's
+webhook information. Registration failures leave the token saved and can be
+retried there once public HTTPS is reachable. Check active membership separately
+after reception is ready.
+
 If a group request has no run, check **Group access** first. Adding the bot to
 Telegram does not bind the group to a workspace. Unbound group updates can be
 received successfully with a null `inbox.workspace_id` and are ignored. Use

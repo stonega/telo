@@ -44,7 +44,7 @@ This is our application design, not built-in behavior supplied by Pi or Docker.
 | Create admin | Username and password on the first-run entry | Atomically verify unclaimed state, create the local deployment-admin account and a revocable session. |
 | 1. Workspace | Enter a workspace name, select an IANA timezone, then continue | Continue saves the draft before advancing. Budget and retention policies can be adjusted later in Workspace settings. |
 | 2. Model | Add an OpenAI-compatible provider in its dialog, saving a base API URL and key to fetch the model list; select a bot chat model | Continue saves a workspace-specific selection and activates the bot automatically when its token, receiver and enabled published skill are ready. Providers are reused across the same operator’s workspaces and by Codex/Review Bot. Capacity and prices are optional overrides in Advanced settings. |
-| 3. Telegram bot | Create a bot in BotFather for the new workspace and enter its token. | Verify the bot with Telegram and require an unclaimed identity. Resuming setup shows the workspace’s saved username. |
+| 3. Telegram bot | Create a bot in BotFather for the new workspace and enter its token. | Verify the bot with Telegram, require an unclaimed identity, and try registration in webhook mode. If registration fails, show the saved username and offer a retry without entering the token again. |
 | 4. GitHub App | Click Connect GitHub; confirm authorization and choose repositories during GitHub installation | The setup page verifies one accessible installation and connects its granted repositories, then opens the workspace directly. Detailed controls remain in Plugins. Bot activation finishes automatically once the saved model, Telegram receiver and skill prerequisites are ready. |
 
 After manifest registration, setup continues directly to GitHub authorization.
@@ -130,7 +130,10 @@ When Telegram setup or skills complete later, receiver/worker recovery activates
 the saved configuration automatically, including after a restart. The deployment
 pause setting is preserved. Model settings has no activation step or access form;
 use Groups & Members for enrollment and Operations for account verification.
-Webhook registration remains an explicit action in Site domain.
+Saving a bot token attempts webhook registration in webhook mode. The wizard
+and **Overview → Manage bot** distinguish a saved token from a registered
+webhook and provide recovery for that bot. When the public domain changes,
+operators re-register each bot from its workspace once HTTPS is ready.
 
 An empty membership is valid at activation and denies all ordinary bot use until
 the administrator enrolls or approves an active member. Owner linking is optional.

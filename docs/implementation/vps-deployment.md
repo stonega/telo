@@ -1218,8 +1218,9 @@ Prepare DNS and HTTPS before switching:
    shown in **Site domain** into GitHub App settings. Pending connections are
    cancelled by domain changes and must be started again. New App manifests use
    the saved address automatically.
-5. In webhook mode, use **Register Telegram webhook** only after HTTPS is ready.
-   Domain changes clear the saved webhook-ready status but leave the existing
+5. In webhook mode, use **Overview → Manage bot → Register Telegram webhook**
+   for each bot after HTTPS is ready. Domain changes clear the saved
+   webhook-ready status but leave the existing
    remote webhook until you explicitly register the new address. Polling mode
    requires no webhook changes.
 

@@ -15,6 +15,11 @@ import { GitHubSetup } from "../github.tsx";
 import { ModelProvidersPanel } from "../model-providers.tsx";
 import { Select } from "../select.tsx";
 import { SkeletonRows } from "../skeleton.tsx";
+import {
+  registerTelegramWebhook,
+  type TelegramWebhookError,
+  TelegramWebhookStatus,
+} from "../telegram-webhook.tsx";
 
 export function Auth({
   claim,
@@ -106,7 +111,9 @@ export function Auth({
   );
 }
 export function Setup() {
-  const { data, error, reload } = useData<Progress>("/api/setup/progress");
+  const { data, error, loading, reload } = useData<Progress>(
+    "/api/setup/progress",
+  );
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const creatingWorkspace = params.get("new") === "1";
@@ -114,6 +121,10 @@ export function Setup() {
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const [workspaceError, setWorkspaceError] = useState("");
   const [credentialSaving, setCredentialSaving] = useState(false);
+  const [webhookFailure, setWebhookFailure] = useState<{
+    workspaceId: string;
+    error: TelegramWebhookError;
+  }>();
   useEffect(() => {
     const timer = setInterval(reload, 5000);
     return () => clearInterval(timer);
@@ -177,10 +188,17 @@ export function Setup() {
     : workspace && data.credentials.bot
       ? data.bot
       : undefined;
+  const webhookMode = data.telegramTransport === "webhook";
+  const webhookReady = connection?.webhookReady ?? data.webhookReady;
+  const telegramReady = !!connectedBot && (!webhookMode || webhookReady);
+  const registrationError =
+    webhookFailure?.workspaceId === workspace?.id
+      ? webhookFailure?.error
+      : undefined;
   const steps = [
     { id: "workspace", label: "Workspace", complete: !!workspace },
     { id: "model", label: "Model", complete: !!workspace?.chatModelConfigured },
-    { id: "telegram", label: "Telegram bot", complete: !!connectedBot },
+    { id: "telegram", label: "Telegram bot", complete: telegramReady },
     { id: "github", label: "GitHub App", complete: false },
   ] as const;
   const requestedStep = creatingWorkspace ? "workspace" : params.get("step");
@@ -382,11 +400,52 @@ export function Setup() {
         ))}
       {currentStep === "telegram" && (
         <section className="card setup-card">
-          <h2>{connectedBot ? "Telegram connected" : "Connect Telegram"}</h2>
-          {connectedBot ? (
-            <p className="setup-bot-summary">
-              This workspace uses <strong>@{connectedBot.username}</strong>.
-            </p>
+          <h2>
+            {telegramReady
+              ? "Telegram connected"
+              : connectedBot
+                ? "Telegram bot saved"
+                : "Connect Telegram"}
+          </h2>
+          {connectedBot && workspace ? (
+            <>
+              <p className="setup-bot-summary">
+                This workspace uses <strong>@{connectedBot.username}</strong>.
+              </p>
+              {webhookMode && (!webhookReady || registrationError) && (
+                <div className="telegram-bot-settings">
+                  <TelegramWebhookStatus
+                    registered={webhookReady}
+                    busy={credentialSaving}
+                    disabled={loading}
+                    error={registrationError}
+                    onRegister={async () => {
+                      setCredentialSaving(true);
+                      setWebhookFailure(undefined);
+                      try {
+                        await registerTelegramWebhook(
+                          connection ? workspace.id : undefined,
+                        );
+                        reload();
+                      } catch (cause) {
+                        setWebhookFailure({
+                          workspaceId: workspace.id,
+                          error: {
+                            message:
+                              cause instanceof Error
+                                ? cause.message
+                                : "Could not register the Telegram webhook.",
+                            tokenSaved: registrationError?.tokenSaved,
+                          },
+                        });
+                      } finally {
+                        setCredentialSaving(false);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </>
           ) : workspace ? (
             <>
               <p className="muted">
@@ -409,7 +468,20 @@ export function Setup() {
                 }
                 version={connection?.version ?? data.version}
                 reload={reload}
-                onContinue={() => goToStep("github")}
+                onSaved={(result) => {
+                  if (result.webhookRegistrationError) {
+                    setWebhookFailure({
+                      workspaceId: workspace.id,
+                      error: {
+                        code: result.webhookRegistrationError,
+                        tokenSaved: true,
+                      },
+                    });
+                  } else {
+                    setWebhookFailure(undefined);
+                    goToStep("github");
+                  }
+                }}
                 saving={credentialSaving}
                 setSaving={setCredentialSaving}
               />
@@ -531,14 +603,14 @@ function TelegramCredentialForm({
   endpoint,
   version,
   reload,
-  onContinue,
+  onSaved,
   saving,
   setSaving,
 }: {
   endpoint: string;
   version: number;
   reload: () => void;
-  onContinue: () => void;
+  onSaved: (result: Progress) => void;
   saving: boolean;
   setSaving: (saving: boolean) => void;
 }) {
@@ -558,13 +630,13 @@ function TelegramCredentialForm({
         }
         setSaving(true);
         try {
-          await api(endpoint, "PUT", {
+          const result = await api<Progress>(endpoint, "PUT", {
             version,
             botToken: bot.trim(),
           });
           setBot("");
           reload();
-          onContinue();
+          onSaved(result);
         } catch (cause) {
           setError(
             cause instanceof Error

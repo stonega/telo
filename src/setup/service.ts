@@ -28,6 +28,7 @@ import {
   registerWebhook,
   type Telegram,
   TelegramClient,
+  telegramWebhookUrl,
 } from "../telegram/client.ts";
 import {
   pollingStatus,
@@ -138,6 +139,7 @@ export class SetupService {
   async progress(admin: Admin) {
     operator(admin);
     const d = await this.store.deployment();
+    const origin = deploymentOrigin(d, this.origin);
     const { rows: bots } = await this.store.pool.query<{
       workspace_id: string;
       version: number;
@@ -155,6 +157,7 @@ export class SetupService {
           version: b.version,
           bot: b.bot ?? undefined,
           webhookReady: b.webhook_ready,
+          webhookUrl: telegramWebhookUrl(origin, b.workspace_id),
         },
       ]),
     );
@@ -187,6 +190,8 @@ export class SetupService {
       modelLimits: d.modelLimits,
       modelCapabilities: modelCapabilities(d.model, d),
       webhookReady: d.webhookReady,
+      telegramWebhookUrl: telegramWebhookUrl(origin),
+      telegramMiniAppUrl: `${origin}/mini`,
       telegramTransport: this.telegramTransport,
       receiver: await this.receiverStatus(d),
       paused: d.paused,
@@ -291,12 +296,16 @@ export class SetupService {
         [admin.id, id],
       );
     });
-    return this.progress(admin);
+    return this.finishBotSave(admin, input.version + 1, id);
   }
   async saveCredentials(
     admin: Admin,
     input: z.infer<typeof credentialsSchema>,
-  ) {
+  ): Promise<
+    Awaited<ReturnType<SetupService["progress"]>> & {
+      webhookRegistrationError?: string;
+    }
+  > {
     operator(admin);
     input = credentialsSchema.parse(input);
     let identity: BotIdentity | undefined;
@@ -306,7 +315,7 @@ export class SetupService {
       );
       requireThat(identity.is_bot && identity.username, "invalid_bot");
     }
-    await transaction(this.store.pool, async (sql) => {
+    const version = await transaction(this.store.pool, async (sql) => {
       const d = await this.store.deployment(sql, true);
       requireThat(d.version === input.version, "version_conflict", 409);
       const baseUrl =
@@ -370,9 +379,31 @@ export class SetupService {
         "INSERT INTO operator_audit(actor,action,target) VALUES($1,'credentials.updated','deployment')",
         [admin.id],
       );
+      return d.version;
     });
+    if (identity) return this.finishBotSave(admin, version);
     await this.autoActivate(admin.id);
     return this.progress(admin);
+  }
+  private async finishBotSave(
+    admin: Admin,
+    version: number,
+    workspaceId?: string,
+  ) {
+    let webhookRegistrationError: string | undefined;
+    if (this.telegramTransport === "webhook") {
+      try {
+        await this.register(admin, workspaceId, version);
+      } catch (error) {
+        // The verified token was already saved. The operator can retry reception
+        // separately. Never echo a raw upstream response or a credential.
+        webhookRegistrationError =
+          error instanceof Fault ? error.code : "webhook_registration_failed";
+      }
+    } else {
+      await this.autoActivate(admin.id, workspaceId);
+    }
+    return { ...(await this.progress(admin)), webhookRegistrationError };
   }
   async identityToken(admin: Admin, id: string) {
     const raw = token();
@@ -532,7 +563,7 @@ export class SetupService {
       command: `/start verify_${raw}`,
     };
   }
-  async register(admin: Admin, workspaceId?: string) {
+  async register(admin: Admin, workspaceId?: string, expectedVersion?: number) {
     operator(admin);
     requireThat(
       this.telegramTransport === "webhook",
@@ -542,6 +573,11 @@ export class SetupService {
     const d = workspaceId
       ? await this.workspaceBotAdmin(admin, workspaceId)
       : await this.store.deployment();
+    requireThat(
+      expectedVersion === undefined || d.version === expectedVersion,
+      "version_conflict",
+      409,
+    );
     const origin = deploymentOrigin(d, this.origin);
     requireThat(new URL(origin).protocol === "https:", "https_origin_required");
     requireThat(d.credentials.webhook, "bot_not_configured", 409);

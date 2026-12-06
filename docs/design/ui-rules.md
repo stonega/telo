@@ -2511,15 +2511,29 @@ Use this format for each preference:
 ### Admin site domains are configured in the panel
 
 - **Preference:** Provide custom-domain setup in the admin panel, with an editable
-  hostname and the routing instructions needed to connect the site. Include the
-  current Mini App URL with a copy control under Telegram in **Update connected
-  services**, alongside the provider setup guidance.
+  hostname and the routing instructions needed to connect the site. Keep
+  deployment-wide address guidance here and bot-specific controls in **Manage bot**.
 - **Scope:** Deployment-wide admin site address; restricted to deployment operators.
 - **Source:** 2026-10-05 — user requested custom-domain setup for the admin panel
   site inside the admin panel.
-  2026-10-18 — user requested adding the Mini App URL to Update connected services.
+  2026-12-06 — user moved Telegram controls, including the Mini App URL, from
+  **Update connected services** to **Manage bot**.
 - **Exceptions:** DNS, certificates and host proxy routing require infrastructure
   configuration outside the panel; availability must not be implied by saving.
+
+### Telegram connection settings belong to the selected bot
+
+- **Preference:** The Overview card shows the saved bot, and **Manage bot**
+  opens its settings. Keep the copyable Mini App URL, webhook address, status and
+  recovery action there. Show a saved token separately from a registered webhook.
+  In webhook mode, try registration when a token is saved and offer a retry
+  without asking the operator to enter the token again if registration fails.
+- **Scope:** The selected workspace's Telegram bot, including its setup step and
+  token rotation. The original bot may still be shared by older workspaces.
+- **Source:** 2026-12-06 — user asked to move Telegram controls from Site domain
+  to the bot editor and approved automatic registration with retry.
+- **Exceptions:** Polling has no webhook controls. A domain edit alone does not
+  re-register bots before the operator verifies the new DNS and HTTPS setup.
 
 ### Sign-in keeps the form visible until home is ready
 

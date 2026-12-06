@@ -101,8 +101,8 @@ const rootUrl = process.env.TEST_DATABASE_URL;
     await root.end();
   });
   const selection = () => ({ providerId, model: "gpt-4.1-mini" });
-  async function bot() {
-    await setup.saveCredentials(admin, {
+  async function bot(service = setup) {
+    return service.saveCredentials(admin, {
       version: (await store.deployment()).version,
       botToken: "999:fixture-token-never-sent-to-telegram",
     });
@@ -124,7 +124,6 @@ const rootUrl = process.env.TEST_DATABASE_URL;
     );
   test("successful model setup activates without a member and retries audit only once", async () => {
     await bot();
-    await setup.register(admin);
     const d = await store.deployment();
     d.paused = true;
     await store.saveDeployment(store.pool, d);
@@ -158,7 +157,6 @@ const rootUrl = process.env.TEST_DATABASE_URL;
   });
   test("invalid, stale, cross-origin and unauthorized model saves leave the bot inactive", async () => {
     await bot();
-    await setup.register(admin);
     for (const [body, headers, status] of [
       [
         { revision: 0, selection: { ...selection(), model: "missing-model" } },
@@ -179,35 +177,43 @@ const rootUrl = process.env.TEST_DATABASE_URL;
     }
     expect(await setup.autoActivate()).toBe(false);
   });
-  test("a model saved before Telegram activates when webhook registration succeeds", async () => {
+  test("saving the first bot token registers its webhook and activates a ready setup", async () => {
     await setup.saveChatModel(admin, workspaceId, {
       revision: 0,
       selection: selection(),
     });
     expect((await store.deployment()).active).toBe(false);
-    await bot();
-    expect((await store.deployment()).active).toBe(false);
-    await setup.register(admin);
-    expect((await store.deployment()).active).toBe(true);
+    expect(await bot()).toMatchObject({ active: true, webhookReady: true });
+    expect(webhook).toBe(`${origin}/telegram/webhook`);
   });
   test("the polling loop activates when the receiver becomes ready", async () => {
-    await bot();
-    await setup.saveChatModel(admin, workspaceId, {
-      revision: 0,
-      selection: selection(),
-    });
-    expect((await store.deployment()).active).toBe(false);
+    const calls: string[] = [];
     const polling = new SetupService(
       store,
       "ab".repeat(32),
       origin,
       () => ({
         async call<T>(method: string) {
-          return (method === "getUpdates" ? [] : { url: "" }) as T;
+          calls.push(method);
+          return (
+            method === "getMe"
+              ? { id: 999, username: "fixture_bot", is_bot: true }
+              : method === "getUpdates"
+                ? []
+                : { url: "" }
+          ) as T;
         },
       }),
       "polling",
     );
+    const saved = await bot(polling);
+    expect(saved.webhookRegistrationError).toBeUndefined();
+    expect(calls).toEqual(["getMe"]);
+    await polling.saveChatModel(admin, workspaceId, {
+      revision: 0,
+      selection: selection(),
+    });
+    expect((await store.deployment()).active).toBe(false);
     const shutdown = new AbortController();
     const loop = new TelegramPoller(store, polling).run(shutdown.signal);
     try {

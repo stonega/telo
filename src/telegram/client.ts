@@ -184,13 +184,17 @@ export class TelegramClient implements Telegram {
     return body.result;
   }
 }
+export function telegramWebhookUrl(origin: string, workspaceId?: string) {
+  return `${origin}/telegram/webhook${workspaceId ? `/${workspaceId}` : ""}`;
+}
+
 export async function registerWebhook(
   client: Telegram,
   origin: string,
   secret: string,
   workspaceId?: string,
 ) {
-  const url = `${origin}/telegram/webhook${workspaceId ? `/${workspaceId}` : ""}`;
+  const url = telegramWebhookUrl(origin, workspaceId);
   const current = await client.call<{
     url: string;
     allowed_updates?: string[];

@@ -169,6 +169,10 @@ export function SiteDomain({
           certificates and proxy configuration must be set up with your hosting
           provider or on your server.
         </p>
+        <p className="muted">
+          After changing the address, update each bot’s Telegram settings from
+          its workspace Overview under <strong>Manage bot</strong>.
+        </p>
       </section>
       <section
         className="card connected-services"
@@ -202,80 +206,6 @@ export function SiteDomain({
           <p className="notice">
             Changing domains cancels pending GitHub connections.
           </p>
-        </section>
-        <section
-          className="connected-service"
-          aria-labelledby="telegram-service-title"
-        >
-          <h3 id="telegram-service-title">Telegram</h3>
-          <p className="muted">
-            In BotFather, set your bot’s Main Mini App URL to this address.
-          </p>
-          <dl className="service-urls">
-            <ServiceUrl
-              key={site?.origin}
-              label="Mini App URL"
-              value={site ? `${site.origin}/mini` : undefined}
-              loading={!site && !error}
-            />
-          </dl>
-          {!site ? (
-            <p className="muted">
-              {error ? (
-                "Connection details unavailable."
-              ) : (
-                <Skeleton width="24rem" />
-              )}
-            </p>
-          ) : site.telegramTransport === "polling" ? (
-            <p className="muted">
-              Telegram uses polling. No webhook update is needed.
-            </p>
-          ) : (
-            <>
-              <p className="muted">
-                After the HTTPS address is reachable, register Telegram’s
-                webhook at the new address.
-              </p>
-              <dl className="service-urls">
-                <ServiceUrl
-                  key={site.telegramWebhookUrl}
-                  label="Telegram webhook"
-                  value={site.telegramWebhookUrl}
-                  loading={false}
-                />
-              </dl>
-              <p className="muted">
-                Status:{" "}
-                {site.webhookReady ? "Registered" : "Registration required"}
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError("");
-                  try {
-                    await request(
-                      site.telegramWorkspaceId
-                        ? `/api/setup/workspaces/${site.telegramWorkspaceId}/telegram/webhook`
-                        : "/api/setup/webhook",
-                      "POST",
-                      {},
-                    );
-                    setSite(await request<SiteView>(endpoint));
-                    notify("Telegram webhook registered.");
-                  } catch (error) {
-                    setError((error as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {busy ? "Working…" : "Register Telegram webhook"}
-              </button>
-            </>
-          )}
         </section>
       </section>
       {editing && site && (

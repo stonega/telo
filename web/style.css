@@ -3865,10 +3865,6 @@ input.plugin-toggle-input:disabled {
 .connected-service {
   padding-top: 16px;
 }
-.connected-service + .connected-service {
-  margin-top: 20px;
-  border-top: 1px solid var(--ui-border);
-}
 .connected-service h3,
 .connected-service > :last-child {
   margin: 0;
@@ -3881,6 +3877,17 @@ input.plugin-toggle-input:disabled {
 }
 .group-link-details > .service-urls {
   margin: 0;
+}
+.telegram-bot-settings {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.telegram-bot-settings > :is(p, .field, .service-urls) {
+  margin: 0;
+}
+.telegram-bot-settings > button {
+  justify-self: start;
 }
 .service-url {
   padding: 12px 16px;

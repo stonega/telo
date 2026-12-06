@@ -67,9 +67,11 @@ and direct `/setup` links remain available.
 Each additional workspace requires its own bot from BotFather. The Telegram step
 verifies the token with `getMe`, rejects identities already assigned elsewhere
 and shows the saved username when setup resumes. **Overview → Manage bot** rotates
-the selected bot’s token. In polling mode the worker discovers configured bots
-and keeps a cursor for each identity. In webhook mode select the workspace and
-register its URL in **Site domain**. Each dedicated bot uses a distinct secret
+the selected bot’s token and shows its Mini App URL. In webhook mode, saving
+the token attempts registration and retains it if that attempt fails. Retry in
+Setup or **Manage bot** without entering the token again. In polling mode the
+worker discovers configured bots and keeps a cursor for each identity. Each
+dedicated webhook uses a distinct secret
 and `/telegram/webhook/<workspace-id>`. The original bot keeps `/telegram/webhook`
 and serves workspaces created before the database upgrade.
 Bot and model credentials are write-only and encrypted
@@ -131,7 +133,7 @@ call. Stop its previous deployment and deliberately remove that webhook via Tele
 `deleteWebhook` method with `drop_pending_updates=false` before switching. Stop any
 other application polling the same token. Return to webhook mode by stopping the
 polling worker, setting `TELEGRAM_TRANSPORT=webhook`, restarting app/worker, and explicitly
-registering each bot’s public HTTPS webhook under **Site domain**.
+registering each bot’s public HTTPS webhook under **Overview → Manage bot**.
 
 The worker polls each bot independently with a PostgreSQL session advisory lock per bot. It persists
 the next update offset only after the existing transactional ingress accepts the
@@ -165,10 +167,11 @@ Webhook remains the default transport; polling starts only when explicitly confi
 
 1. Configure an HTTPS reverse proxy and set `PUBLIC_ORIGIN` to its exact origin,
    without a trailing slash. Restart the app and worker after origin changes.
-2. Enter a dedicated BotFather token in Setup. Save calls `getMe` and shows its identity.
-3. Click **Register Telegram webhook** under **Site domain** in the admin panel. This reconciles `getWebhookInfo` and
-   `setWebhook` without dropping pending updates. Only verification/control interactions
-   work until activation. Alternatively, explicitly run
+2. Enter a dedicated BotFather token in Setup. Save calls `getMe` to verify its
+   identity and registers the webhook without dropping pending updates.
+3. If registration fails, retry in Setup or **Overview → Manage bot** after
+   HTTPS is reachable. Only verification/control interactions work until
+   activation. Alternatively, explicitly run
    `REGISTER_STAGING_WEBHOOK=yes bun run register:webhook` with host configuration.
    For a dedicated workspace bot, set `TELEGRAM_WORKSPACE_ID` to its workspace UUID.
 4. Configure the OpenAI-compatible model base URL, API key, model ID and thinking

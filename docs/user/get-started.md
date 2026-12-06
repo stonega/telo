@@ -83,7 +83,10 @@ ssh -L 3000:127.0.0.1:3000 YOUR_USER@YOUR_SERVER
 When adding a workspace, create a bot in [BotFather](https://t.me/BotFather)
 with `/newbot`. Paste its token into that workspace’s Telegram step, check the
 @username and continue to GitHub. Members can then message that bot directly.
-To rotate its token, open **Overview → Manage bot** in the same workspace.
+Saving the token in webhook mode also attempts to register that bot’s webhook.
+If registration fails, retry in Setup or **Overview → Manage bot** without
+entering the token again. **Manage bot** also shows the Mini App URL and lets
+you rotate the token. Polling needs no webhook.
 Workspaces created before dedicated bots were introduced retain their original bot.
 
 向导支持中断后继续。GitHub 连接可按 [GitHub 指南](github.md) 完成；首次聊天不依赖源码索引或 Codex 执行环境。如果尚未激活，在 Setup 检查缺少的条件，并确认 Skills 中有已启用的已发布技能。
