@@ -554,6 +554,7 @@ a:focus-visible {
   min-height: 100vh;
 }
 aside {
+  --sidebar-row-inline-padding: 13px;
   padding: 28px 16px 8px;
   background: var(--ui-surface);
   color: var(--ui-text);
@@ -583,7 +584,7 @@ aside {
   filter: drop-shadow(0 3px 8px rgb(242 114 66 / 0.28));
 }
 .workspace-picker {
-  margin: 26px 8px 16px;
+  margin-block: 26px 16px;
 }
 .workspace-picker-control {
   position: relative;
@@ -628,6 +629,9 @@ aside {
 }
 .dropdown-trigger[aria-expanded="true"]::after {
   transform: translateY(2px) rotate(225deg);
+}
+.workspace-picker-trigger {
+  padding-inline: calc(var(--sidebar-row-inline-padding) - 1px);
 }
 .workspace-picker-menu,
 .dropdown-menu {
@@ -723,6 +727,7 @@ nav a.active:hover {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-inline: var(--sidebar-row-inline-padding);
 }
 .sidebar-link-icon {
   flex: none;
@@ -2920,7 +2925,7 @@ aside .field > span {
     font-size: 22px;
   }
   .workspace-picker {
-    margin: 15px 0;
+    margin-block: 15px;
   }
   nav {
     flex-direction: row;
@@ -3043,6 +3048,7 @@ aside .field > span {
     min-height: 0;
   }
   .navigation-sheet aside {
+    --sidebar-row-inline-padding: 12px;
     width: 100%;
     padding: 0;
     border: 0;

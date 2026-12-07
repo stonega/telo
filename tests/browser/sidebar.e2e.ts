@@ -269,6 +269,46 @@ for (const width of [1280, 390]) {
   });
 
   for (const colorScheme of ["light", "dark"] as const) {
+    test(`workspace selector aligns with sidebar links at ${width}px in ${colorScheme} mode`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await fixture(page);
+      await page.goto("/admin/workspaces/one/operations");
+      if (width === 390)
+        await page.getByRole("button", { name: "Open navigation" }).click();
+
+      const sidebar = page.locator("aside");
+      const nav = sidebar.getByRole("navigation", { name: "Sidebar" });
+      const overview = nav.getByRole("link", { name: "Overview", exact: true });
+      const picker = sidebar.getByRole("button", {
+        name: "Workspace",
+        exact: true,
+      });
+      await expect(picker).toBeVisible();
+      const row = await overview.boundingBox();
+      const edges = { x: row?.x, width: row?.width };
+      expect(await picker.boundingBox()).toMatchObject(edges);
+      expect((await picker.getByText("Main workspace").boundingBox())?.x).toBe(
+        (await overview.locator("svg").boundingBox())?.x,
+      );
+      await sidebar.screenshot({
+        path: info.outputPath("selector-closed.png"),
+      });
+
+      await picker.click();
+      const menu = sidebar.getByRole("menu", { name: "Workspaces" });
+      await expect(
+        menu.getByRole("menuitemradio", { name: "Main workspace" }),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(await menu.boundingBox()).toMatchObject(edges);
+      await sidebar.screenshot({ path: info.outputPath("selector-open.png") });
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(picker).toBeFocused();
+    });
+
     test(`sidebar icons stay aligned with readable links at ${width}px in ${colorScheme} mode`, async ({
       page,
     }, info) => {

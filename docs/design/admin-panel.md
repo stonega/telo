@@ -400,8 +400,10 @@ require an operator-entered USD exchange rate (USD per one currency unit). Saved
 prices show their currency code and rate; switching currency retains entered prices
 and clears the prior rate. Catalog prices and budget/usage accounting stay in USD.
 The sidebar selector shows the selected workspace without a separate visible
-label. It uses a panel-styled menu with a selected state and the operator-only
-New workspace action, which opens the setup wizard with a blank workspace form.
+label. The trigger and dropdown match the width of the sidebar links, and the
+trigger text aligns with their icons. The menu shows a selected state and an
+operator-only New workspace action, which opens the setup wizard with a blank
+workspace form.
 Operators find Operations and Runtime logs immediately above Settings. The
 bottom account row opens a popup with a profile summary and, for operators,
 the **GLOBAL** links to Model settings, Site domain and incomplete Setup.

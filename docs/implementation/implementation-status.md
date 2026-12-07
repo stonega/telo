@@ -5,6 +5,24 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Workspace selector alignment (2026-12-07)
+
+The sidebar workspace trigger and its menu share the navigation rows' left
+and right edges. The trigger text aligns with the sidebar icons. This does
+not change form dropdowns, workspace switching, or permissions.
+
+Compared the working tree with `701f92b`, which records the verified
+`e65aa47` deployment. The four new alignment checks failed before the CSS
+change and passed afterward. The sidebar, setup navigation, self-check, Site
+domain and workspace deletion suites passed 43 selected cases, covering the
+sidebar and workspace switching, setup and deletion. Open and closed states
+were inspected at 1280px and 390px in light and dark mode. The two known setup
+progress retry failures noted below were excluded. No previous passes were
+counted. The full browser suite and deployment were not run.
+
+Lint, type checking, build and the offline runtime contract passed. Bun tests
+with disposable PostgreSQL passed 1,982 cases with nine optional skips.
+
 ## Sidebar icons and account popup (2026-12-07)
 
 Sidebar links use distinct outline icons beside their labels. The compact

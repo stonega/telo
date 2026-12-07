@@ -1823,8 +1823,10 @@ when implementing or reviewing a change.
 - **Preference:** Use a styled, accessible dropdown in the admin sidebar for
   switching workspaces. Show the selected workspace in the trigger without a
   separate visible Workspace label, retain the trigger's accessible name, and
-  show a clear selected state in the menu. Keep New as its final action and
-  support keyboard and outside-click dismissal.
+  show a clear selected state in the menu. Align the trigger and its menu to the
+  full width of the sidebar navigation rows, with the trigger text aligned to
+  the links' icon column. Keep New as its final action and support keyboard and
+  outside-click dismissal.
 - **Scope:** Signed-in admin sidebar workspace selector, on desktop and mobile.
 - **Source:** 2026-09-28 — user shared the native workspace select menu and asked
   to use Telo's own dropdown.
@@ -1834,6 +1836,9 @@ when implementing or reviewing a change.
   divider when there are no workspace rows to separate from New.
 - **Source update:** 2026-12-07 — user requested removing the Workspace label
   above the sidebar selector. This does not affect labels in setup or editors.
+- **Source update:** 2026-12-07 — user requested a full-width sidebar selector
+  with the same horizontal padding as the menu items. Form dropdowns elsewhere
+  retain their own layout.
 - **Exceptions:** The earlier allowance for native form selectors is superseded
   by the 2026-10-06 shared dropdown preference above.
 
