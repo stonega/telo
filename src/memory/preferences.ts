@@ -109,11 +109,14 @@ export function authorizePreferenceMutation(
 export function readablePreferences(w: Workspace, r: Run) {
   const scope = memoryScope(w, r);
   if (!scope || !eligible(w, r.actor) || !scopeActive(w, scope)) return [];
+  const key = scopeKey(scope);
+  const candidates = (w.memory?.preferences ?? []).filter(
+    (p) => p.status !== "superseded" && scopeKey(p.scope) === key,
+  );
+  if (!candidates.length) return [];
   const sources = scopeSources(w, scope, Date.now(), r.actor);
-  return (w.memory?.preferences ?? []).filter(
+  return candidates.filter(
     (p) =>
-      p.status !== "superseded" &&
-      scopeKey(p.scope) === scopeKey(scope) &&
       validMemory(p, sources) &&
       (!p.applicability.repositoryId ||
         verifiedRepositoryAccess(

@@ -83,8 +83,9 @@ export function queryModelCost(
       const accounted = attemptCost(attempt);
       if (at >= month) monthlyAccountedUsd += accounted;
       if (at < start) continue;
-      const model = models.get(item.model) ?? emptyTotals();
-      models.set(item.model, model);
+      const modelName = attempt.model || item.model;
+      const model = models.get(modelName) ?? emptyTotals();
+      models.set(modelName, model);
       for (const summary of [totals, model]) {
         summary.calls++;
         summary.accountedUsd += accounted;

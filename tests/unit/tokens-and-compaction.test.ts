@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { Type } from "typebox";
 import {
   compactionPlan,
   compactTopic,
@@ -326,4 +328,148 @@ test("buildContext produces native multi-turn user/assistant history with byte-i
   });
   expect(est.totalTokens).toBeGreaterThan(0);
   expect(est.imageTokens).toBe(0);
+});
+
+test("estimateContextTokens and PiRunner count Pi 1.5 SystemMessage toolsAdded and sections", async () => {
+  const largeDescription = "Detailed repository schema documentation. ".repeat(
+    60,
+  );
+  const direct = estimateContextTokens({
+    messages: [
+      {
+        role: "system",
+        content: "Base prompt",
+        sections: { policy: "Always verify tenant boundaries." },
+        toolsAdded: [
+          {
+            name: "query_github_metadata",
+            description: largeDescription,
+            parameters: {
+              type: "object",
+              properties: { repo: { type: "string" } },
+            },
+          },
+        ],
+      },
+      { role: "user", content: "Hello", timestamp: 0 },
+    ],
+  });
+  const withoutTools = estimateContextTokens({
+    messages: [
+      { role: "system", content: "Base prompt" },
+      { role: "user", content: "Hello", timestamp: 0 },
+    ],
+  });
+  expect(direct.totalTokens).toBeGreaterThan(withoutTools.totalTokens + 500);
+
+  const bigTool: AgentTool = {
+    name: "query_github_metadata",
+    label: "Read GitHub",
+    description: largeDescription,
+    executionMode: "parallel",
+    parameters: Type.Object({
+      repository: Type.String({ description: "owner/repo target" }),
+      scope: Type.String({ description: "metadata scope" }),
+    }),
+    execute: async () => ({
+      content: [{ type: "text", text: "ok" }],
+      details: {},
+    }),
+  };
+
+  let estimatedNoTools = 0;
+  let estimatedWithTools = 0;
+  const model = selectedModel("gpt-4.1-mini", {
+    modelPricing: { input: 10, output: 10 },
+    modelLimits: { contextWindow: 128000, maxOutputTokens: 1000 },
+  });
+  const runner = new PiRunner(() => fakeStream("OK"));
+
+  await runner.run({
+    actor: "101",
+    runId: "r-no-tools",
+    model,
+    apiKey: "fake",
+    system: "Be concise.",
+    prompt: "Hi",
+    transcript: [],
+    tools: [],
+    maxTurns: 1,
+    maxOutputTokens: 100,
+    signal: new AbortController().signal,
+    guard: async () => {},
+    reserve: async (_amount, _purpose, meta) => {
+      estimatedNoTools = meta?.estimatedInputTokens ?? 0;
+      return "a1";
+    },
+    checkpoint: async () => {},
+  });
+
+  await runner.run({
+    actor: "101",
+    runId: "r-with-tools",
+    model,
+    apiKey: "fake",
+    system: "Be concise.",
+    prompt: "Hi",
+    transcript: [],
+    tools: [bigTool],
+    maxTurns: 1,
+    maxOutputTokens: 100,
+    signal: new AbortController().signal,
+    guard: async () => {},
+    reserve: async (_amount, _purpose, meta) => {
+      estimatedWithTools = meta?.estimatedInputTokens ?? 0;
+      return "a2";
+    },
+    checkpoint: async () => {},
+  });
+
+  expect(estimatedWithTools).toBeGreaterThan(estimatedNoTools + 500);
+});
+
+test("buildContext preserves a byte-identical Turn 1 -> Turn 2 cache prefix when memoryContext is attached", () => {
+  const w = workspace();
+  const r1 = createRun(w, "101", "First turn", "101", 10, "gpt-4.1-mini", {
+    botId: "999",
+  });
+  const sharedMemory = {
+    text: "[memory:m1] Prefers concise bullet lists.",
+    entryIds: ["m1"],
+    sourceIds: [r1.sources[0]?.id ?? "999:101:1"],
+    sourceHash: "h1",
+  };
+  r1.memoryContext = structuredClone(sharedMemory);
+  const ctx1 = buildContext(w, r1);
+  expect(ctx1.historyMessages.map((m) => m.role)).toEqual([
+    "user",
+    "assistant",
+  ]);
+  const turn1Ack = ctx1.historyMessages[1];
+  expect(turn1Ack?.role).toBe("assistant");
+  if (turn1Ack?.role === "assistant") {
+    const ackText = turn1Ack.content
+      .filter((c) => c.type === "text")
+      .map((c) => c.text)
+      .join("\n");
+    expect(ackText).toBe("Acknowledged historical reference context.");
+  }
+
+  r1.status = "succeeded";
+  r1.result = "Sure, using concise bullets.";
+  recordThreadAnswer(w, r1);
+
+  const r2 = createRun(w, "101", "Second turn", "101", 10, "gpt-4.1-mini", {
+    botId: "999",
+  });
+  r2.memoryContext = structuredClone(sharedMemory);
+  const ctx2 = buildContext(w, r2);
+  expect(ctx2.historyMessages.map((m) => m.role)).toEqual([
+    "user",
+    "assistant",
+    "user",
+    "assistant",
+  ]);
+  // Turn 1's memory prefix must match Turn 2's prefix byte for byte!
+  expect(ctx2.historyMessages.slice(0, 2)).toEqual(ctx1.historyMessages);
 });

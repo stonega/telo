@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { z } from "zod";
 import type { Store } from "../db/repositories.ts";
-import { Fault, requireThat } from "../domain.ts";
+import { Fault, type Run, requireThat, type Workspace } from "../domain.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { runAllowed } from "../workspaces/policy.ts";
 import { publicWebUrl, WebReader } from "./service.ts";
@@ -20,6 +20,15 @@ export function webReaderTool(
   guard: () => Promise<void>,
   reader = new WebReader(),
 ): AgentTool {
+  const missingRun = () => new Fault("tool_policy_denied", 403);
+  const mutateRun = <T>(action: (w: Workspace, run: Run) => T | Promise<T>) =>
+    typeof store.mutateRunRow === "function"
+      ? store.mutateRunRow(workspaceId, runId, action, missingRun)
+      : store.change(workspaceId, (w) => {
+          const run = w.runs.find((r) => r.id === runId);
+          requireThat(run, "tool_policy_denied", 403);
+          return action(w, run);
+        });
   return {
     name: "read_web",
     label: "Read web page",
@@ -35,26 +44,9 @@ export function webReaderTool(
       const args = { url: publicWebUrl(parsed.url).href };
       signal?.throwIfAborted();
       await guard();
-      const current = async () =>
-        store.change(workspaceId, (w) => {
-          const run = w.runs.find((r) => r.id === runId);
-          requireThat(
-            run &&
-              run.fence === fence &&
-              run.status === "running" &&
-              runAllowed(w, run),
-            "tool_policy_denied",
-            403,
-          );
-        });
-      await current();
-      const cached = await store.change(workspaceId, (w) => {
-        const run = w.runs.find((r) => r.id === runId);
+      const cached = await mutateRun((w, run) => {
         requireThat(
-          run &&
-            run.fence === fence &&
-            run.status === "running" &&
-            runAllowed(w, run),
+          run.fence === fence && run.status === "running" && runAllowed(w, run),
           "tool_policy_denied",
           403,
         );
@@ -78,11 +70,8 @@ export function webReaderTool(
       if (cached) {
         signal?.throwIfAborted();
         await guard();
-        await current();
         return cached;
       }
-      await guard();
-      await current();
       let value: unknown;
       try {
         value = await reader.read(args.url, signal);
@@ -98,13 +87,9 @@ export function webReaderTool(
         content: [{ type: "text", text: JSON.stringify(value) }],
         details: {},
       };
-      await store.change(workspaceId, (w) => {
-        const run = w.runs.find((r) => r.id === runId);
+      await mutateRun((w, run) => {
         requireThat(
-          run &&
-            run.fence === fence &&
-            run.status === "running" &&
-            runAllowed(w, run),
+          run.fence === fence && run.status === "running" && runAllowed(w, run),
           "tool_policy_denied",
           403,
         );

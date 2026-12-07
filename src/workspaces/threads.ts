@@ -18,6 +18,62 @@ import { obsidianReadAllowed } from "../obsidian/policy.ts";
 import { searchConsoleReadAllowed } from "../search-console/policy.ts";
 import { validMemory } from "./conversation-memory.ts";
 
+export function createRetentionChecker(w: Workspace, now = Date.now()) {
+  const retentionCutoff = now - w.settings.retentionDays * 86400000;
+  const runsById = new Map<string, Run>();
+  let hasBrowserRead = false;
+  let hasCloudflareRead = false;
+  let hasObsidianRead = false;
+  let hasGoogleRead = false;
+  let hasSearchConsoleRead = false;
+  for (const r of w.runs) {
+    runsById.set(r.id, r);
+    if (
+      !hasBrowserRead &&
+      (r.browserRead || r.sources.some((source) => source.browserRead))
+    )
+      hasBrowserRead = true;
+    if (!hasCloudflareRead && r.cloudflareRead) hasCloudflareRead = true;
+    if (!hasObsidianRead && r.obsidianRead) hasObsidianRead = true;
+    if (!hasGoogleRead && r.googleRead) hasGoogleRead = true;
+    if (!hasSearchConsoleRead && r.searchConsoleRead)
+      hasSearchConsoleRead = true;
+  }
+  const originAllowed = new Map<string, boolean>();
+  const checkOrigin = (origin: Run): boolean => {
+    const cached = originAllowed.get(origin.id);
+    if (cached !== undefined) return cached;
+    const ok =
+      (!hasBrowserRead || browserReadAllowed(w, origin)) &&
+      (!hasCloudflareRead || cloudflareReadAllowed(w, origin)) &&
+      (!hasObsidianRead || obsidianReadAllowed(w, origin)) &&
+      (!hasGoogleRead || googleReadAllowed(w, origin)) &&
+      (!hasSearchConsoleRead || searchConsoleReadAllowed(w, origin));
+    originAllowed.set(origin.id, ok);
+    return ok;
+  };
+  return (source: Source): boolean => {
+    if (
+      Date.parse(source.expiresAt) <= now ||
+      Date.parse(source.retentionOriginAt ?? source.at) <= retentionCutoff
+    )
+      return false;
+    if (
+      source.browserRead &&
+      !(
+        source.chatId === source.browserRead.owner &&
+        browserStampAllowed(w, source.browserRead)
+      )
+    )
+      return false;
+    if (source.role === "assistant" && source.runId) {
+      const origin = runsById.get(source.runId);
+      if (origin && !checkOrigin(origin)) return false;
+    }
+    return true;
+  };
+}
+
 export function retainedSource(w: Workspace, source: Source, now = Date.now()) {
   const origin =
     source.role === "assistant" && source.runId
@@ -155,6 +211,10 @@ export function threadSources(w: Workspace, run: Run, now = Date.now()) {
       (r) => !r.followup || r.followup.decision === "reply" || r.id === run.id,
     );
   const order = new Map(predecessors.map((r, index) => [r.id, index]));
+  const pendingSourceIds = run.pendingInputs?.length
+    ? new Set(run.pendingInputs.map((input) => input.sourceId))
+    : undefined;
+  const isRetained = createRetentionChecker(w, now);
   return w.messages
     .filter(
       (m) =>
@@ -162,9 +222,9 @@ export function threadSources(w: Workspace, run: Run, now = Date.now()) {
         m.chatId === run.chatId &&
         m.topicId === run.topicId &&
         !!m.runId &&
-        !run.pendingInputs?.some((input) => input.sourceId === m.id) &&
+        !pendingSourceIds?.has(m.id) &&
         order.has(m.runId) &&
-        retainedSource(w, m, now),
+        isRetained(m),
     )
     .sort(
       (a, b) =>

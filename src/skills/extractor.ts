@@ -611,7 +611,9 @@ Classification rules:
 
 export function parseExtractionJson(raw: string): ExtractionDecision {
   const trimmed = raw.trim();
-  const fenced = trimmed.match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i);
+  const fenced = trimmed.match(
+    /^```(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?```$/i,
+  );
   const candidate = fenced?.[1]?.trim() ?? trimmed;
   return extractionDecisionSchema.parse(JSON.parse(candidate));
 }

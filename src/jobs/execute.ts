@@ -59,6 +59,7 @@ import { commitDiscussions } from "../workspaces/conversation-memory.ts";
 import { audit, runAllowed } from "../workspaces/policy.ts";
 import { confirmRunStopped, deliver } from "../workspaces/service.ts";
 import {
+  hasDiscussionMemory,
   recordThreadAnswer,
   refreshThreadContext,
 } from "../workspaces/threads.ts";
@@ -355,6 +356,9 @@ export class Executor {
             claimed.sources = structuredClone(r.sources);
             claimed.task = r.task;
             claimed.replyTo = r.replyTo;
+            if (message.role === "toolResult") {
+              claimed.tools = structuredClone(r.tools);
+            }
             r.transcript.push(message);
           }
         }
@@ -734,7 +738,8 @@ export class Executor {
           classifying = false;
         }
       }
-      if (!completed && !transcript.length) {
+      if (!completed && !transcript.length && hasDiscussionMemory(claimed)) {
+        const beforeSummaryVersion = claimed.contextSummary?.version;
         compacting = true;
         try {
           Object.assign(
@@ -751,20 +756,22 @@ export class Executor {
         } finally {
           compacting = false;
         }
-        const current = await this.store.read(workspaceId);
-        const refreshedCtx = await taskContext();
-        context = buildContext(
-          current,
-          claimed,
-          refreshedCtx.coding,
-          refreshedCtx.mission,
-        );
-        input.system = context.system;
-        input.historyMessages = context.historyMessages;
-        input.prompt = context.prompt;
-        input.subagentContext = !claimed.workflowId
-          ? buildSubagentContext(context.metadata)
-          : undefined;
+        if (claimed.contextSummary?.version !== beforeSummaryVersion) {
+          const current = await this.store.read(workspaceId);
+          const refreshedCtx = await taskContext();
+          context = buildContext(
+            current,
+            claimed,
+            refreshedCtx.coding,
+            refreshedCtx.mission,
+          );
+          input.system = context.system;
+          input.historyMessages = context.historyMessages;
+          input.prompt = context.prompt;
+          input.subagentContext = !claimed.workflowId
+            ? buildSubagentContext(context.metadata)
+            : undefined;
+        }
       }
       if (!completed && !transcript.length && !claimed.workflowId) {
         const attachments = await loadAttachments(
@@ -946,10 +953,24 @@ export class Executor {
             if (text && !browserWaiting && !missionSilent)
               commitDiscussions(w, r);
             else delete r.discussionUpdates;
-            if (r.widget)
-              validateSources(`${r.widget.caption}\n${r.widget.html}`, r, {
-                allowMissingRecapCitations: true,
-              });
+            if (r.widget) {
+              try {
+                validateSources(`${r.widget.caption}\n${r.widget.html}`, r, {
+                  allowMissingRecapCitations: true,
+                });
+              } catch (error) {
+                delete r.widget;
+                if (
+                  error instanceof Fault &&
+                  (error.code === "invalid_source_citation" ||
+                    error.code === "use_source_ids_not_unverified_links")
+                ) {
+                  if (!sanitizedIssues.includes(error.code))
+                    sanitizedIssues.push(error.code);
+                  audit(w, r.actor, "run.output_sanitized", r.id);
+                }
+              }
+            }
             if (!missionSilent) publishWidget(w, r, deployment.bot?.id);
             let watcherSilent = false;
             if (r.workflowId && r.watcherResult) {

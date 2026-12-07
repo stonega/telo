@@ -9,6 +9,15 @@ export const browserEpoch = (w: Workspace, actor: string) =>
 export function browserPrivateGrants(w: Workspace, run: Run) {
   if (
     !run.browserRead &&
+    !run.handoffRead?.runIds?.length &&
+    !run.sources.some(
+      (source) =>
+        source.browserRead || (source.role === "assistant" && source.runId),
+    )
+  )
+    return [];
+  if (
+    !run.browserRead &&
     !run.sources.some((source) => source.browserRead) &&
     !w.runs.some(
       (origin) =>

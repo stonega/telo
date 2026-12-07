@@ -237,4 +237,16 @@ describe("splitTelegramMarkdown", () => {
     }
     expect(chunks[2]).toContain("… (response truncated)");
   });
+
+  test("defensive fence fallback never duplicates chunks, exceeds maxParts, or leaves unclosed fences", () => {
+    const longOpener = `\`\`\`${"typescript-with-long-meta-".repeat(3)}\n${"x".repeat(200)}\n\`\`\``;
+    const chunks = splitTelegramMarkdown(longOpener, 80, 2);
+    expect(chunks.length).toBeLessThanOrEqual(2);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(80);
+      const fences = chunk.match(/^```/gm) ?? [];
+      expect(fences.length % 2).toBe(0);
+    }
+    expect(chunks.at(-1)).toContain("… (response truncated)");
+  });
 });

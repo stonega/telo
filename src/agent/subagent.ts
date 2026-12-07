@@ -6,7 +6,6 @@ import type { AgentInput, AgentResult } from "./runtime.ts";
 import {
   type ConcurrencyLimiter,
   isSubagentSafeTool,
-  wrapToolWithConcurrencyLimit,
 } from "./tool-metadata.ts";
 
 export const RESEARCH_SUBAGENT_TOOL = "delegate_research";
@@ -54,6 +53,7 @@ export interface ResearchSubagentContext {
   availableTools: AgentTool[];
   runSubagent: (input: AgentInput) => Promise<AgentResult>;
   limiter: ConcurrencyLimiter;
+  onFatalError?: (code: string) => void;
 }
 
 const FATAL_SUBAGENT_CODES = new Set([
@@ -75,14 +75,12 @@ const FATAL_SUBAGENT_CODES = new Set([
 export function createResearchSubagentTool(
   ctx: ResearchSubagentContext,
 ): AgentTool {
-  const safeTools = ctx.availableTools
-    .filter(
-      (tool) =>
-        tool.name !== RESEARCH_SUBAGENT_TOOL &&
-        tool.executionMode === "parallel" &&
-        isSubagentSafeTool(tool.name),
-    )
-    .map((tool) => wrapToolWithConcurrencyLimit(tool, ctx.limiter));
+  const baseSafeTools = ctx.availableTools.filter(
+    (tool) =>
+      tool.name !== RESEARCH_SUBAGENT_TOOL &&
+      tool.executionMode === "parallel" &&
+      isSubagentSafeTool(tool.name),
+  );
 
   return {
     name: RESEARCH_SUBAGENT_TOOL,
@@ -97,9 +95,10 @@ export function createResearchSubagentTool(
       signal,
     ): Promise<AgentToolResult<unknown>> => {
       const execute = async (): Promise<AgentToolResult<unknown>> => {
+        const batchAbort = new AbortController();
         const effectiveSignal = signal
-          ? AbortSignal.any([ctx.parentInput.signal, signal])
-          : ctx.parentInput.signal;
+          ? AbortSignal.any([ctx.parentInput.signal, signal, batchAbort.signal])
+          : AbortSignal.any([ctx.parentInput.signal, batchAbort.signal]);
         effectiveSignal.throwIfAborted();
         await ctx.parentInput.guard();
         const parsed = rawArgs as { tasks?: ResearchTaskRequest[] };
@@ -118,9 +117,21 @@ export function createResearchSubagentTool(
         }));
 
         const results: ResearchTaskOutcome[] = await Promise.all(
-          tasks.map(async (task): Promise<ResearchTaskOutcome> => {
+          tasks.map(async (task, idx): Promise<ResearchTaskOutcome> => {
             effectiveSignal.throwIfAborted();
             await ctx.parentInput.guard();
+            // Scope subagent tool call IDs per subtask so provider-reused IDs (e.g. call_0)
+            // never collide in run.tools across parent turns or concurrent sibling subagents.
+            const scopedTools: AgentTool[] = baseSafeTools.map((tool) => ({
+              ...tool,
+              execute: (subCallId, args, toolSignal, onUpdate) =>
+                tool.execute(
+                  `${callId}:sub:${idx}:${subCallId}`,
+                  args,
+                  toolSignal,
+                  onUpdate,
+                ),
+            }));
             const subInput: AgentInput = {
               purpose: "research_subagent",
               workspaceId: ctx.parentInput.workspaceId,
@@ -137,11 +148,12 @@ export function createResearchSubagentTool(
                 ...(ctx.parentInput.subagentContext
                   ? { context: ctx.parentInput.subagentContext }
                   : {}),
-                availableTools: safeTools.map((t) => t.name),
+                availableTools: scopedTools.map((t) => t.name),
                 note: "Read-only research pass. Return verified findings with exact provenance and explicit unknowns.",
               }),
               transcript: [],
-              tools: safeTools,
+              tools: scopedTools,
+              parallelToolConcurrency: ctx.parentInput.parallelToolConcurrency,
               maxTurns: MAX_RESEARCH_TURNS,
               maxTools: MAX_RESEARCH_TOOLS,
               remainingBudget: ctx.parentInput.remainingBudget,
@@ -178,6 +190,12 @@ export function createResearchSubagentTool(
                 effectiveSignal.aborted ||
                 (error instanceof Fault && FATAL_SUBAGENT_CODES.has(error.code))
               ) {
+                const code =
+                  error instanceof Fault && FATAL_SUBAGENT_CODES.has(error.code)
+                    ? error.code
+                    : "cancelled";
+                ctx.onFatalError?.(code);
+                batchAbort.abort(error);
                 throw error;
               }
               return {

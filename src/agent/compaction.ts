@@ -12,7 +12,10 @@ import {
   validMemory,
 } from "../workspaces/conversation-memory.ts";
 import { runAllowed } from "../workspaces/policy.ts";
-import { hasDiscussionMemory, retainedSource } from "../workspaces/threads.ts";
+import {
+  createRetentionChecker,
+  hasDiscussionMemory,
+} from "../workspaces/threads.ts";
 import { buildContext } from "./context.ts";
 import type { AgentInput, AgentRunner } from "./runtime.ts";
 import {
@@ -163,10 +166,11 @@ export async function compactTopic(
         if (!plan) return { run: structuredClone(r) };
         r.compaction = plan;
       }
+      const isRetained = createRetentionChecker(w);
       requireThat(
         validMemory(
           r.compaction.summary,
-          w.messages.filter((s) => retainedSource(w, s)),
+          w.messages.filter((s) => isRetained(s)),
         ),
         "compaction_sources_changed",
         409,
@@ -261,10 +265,11 @@ export async function compactTopic(
         "run_revoked",
         409,
       );
+      const isRetained = createRetentionChecker(w);
       requireThat(
         validMemory(
           plan.summary,
-          w.messages.filter((s) => retainedSource(w, s)),
+          w.messages.filter((s) => isRetained(s)),
         ),
         "compaction_sources_changed",
         409,

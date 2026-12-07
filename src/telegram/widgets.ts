@@ -1,6 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { Type } from "typebox";
 import { z } from "zod";
+import { validateSources } from "../agent/context.ts";
 import {
   type Delivery,
   type Run,
@@ -93,6 +94,9 @@ export function authorizeWidget(
       deflateSync(parsed.html, { level: 9 }).byteLength <= 4096,
     "widget_too_large",
   );
+  validateSources(`${parsed.caption}\n${parsed.html}`, r, {
+    allowMissingRecapCitations: true,
+  });
   return parsed;
 }
 export function stageWidget(

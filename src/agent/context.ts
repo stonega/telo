@@ -98,8 +98,9 @@ function buildHistoryMessages(
       timestamp: 0,
     };
     messages.push(refMsg);
-    // Keep strict user/assistant alternation when the first prior source is also a user turn.
-    if (priorSources.length > 0 && priorSources[0]?.role !== "assistant") {
+    // Keep strict user/assistant alternation AND a byte-identical Turn 1 -> Turn 2
+    // prompt-cache prefix whenever history does not start directly on an assistant turn.
+    if (priorSources[0]?.role !== "assistant") {
       messages.push(
         historyAssistantMessage(
           "Acknowledged historical reference context.",

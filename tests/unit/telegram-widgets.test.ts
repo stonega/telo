@@ -690,3 +690,26 @@ test("private Browser widget contents are encrypted with runs and deliveries and
   expect(w.deliveries[0]?.widget).toBeUndefined();
   expect(w.deliveries[0]?.state).toBe("cancelled");
 });
+
+test("authorizeWidget eagerly rejects forged citations and unverified Telegram links", () => {
+  const { w, r } = fixture();
+  const validSourceId = r.sources[0]?.id ?? "999:101:42";
+  expect(() =>
+    authorizeWidget(w, r, {
+      ...args,
+      caption: `See [source:${validSourceId}]`,
+    }),
+  ).not.toThrow();
+  expect(() =>
+    authorizeWidget(w, r, {
+      ...args,
+      caption: "See [source:forged-id]",
+    }),
+  ).toThrow("invalid_source_citation");
+  expect(() =>
+    authorizeWidget(w, r, {
+      ...args,
+      html: `${args.html}<a href="https://t.me/unverified/123">link</a>`,
+    }),
+  ).toThrow("use_source_ids_not_unverified_links");
+});

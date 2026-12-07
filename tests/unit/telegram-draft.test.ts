@@ -210,3 +210,34 @@ test("rich drafts preserve safe nested styles and literal code without loading m
   expect(json).toContain("</b>");
   expect(rich.skip_entity_detection).toBe(true);
 });
+
+test("long streaming drafts avoid slicing mid-URL at the chunk limit so verified links keep streaming", async () => {
+  const calls: { method: string; params: Record<string, unknown> }[] = [];
+  const client: Telegram = {
+    async call<T>(method: string, params = {}) {
+      calls.push({ method, params });
+      return true as T;
+    },
+  };
+  const verifiedUrl = "https://t.me/telo_news/424242";
+  const draft = new TelegramDraft(
+    { chatId: "101", topicId: 0, draftId: 777 },
+    async () => client,
+    async () => {},
+    (text) => {
+      for (const match of text.matchAll(/https:\/\/t\.me\/\S+/gi)) {
+        if (match[0] !== verifiedUrl)
+          throw new Fault("use_source_ids_not_unverified_links");
+      }
+    },
+    new AbortController().signal,
+    () => 0,
+  );
+  // Place verifiedUrl so it straddles the 3800-char chunk boundary.
+  const longText = `${"a".repeat(3790)} ${verifiedUrl} trailing words`;
+  await draft.update(longText);
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(calls[0]?.params.rich_message)).not.toContain(
+    "https://t.me/telo_ne",
+  );
+});
