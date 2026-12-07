@@ -5,6 +5,35 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## GitHub automation and sidebar updates deployed (2026-12-07)
+
+The Kiri stack at `dev.stonegate.me` verified bundle `1796632657392-17352734`
+at 08:40:59 UTC, replacing `1796628406267-52761905`. The deployed `origin/main`
+source was `8b9ba8335736cd6fcd1eddef11dc5a8124d1931c`, tree
+`76d7f02c7604559fd295ab1ad36d477b4d3f6446`. The application image was
+`sha256:20c0139eaac3ea3fd5f8b60ae8f82f1d76a22df06197bfb0a20f52d0316b6bc5`.
+The protected bundle records the four image pins and the source and asset
+manifests. No stable release or version bump was made.
+
+The comparison against deployed `e65aa47` covered the sidebar and account
+changes and the GitHub automation links moved out of Plugins. On the clean
+candidate with Bun 1.3.14 and Node 24.21.0, lint, types, build, the offline
+runtime contract and Compose config passed. Bun reported 1,982 passes and nine
+optional skips. The selected sidebar, account, mobile sign-out, setup, Site
+domain, catalog, Settings, GitHub App, notification, review, repository and
+package browser cases reported 91 passes. The two setup-status retry failures
+reproduced on the exact deployed baseline at 1280px and 390px. No earlier
+passes were counted and the remaining browser suite was not run.
+
+The exact images passed offline app and Code Truth probes, runner checks,
+disposable Compose readiness, a migration rerun and backup/restore. Cutover
+verified the protected pre-release PostgreSQL backup and preserved configuration,
+mounts and the PostgreSQL container. All five live services were healthy, the
+host updater resumed, and both writers matched all 69 tested web assets.
+Public health, repeated readiness and the hashes of admin HTML, JS, CSS and
+all 61 chunks matched the verified build. The separate GitHub Verify run was
+pending at cutover. [Verify run 47782096040](https://github.com/stonega/telo/actions/runs/47782096040)
+
 ## Full-width sidebar account divider (2026-12-07)
 
 The divider above the account row reaches both sidebar edges on desktop and in
