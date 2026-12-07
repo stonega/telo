@@ -23,8 +23,32 @@ Two existing setup progress retry cases also failed in the initial run, as
 on the earlier clean baseline. No unrelated browser suites were rerun.
 
 Lint, type checking, build and the offline runtime contract passed. Bun tests
-with disposable PostgreSQL passed 1,948 cases with nine optional skips. This
-is a local candidate, not a full browser run or a deployment.
+with disposable PostgreSQL passed 1,948 cases with nine optional skips. That
+initial validation was local and did not include a full browser run.
+
+The direct VPS rollout verified bundle `1796628406267-52761905` at 07:33:44 UTC,
+replacing `1796625239117-33316474` on the Kiri stack at `dev.stonegate.me`.
+It deployed `e65aa471dd0342567b831acb9c608bba90d7750a` (tree
+`e3e71243af77f310b9cb944fda6df1dec83ce201`) from `origin/main`. The application
+image was `sha256:84abb0ed55d4d9d6bdc4b62d63b76f024360682f128a8b8c8a02c3bfb0e3bd8c`.
+
+The release comparison against deployed `6668690` included the Overview and
+Settings moves as well as the sidebar. With Bun 1.3.14 and Node 24.21.0, lint,
+types, build and runtime checks passed. The PostgreSQL suite had 1,947 initial
+passes and nine optional skips. All ten native-runtime cases passed in isolation,
+recovering the one initial timeout. Across the browser runs, 164 distinct cases
+passed. A separate database gave all 17 admin cases a clean pass after the wider
+run picked up another suite's workspace fixture. The eight remaining sign-in,
+session expiry and setup progress failures also reproduced on clean `6668690`.
+
+The four exact images passed offline startup and Code Truth probes, disposable
+Compose readiness, a migration rerun and backup/restore. The cutover verified
+the protected pre-release database backup and preserved configuration, mounts
+and the PostgreSQL container. All five services were healthy, both writers
+matched the 69 browser-tested assets and the host updater resumed. Public
+health and repeated readiness passed. The served admin HTML, JS, CSS and
+all 61 chunks matched the tested build. [Verify run 47771659953](https://github.com/stonega/telo/actions/runs/47771659953)
+was pending at handoff. No stable release or version bump was made.
 
 ## Workspace Settings categories (2026-12-07)
 
