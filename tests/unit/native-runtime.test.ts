@@ -1,8 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmod,
+  copyFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -37,6 +38,22 @@ const nativeHost = {
   getuid: () => 1000,
   exists: () => false,
 };
+let builtPhaseDir = "";
+let builtPhasePath = "";
+beforeAll(async () => {
+  builtPhaseDir = await mkdtemp(join(tmpdir(), "telo-native-phase-"));
+  const build = await Bun.build({
+    entrypoints: ["src/coding/local/native-phase.ts"],
+    target: "node",
+    outdir: builtPhaseDir,
+    naming: "phase.mjs",
+  });
+  expect(build.success).toBe(true);
+  builtPhasePath = join(builtPhaseDir, "phase.mjs");
+});
+afterAll(async () => {
+  if (builtPhaseDir) await rm(builtPhaseDir, { recursive: true, force: true });
+});
 afterEach(async () => {
   for (const s of supervisors.splice(0)) await s.sweep().catch(() => {});
   for (const dir of dirs.splice(0))
@@ -48,13 +65,7 @@ async function fixture(hang = false) {
   const phase = join(dir, "phase.mjs"),
     job = join(dir, "job.mjs"),
     binary = join(dir, "codex");
-  const build = await Bun.build({
-    entrypoints: ["src/coding/local/native-phase.ts"],
-    target: "node",
-    outdir: dir,
-    naming: "phase.mjs",
-  });
-  expect(build.success).toBe(true);
+  await copyFile(builtPhasePath, phase);
   await writeFile(binary, "#!/bin/sh\nprintf 'codex-cli 0.155.1\\n'\n");
   await chmod(binary, 0o700);
   await writeFile(

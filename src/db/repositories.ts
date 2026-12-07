@@ -536,6 +536,42 @@ export class Store {
     if (!row) throw new Fault("not_found", 404);
     return row.data;
   }
+  /** Settings and control records for all (or one operator's) workspaces in a single query. */
+  async allCore(operatorId?: string): Promise<WorkspaceCore[]> {
+    const res = operatorId
+      ? await this.pool.query<{ data: WorkspaceCore }>(
+          "SELECT data - ARRAY['messages','runs','deliveries','audit'] AS data FROM workspaces WHERE operator_id=$1 ORDER BY id",
+          [operatorId],
+        )
+      : await this.pool.query<{ data: WorkspaceCore }>(
+          "SELECT data - ARRAY['messages','runs','deliveries','audit'] AS data FROM workspaces ORDER BY id",
+        );
+    return res.rows.map((r) => r.data);
+  }
+  /**
+   * Lock-free, lightweight workspace read with run summaries (strips heavy transcripts/tools
+   * and omits messages, deliveries, and audit logs). Never used as a mutation snapshot.
+   */
+  async readWithLightRuns(id: string): Promise<Workspace> {
+    const row = (
+      await this.pool.query("SELECT data FROM workspaces WHERE id=$1", [id])
+    ).rows[0];
+    if (!row) throw new Fault("not_found", 404);
+    const raw = row.data as Record<string, unknown>;
+    const runs = Array.isArray(raw.runs)
+      ? []
+      : (
+          await this.pool.query<{ data: Run }>(
+            "SELECT data - 'transcript' - 'tools' AS data FROM workspace_runs WHERE workspace_id=$1 ORDER BY seq",
+            [id],
+          )
+        ).rows.map((x) => ({
+          ...x.data,
+          transcript: x.data.transcript ?? [],
+          tools: x.data.tools ?? {},
+        }));
+    return hydrateReadOnlyWorkspace(raw, [], runs, this.privateStateKey);
+  }
   async read(
     id: string,
     sql: Sql = this.pool,
@@ -819,19 +855,43 @@ export class Store {
     );
     const insertedRuns: string[] = [];
     const insertedDeliveries: string[] = [];
-    for (const [kind, records] of [
-      ["run", newlyQueuedRuns],
-      ["delivery", newlyPendingDeliveries],
-    ] as const) {
-      for (const record of records) {
-        const res = await sql.query(
-          "INSERT INTO outbox(id,kind,workspace_id,target_id) VALUES($1,$2,$3,$4) ON CONFLICT(kind,workspace_id,target_id) DO NOTHING",
-          [randomUUID(), kind, workspace.id, record.id],
-        );
-        if ((res.rowCount ?? 0) > 0) {
-          if (kind === "run") insertedRuns.push(record.id);
-          else insertedDeliveries.push(record.id);
-        }
+    const outboxEntries: Array<{
+      id: string;
+      kind: "run" | "delivery";
+      targetId: string;
+    }> = [];
+    for (const record of newlyQueuedRuns)
+      outboxEntries.push({
+        id: randomUUID(),
+        kind: "run",
+        targetId: record.id,
+      });
+    for (const record of newlyPendingDeliveries)
+      outboxEntries.push({
+        id: randomUUID(),
+        kind: "delivery",
+        targetId: record.id,
+      });
+    if (outboxEntries.length > 0) {
+      const res = await sql.query<{
+        kind: "run" | "delivery";
+        target_id: string;
+      }>(
+        `INSERT INTO outbox(id, kind, workspace_id, target_id)
+         SELECT u.id, u.kind, $4::uuid, u.target_id
+         FROM UNNEST($1::uuid[], $2::text[], $3::text[]) AS u(id, kind, target_id)
+         ON CONFLICT(kind, workspace_id, target_id) DO NOTHING
+         RETURNING kind, target_id`,
+        [
+          outboxEntries.map((e) => e.id),
+          outboxEntries.map((e) => e.kind),
+          outboxEntries.map((e) => e.targetId),
+          workspace.id,
+        ],
+      );
+      for (const row of res.rows) {
+        if (row.kind === "run") insertedRuns.push(row.target_id);
+        else insertedDeliveries.push(row.target_id);
       }
     }
     if (insertedRuns.length > 0 || insertedDeliveries.length > 0) {

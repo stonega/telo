@@ -42,6 +42,17 @@ export interface PluginSettings {
 }
 export interface PluginPage {
   packageCatalog?: import("../plugins/package-config.ts").PackageCatalog;
+  builtIns?: {
+    google?: boolean;
+    codeTruth?: boolean;
+    codex?: boolean;
+    antigravity?: boolean;
+    reviewBot?: boolean;
+    cloudflare?: boolean;
+    obsidian?: boolean;
+    browser?: boolean;
+    nowledgeMem?: boolean;
+  };
   revision: number;
   source: "panel" | "manifest" | "empty";
   notice?: string;

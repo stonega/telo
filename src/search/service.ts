@@ -151,11 +151,14 @@ export class SearchProviders {
       chatRevision: w.chatModel?.revision ?? 0,
     };
   }
-  async current(pin: SearchPin) {
+  async current(
+    pin: SearchPin,
+    deployment?: Awaited<ReturnType<Store["deployment"]>>,
+  ) {
     const p =
       pin.id === DUCKDUCKGO_PRESET_ID
         ? this.preset(pin.operatorId)
-        : (await this.store.deployment()).searchProviders?.find(
+        : (deployment ?? (await this.store.deployment())).searchProviders?.find(
             (p) => p.id === pin.id && p.operatorId === pin.operatorId,
           );
     requireThat(

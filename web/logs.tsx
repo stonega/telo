@@ -85,10 +85,9 @@ export function RuntimeLogs({
   }, [request, query, revision]);
   useEffect(() => {
     if (!refreshInterval || before || loading) return;
-    const timer = setInterval(
-      () => setRevision((value) => value + 1),
-      refreshInterval,
-    );
+    const timer = setInterval(() => {
+      if (!document.hidden) setRevision((value) => value + 1);
+    }, refreshInterval);
     return () => clearInterval(timer);
   }, [refreshInterval, before, loading]);
   const page = result?.query === query ? result.page : undefined;

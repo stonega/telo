@@ -142,36 +142,51 @@ export function operatorRoutes(deps: AdminRouteDeps) {
   app.get("/api/admin/operator/runs/:run", async (c) => {
     operator(c.get("session").admin);
     const id = validId(c.req.param("run"));
-    for (const w of await store.all()) {
-      const r = w.runs.find((r) => r.id === id);
-      if (r)
-        return c.json({
-          runId: r.id,
-          workspaceId: w.id,
-          status: r.status,
-          error: r.error,
-          at: r.at,
-          finishedAt: r.finishedAt,
-          model: r.model,
-          settingsVersion: r.settingsVersion,
-          workflowVersion: r.workflowVersion,
-          attempts: r.attempts.map((a) => ({
-            id: a.id,
-            status: a.status,
-            reserved: a.reserved,
-            actual: a.actual,
-          })),
-          deliveries: w.deliveries
-            .filter((d) => d.runId === id || d.cancellationRunId === id)
-            .map((d) => ({ id: d.id, state: d.state, remoteId: d.remoteId })),
-        });
+    const runRow = (
+      await store.pool.query<{
+        workspace_id: string;
+        data: import("../../domain.ts").Run;
+      }>("SELECT workspace_id, data FROM workspace_runs WHERE id=$1 LIMIT 1", [
+        id,
+      ])
+    ).rows[0];
+    if (runRow) {
+      const r = runRow.data;
+      const deliveries = (
+        await store.pool.query<{ data: import("../../domain.ts").Delivery }>(
+          "SELECT data FROM workspace_deliveries WHERE workspace_id=$1 AND (run_id=$2 OR data->>'cancellationRunId'=$2) ORDER BY seq",
+          [runRow.workspace_id, id],
+        )
+      ).rows.map((row) => ({
+        id: row.data.id,
+        state: row.data.state,
+        remoteId: row.data.remoteId,
+      }));
+      return c.json({
+        runId: r.id,
+        workspaceId: runRow.workspace_id,
+        status: r.status,
+        error: r.error,
+        at: r.at,
+        finishedAt: r.finishedAt,
+        model: r.model,
+        settingsVersion: r.settingsVersion,
+        workflowVersion: r.workflowVersion,
+        attempts: r.attempts.map((a) => ({
+          id: a.id,
+          status: a.status,
+          reserved: a.reserved,
+          actual: a.actual,
+        })),
+        deliveries,
+      });
     }
     return c.json({ error: "not_found" }, 404);
   });
   app.get("/api/admin/workspaces", async (c) => {
     const admin = c.get("session").admin;
     return c.json(
-      (await store.all())
+      (await store.allCore())
         .filter(
           (w) =>
             !w.deletion &&

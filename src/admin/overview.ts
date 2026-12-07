@@ -285,15 +285,26 @@ export async function workspaceOverview(
         { range: "7d", offset: 0, limit: 1 },
         operatorOnly,
         now,
+        { includeDetails: false },
       ),
     ]);
 
-  const threadTotal = threadGroups(w).size;
-  const allThreadSummaries =
-    threadTotal > 0 ? threadSummaries(w, 0, threadTotal).items : [];
-  const threads7d = allThreadSummaries.filter(
-    (t) => t.updatedAt >= sevenDaysAgoIso,
-  ).length;
+  const groups = threadGroups(w);
+  const threadTotal = groups.size;
+  let threads7d = 0;
+  for (const group of groups.values()) {
+    const first = group.runs[0];
+    if (!first) continue;
+    let updatedAt = first.at;
+    for (const run of group.runs) {
+      const at =
+        run.finishedAt && run.finishedAt > run.at ? run.finishedAt : run.at;
+      if (at > updatedAt) updatedAt = at;
+    }
+    if (updatedAt >= sevenDaysAgoIso) threads7d++;
+  }
+  const topThreadSummaries =
+    threadTotal > 0 ? threadSummaries(w, 0, 5).items : [];
 
   const activeGroups = w.chats.filter((c) => c.active).length;
   const inactiveGroups = w.chats.filter((c) => !c.active).length;
@@ -498,9 +509,8 @@ export async function workspaceOverview(
       }),
     );
 
-  const recentThreads: OverviewThreadItem[] = allThreadSummaries
-    .slice(0, 5)
-    .map((thread) => ({
+  const recentThreads: OverviewThreadItem[] = topThreadSummaries.map(
+    (thread) => ({
       id: thread.id,
       kind: thread.kind,
       title: thread.title,
@@ -511,7 +521,8 @@ export async function workspaceOverview(
       userName: thread.user.username
         ? `@${thread.user.username}`
         : thread.user.name || thread.user.id,
-    }));
+    }),
+  );
 
   const latestRunByWorkflow = new Map<string, Run>();
   for (const run of w.runs) {

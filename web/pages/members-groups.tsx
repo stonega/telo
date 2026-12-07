@@ -55,10 +55,19 @@ export function GroupsAndMembersPage({ id }: { id: string }) {
 }
 function MembersSection({ id }: { id: string }) {
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [params, setParams] = useSearchParams();
   const offset = Math.max(0, Number(params.get("offset")) || 0);
   const { data, error, reload, loading } = useData<MembersData>(
-    `/api/admin/workspaces/${id}/members?offset=${offset}&search=${encodeURIComponent(search)}`,
+    `/api/admin/workspaces/${id}/members?offset=${offset}&search=${encodeURIComponent(debouncedSearch)}`,
   );
   const rows = data?.items ?? [];
   const [member, setMember] = useState<MemberDraft>({

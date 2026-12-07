@@ -161,24 +161,22 @@ export class SetupService {
         },
       ]),
     );
-    const workspaces = (await this.store.all())
-      .filter((w) => w.operatorId === admin.id)
-      .map((w) => ({
-        id: w.id,
-        version: w.version,
-        telegram: workspaceBots.get(w.id),
-        settings: w.settings,
-        ownerVerified: w.members.some((m) => m.role === "owner"),
-        skills: w.skills.map((s) => ({
-          id: s.id,
-          name: s.draft.name,
-          enabled: s.enabled,
-          published: s.published.length > 0,
-        })),
-        deleted: !!w.deletion,
-        chatModelConfigured: !!w.chatModel,
-        deletion: w.deletion,
-      }));
+    const workspaces = (await this.store.allCore(admin.id)).map((w) => ({
+      id: w.id,
+      version: w.version,
+      telegram: workspaceBots.get(w.id),
+      settings: w.settings,
+      ownerVerified: w.members.some((m) => m.role === "owner"),
+      skills: w.skills.map((s) => ({
+        id: s.id,
+        name: s.draft.name,
+        enabled: s.enabled,
+        published: s.published.length > 0,
+      })),
+      deleted: !!w.deletion,
+      chatModelConfigured: !!w.chatModel,
+      deletion: w.deletion,
+    }));
     return {
       version: d.version,
       active: d.active,

@@ -22,12 +22,16 @@ import { packageReadAllowed } from "../plugins/package-policy.ts";
 import { searchConsoleReadAllowed } from "../search-console/policy.ts";
 import { validMemory } from "./conversation-memory.ts";
 import { groupRepositoryAllowed } from "./group-repository.ts";
-export function eligible(w: Workspace, actor: string, admin = false) {
+export function eligible(
+  w: Pick<Workspace, "members" | "deletion">,
+  actor: string,
+  admin = false,
+) {
   const member = w.members.find((m) => m.id === actor && m.active);
   return !w.deletion && !!member && (!admin || member.role !== "member");
 }
 export function authorize(
-  w: Workspace,
+  w: Pick<Workspace, "members" | "deletion" | "operatorId">,
   actor: string | undefined,
   admin = false,
 ) {

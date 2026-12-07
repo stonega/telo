@@ -153,8 +153,13 @@ export class TranscriptionProviders {
     };
   }
 
-  async current(pin: TranscriptionPin): Promise<TranscriptionProvider> {
-    const p = (await this.store.deployment()).transcriptionProviders?.find(
+  async current(
+    pin: TranscriptionPin,
+    deployment?: Awaited<ReturnType<Store["deployment"]>>,
+  ): Promise<TranscriptionProvider> {
+    const p = (
+      deployment ?? (await this.store.deployment())
+    ).transcriptionProviders?.find(
       (item) => item.id === pin.id && item.operatorId === pin.operatorId,
     );
     requireThat(

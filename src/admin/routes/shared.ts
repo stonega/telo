@@ -9,7 +9,7 @@ import type {
 } from "../../coding/local/protocol.ts";
 import type { LocalRuntimeControl } from "../../coding/runtime-config.ts";
 import type { Sql } from "../../db/pool.ts";
-import type { Store } from "../../db/repositories.ts";
+import type { Store, WorkspaceCore } from "../../db/repositories.ts";
 import type { Admin, Session, Workspace } from "../../domain.ts";
 import type { GitHubService } from "../../github/service.ts";
 import type { ReviewService } from "../../review-bot/service.ts";
@@ -19,7 +19,9 @@ import { authorize, eligible } from "../../workspaces/policy.ts";
 import type { SelfCheckService } from "../self-check.ts";
 import type { SiteService } from "../site.ts";
 
-export type AdminEnv = { Variables: { session: Session } };
+export type AdminEnv = {
+  Variables: { session: Session; workspaceCore?: WorkspaceCore };
+};
 
 export interface AdminRouteDeps {
   store: Store;
@@ -50,7 +52,10 @@ export const authInput = z.object({
 });
 export const validId = (id: string) => z.uuid().parse(id);
 
-export const workspaceActor = (w: Workspace, admin: Admin) => {
+export const workspaceActor = (
+  w: Pick<Workspace, "members" | "deletion" | "operatorId">,
+  admin: Admin,
+) => {
   if (admin.telegramId && eligible(w, admin.telegramId, true))
     return admin.telegramId;
   if (admin.operator && w.operatorId === admin.id && !w.deletion)

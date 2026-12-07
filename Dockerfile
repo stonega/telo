@@ -2,25 +2,27 @@ FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf100
 WORKDIR /app
 COPY package.json bun.lock ./
 FROM base AS dependencies
-RUN bun install --frozen-lockfile --production
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --production
 FROM base AS build
-RUN bun install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile
 COPY tsconfig.json ./
-COPY src ./src
-COPY web ./web
-COPY scripts ./scripts
 COPY sdk ./sdk
 COPY services/code-truth/src/tool-catalog.ts ./services/code-truth/src/tool-catalog.ts
+COPY scripts ./scripts
+COPY web ./web
+COPY src ./src
 RUN bun run build
 FROM node:24-bookworm-slim@sha256:2fe369e969550cde8e867afc3fe370b260140cab4a23d467074295b42163d553 AS runtime-base
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 FROM runtime-base AS runtime
 COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node migrations ./migrations
 COPY --chown=node:node package.json ./
 COPY --chown=node:node skills ./skills
+COPY --from=build --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
@@ -64,7 +66,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=agy-bin /usr/local/bin/agy /usr/local/bin/agy
 # Trusted supervisor: only this service receives the selected engine socket.
 FROM codex-supervisor-dependencies AS codex-supervisor
-COPY --from=runtime --chown=node:node /app /app
+COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node migrations ./migrations
+COPY --chown=node:node package.json ./
+COPY --chown=node:node skills ./skills
+COPY --from=build --chown=node:node /app/dist ./dist
 HEALTHCHECK --interval=30s --timeout=5s \
   CMD node -e "require('fs').accessSync('/etc/ssl/certs/ca-certificates.crt');fetch('http://127.0.0.1:3020/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "dist/runner-server.js"]
@@ -83,11 +89,11 @@ COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=mise-bin /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=uv-bin /uv /uvx /usr/local/bin/
 WORKDIR /opt/telo
-COPY --from=build /app/dist/job.js ./job.js
 COPY --from=dependencies /app/node_modules/zod ./node_modules/zod
 # Browser dynamic-tool schemas share the application's explicit TypeBox dependency.
 COPY --from=dependencies /app/node_modules/typebox ./node_modules/typebox
 RUN mkdir /task /input /auth /env && chown node:node /task /auth /env
+COPY --from=build /app/dist/job.js ./job.js
 ENV HOME=/task/home
 USER node
 ENTRYPOINT ["node", "/opt/telo/job.js"]

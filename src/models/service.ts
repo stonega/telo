@@ -372,8 +372,13 @@ export class ModelProviders {
       },
     };
   }
-  async modelKey(operatorId: string, id: string, version: number) {
-    const d = await this.store.deployment();
+  async verifyProvider(
+    operatorId: string,
+    id: string,
+    version: number,
+    deployment?: Awaited<ReturnType<Store["deployment"]>>,
+  ) {
+    const d = deployment ?? (await this.store.deployment());
     const provider = d.modelProviders?.find(
       (p) => p.id === id && p.operatorId === operatorId,
     );
@@ -381,6 +386,20 @@ export class ModelProviders {
       provider && provider.version === version,
       "model_provider_changed",
       409,
+    );
+    return provider;
+  }
+  async modelKey(
+    operatorId: string,
+    id: string,
+    version: number,
+    deployment?: Awaited<ReturnType<Store["deployment"]>>,
+  ) {
+    const provider = await this.verifyProvider(
+      operatorId,
+      id,
+      version,
+      deployment,
     );
     return decrypt(this.key, this.aad(provider), provider.credential);
   }

@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const script = join(import.meta.dir, "../../deploy/codex/wait-checkpoint.mjs");
 const roots: string[] = [];
-afterEach(async () => {
+afterAll(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
@@ -17,9 +17,13 @@ async function fixture(state: string) {
   await writeFile(path, record);
   return { root, path, record };
 }
-function wait(root: string) {
+function wait(root: string, pollMs = 50) {
   const child = Bun.spawn(["node", script, "1"], {
-    env: { ...process.env, CODEX_RUNNER_STATE: root },
+    env: {
+      ...process.env,
+      CODEX_RUNNER_STATE: root,
+      CODEX_CHECKPOINT_POLL_MS: String(pollMs),
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -30,7 +34,7 @@ function wait(root: string) {
   };
 }
 
-test("checkpoint timeout defers a busy runner without changing or disclosing its state", async () => {
+test.concurrent("checkpoint timeout defers a busy runner without changing or disclosing its state", async () => {
   const f = await fixture("running");
   const job = wait(f.root);
   expect(await job.child.exited).not.toBe(0);
@@ -42,7 +46,7 @@ test("checkpoint timeout defers a busy runner without changing or disclosing its
   expect(await readFile(f.path, "utf8")).toBe(f.record);
 });
 
-test("checkpoint wait observes a completed turn and leaves a queued temporary file alone", async () => {
+test.concurrent("checkpoint wait observes a completed turn and leaves a queued temporary file alone", async () => {
   const f = await fixture("running");
   await writeFile(`${f.path}.tmp`, "incomplete atomic write");
   const job = wait(f.root);
@@ -56,7 +60,7 @@ test("checkpoint wait observes a completed turn and leaves a queued temporary fi
   );
 });
 
-test("unknown record states and invalid records cannot authorize a runner replacement", async () => {
+test.concurrent("unknown record states and invalid records cannot authorize a runner replacement", async () => {
   const f = await fixture("new-executing-state");
   const unknown = wait(f.root);
   expect(await unknown.child.exited).not.toBe(0);

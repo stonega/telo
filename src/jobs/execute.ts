@@ -75,7 +75,14 @@ export class Executor {
   async execute(workspaceId: string, runId: string, shutdown?: AbortSignal) {
     const deployment = await this.store.deployment(undefined, { workspaceId });
     if (!deployment.active || deployment.paused) return;
-    const extensionWorkspace = await this.store.read(workspaceId);
+    const extensionCore = await this.store.readCore(workspaceId);
+    const extensionWorkspace = {
+      ...extensionCore,
+      messages: [],
+      runs: [],
+      deliveries: [],
+      audit: [],
+    };
     const pluginRevision = extensionWorkspace.plugins?.revision ?? 0;
     const codingRevision = extensionWorkspace.coding?.revision ?? 0;
     const antigravityRevision = extensionWorkspace.antigravity?.revision ?? 0;
@@ -84,18 +91,19 @@ export class Executor {
     let searchProvider: SearchPin | undefined;
     let transcriptionProvider: TranscriptionPin | undefined;
     try {
-      chatModel = await this.setup.models.chat(extensionWorkspace);
-      searchProvider = extensionWorkspace.chatModel?.searchProviderId
-        ? await this.setup.search.pin(extensionWorkspace)
-        : undefined;
-      transcriptionProvider = extensionWorkspace.chatModel
-        ?.transcriptionProviderId
-        ? await this.transcription.pin(extensionWorkspace)
-        : undefined;
-      runner =
-        typeof this.runner === "function"
-          ? await this.runner(deployment, workspaceId)
-          : this.runner;
+      [chatModel, searchProvider, transcriptionProvider, runner] =
+        await Promise.all([
+          this.setup.models.chat(extensionWorkspace),
+          extensionWorkspace.chatModel?.searchProviderId
+            ? this.setup.search.pin(extensionWorkspace)
+            : Promise.resolve(undefined),
+          extensionWorkspace.chatModel?.transcriptionProviderId
+            ? this.transcription.pin(extensionWorkspace)
+            : Promise.resolve(undefined),
+          typeof this.runner === "function"
+            ? this.runner(deployment, workspaceId)
+            : Promise.resolve(this.runner),
+        ]);
     } catch (error) {
       await this.store.change(workspaceId, (w) => {
         const run = w.runs.find((r) => r.id === runId);
@@ -227,17 +235,21 @@ export class Executor {
     const LEASE_RENEWAL_INTERVAL_MS = 30_000;
     const guard = async () => {
       signal.throwIfAborted();
-      const d = await this.store.deployment(undefined, { workspaceId });
+      const [d, w] = await Promise.all([
+        this.store.deployment(undefined, { workspaceId }),
+        this.store.readForGuard(workspaceId),
+      ]);
       requireThat(d.active && !d.paused, "deployment_paused", 409);
       if (claimed.searchProvider)
-        await this.setup.search.current(claimed.searchProvider);
+        await this.setup.search.current(claimed.searchProvider, d);
       if (claimed.transcriptionProvider)
-        await this.transcription.current(claimed.transcriptionProvider);
+        await this.transcription.current(claimed.transcriptionProvider, d);
       if (claimed.modelProvider) {
-        await this.setup.models.modelKey(
+        await this.setup.models.verifyProvider(
           claimed.modelProvider.operatorId,
           claimed.modelProvider.id,
           claimed.modelProvider.version,
+          d,
         );
       } else {
         requireThat(
@@ -247,7 +259,6 @@ export class Executor {
           409,
         );
       }
-      const w = await this.store.readForGuard(workspaceId);
       if (claimed.modelProvider)
         requireThat(
           w.operatorId === claimed.modelProvider.operatorId &&

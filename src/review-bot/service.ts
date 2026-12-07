@@ -344,8 +344,8 @@ export class ReviewService {
         .parse(raw);
       if (["deleted", "suspend", "removed"].includes(data.action)) {
         const targets = workspaceId
-          ? [await this.store.read(workspaceId)]
-          : await this.store.all();
+          ? [await this.store.readCore(workspaceId)]
+          : await this.store.allCore();
         for (const w of targets) {
           if (
             w.operatorId !== operatorId ||

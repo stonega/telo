@@ -126,7 +126,9 @@ export function Setup() {
     error: TelegramWebhookError;
   }>();
   useEffect(() => {
-    const timer = setInterval(reload, 5000);
+    const timer = setInterval(() => {
+      if (!document.hidden) reload();
+    }, 5000);
     return () => clearInterval(timer);
   }, [reload]);
   if (!data)

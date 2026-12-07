@@ -32,7 +32,8 @@ export function modelUsageRoutes(deps: AdminRouteDeps) {
 
   app.get("/api/admin/workspaces/:id/model-usage", async (c) => {
     const id = validId(c.req.param("id"));
-    const w = await store.read(id);
+    const core = c.get("workspaceCore") ?? (await store.readCore(id));
+    const w = { ...core, messages: [], runs: [], deliveries: [], audit: [] };
     const admin = c.get("session").admin;
     const actor = workspaceActor(w, admin);
     const operatorOnly = actor === admin.id;

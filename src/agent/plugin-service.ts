@@ -204,6 +204,17 @@ export class PluginService {
           : "empty",
       notice,
       packageCatalog: this.packages.catalog(workspace),
+      builtIns: {
+        google: workspace.plugins?.google?.google?.settings.enabled ?? false,
+        codeTruth: workspace.plugins?.codeTruth?.enabled ?? false,
+        codex: workspace.coding?.settings.enabled ?? false,
+        antigravity: workspace.antigravity?.settings.enabled ?? false,
+        reviewBot: workspace.reviewBot?.settings.enabled ?? false,
+        cloudflare: workspace.plugins?.cloudflare?.settings.enabled ?? false,
+        obsidian: workspace.plugins?.obsidian?.enabled ?? false,
+        browser: workspace.plugins?.browser?.enabled ?? false,
+        nowledgeMem: workspace.plugins?.nowledgeMem?.settings.enabled ?? false,
+      },
       entries: await Promise.all(
         entries.map(async ({ hash, ...entry }) => ({
           ...entry,

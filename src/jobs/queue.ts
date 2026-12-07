@@ -63,6 +63,7 @@ export async function dispatch(store: Store, boss: PgBoss) {
     const rows = await sql.query(
       "SELECT id,kind,workspace_id,target_id FROM outbox WHERE dispatched_at IS NULL ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED",
     );
+    const dispatchedIds: string[] = [];
     for (const row of rows.rows) {
       // pg-boss uses this exact connection; enqueue and outbox acknowledgement commit together.
       await boss.send(
@@ -73,9 +74,13 @@ export async function dispatch(store: Store, boss: PgBoss) {
           db: { executeSql: (text, values) => sql.query(text, values) },
         },
       );
-      await sql.query("UPDATE outbox SET dispatched_at=now() WHERE id=$1", [
-        row.id,
-      ]);
+      dispatchedIds.push(row.id);
+    }
+    if (dispatchedIds.length > 0) {
+      await sql.query(
+        "UPDATE outbox SET dispatched_at=now() WHERE id = ANY($1::uuid[])",
+        [dispatchedIds],
+      );
     }
     return rows.rowCount;
   });
@@ -378,10 +383,14 @@ export async function startWorker(
       const retentionSweep = Date.now() >= nextRetentionSweep;
       let sawDeleted = false;
       for (const workspaceId of await store.ids()) {
-        const d = await store.deployment(undefined, { workspaceId });
-        if (d.telegramWorkspaceId && d.bot && !d.active)
+        let [d, current] = await Promise.all([
+          store.deployment(undefined, { workspaceId }),
+          store.readCore(workspaceId),
+        ]);
+        if (d.telegramWorkspaceId && d.bot && !d.active) {
           await setup.autoActivate(undefined, workspaceId);
-        let current = await store.readCore(workspaceId);
+          d = await store.deployment(undefined, { workspaceId });
+        }
         if (
           retentionSweep ||
           (await needsWorkspaceMaintenance(store, current, d))
@@ -511,25 +520,31 @@ export async function startWorker(
       }
       if (retentionSweep) nextRetentionSweep = Date.now() + 60000;
       if (sawDeleted) await store.releaseDeletedDeploymentBot();
-      await store.pool.query(
-        "DELETE FROM plugin_notification_events WHERE created_at<now()-interval '30 days'",
-      );
-      await purgeAutomationEvents(store.pool);
+      if (retentionSweep) {
+        await store.pool.query(
+          "DELETE FROM plugin_notification_events WHERE created_at<now()-interval '30 days'",
+        );
+        await purgeAutomationEvents(store.pool);
+      }
       await deliverAccessHelp(store, setup);
       await recoverJobs(store, boss);
       await dispatch(store, boss);
       await heartbeatTick();
-      await store.pool.query(
-        "DELETE FROM github_flows WHERE expires_at<=now()",
-      );
-      await store.pool.query(
-        "DELETE FROM github_app_flows WHERE expires_at<=now()",
-      );
-      await store.pool.query("DELETE FROM sessions WHERE expires_at<now()");
-      await store.pool.query("DELETE FROM auth_limits WHERE expires_at<now()");
-      await store.pool.query(
-        "DELETE FROM inbox WHERE accepted_at<now()-interval '30 days'",
-      );
+      if (retentionSweep) {
+        await store.pool.query(
+          "DELETE FROM github_flows WHERE expires_at<=now()",
+        );
+        await store.pool.query(
+          "DELETE FROM github_app_flows WHERE expires_at<=now()",
+        );
+        await store.pool.query("DELETE FROM sessions WHERE expires_at<now()");
+        await store.pool.query(
+          "DELETE FROM auth_limits WHERE expires_at<now()",
+        );
+        await store.pool.query(
+          "DELETE FROM inbox WHERE accepted_at<now()-interval '30 days'",
+        );
+      }
     } catch (error) {
       store.log.write("worker_maintenance_failed", { error });
     } finally {
@@ -687,7 +702,14 @@ export async function startWorker(
       const operators = new Map<string, string>();
       const dedicatedWorkspaces: { operatorId: string; workspaceId: string }[] =
         [];
-      for (const w of await store.all()) {
+      for (const core of await store.allCore()) {
+        const w = {
+          ...core,
+          messages: [],
+          runs: [],
+          deliveries: [],
+          audit: [],
+        };
         if (
           !w.deletion &&
           (w.reviewBot?.settings.enabled || hasActiveGitHubNotifications(w))

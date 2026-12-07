@@ -1,5 +1,7 @@
 import {
   type KeyboardEvent,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -37,22 +39,75 @@ import {
   setCsrf,
 } from "./admin-shared.tsx";
 import { ApplicationUpdate } from "./application-update.tsx";
-import { AuthNetwork } from "./auth-network.tsx";
-import { GitHubPopupCallback } from "./github-registration.tsx";
-import { RuntimeLogs } from "./logs.tsx";
-import { Auth, ModelSettings, Setup } from "./pages/auth-setup.tsx";
-import { Operations } from "./pages/operations.tsx";
-import { WorkspacePage } from "./pages/overview-settings.tsx";
-import { RunDetailRoute, ThreadDetailRoute } from "./pages/runs-privacy.tsx";
-import { WorkflowDetailRoute } from "./pages/workflows-skills.tsx";
-import { PackageDetail } from "./plugin-packages.tsx";
-import { Plugins } from "./plugins.tsx";
-import { SelfCheck } from "./self-check.tsx";
+import { Auth } from "./pages/auth-setup.tsx";
 import { Sidebar } from "./sidebar.tsx";
-import { SiteDomain } from "./site-domain.tsx";
+import { SkeletonRows } from "./skeleton.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import { ToastProvider } from "./toast.tsx";
 import "./style.css";
+
+const AuthNetwork = lazy(() =>
+  import("./auth-network.tsx").then((m) => ({ default: m.AuthNetwork })),
+);
+const GitHubPopupCallback = lazy(() =>
+  import("./github-registration.tsx").then((m) => ({
+    default: m.GitHubPopupCallback,
+  })),
+);
+const RuntimeLogs = lazy(() =>
+  import("./logs.tsx").then((m) => ({ default: m.RuntimeLogs })),
+);
+const ModelSettings = lazy(() =>
+  import("./pages/auth-setup.tsx").then((m) => ({ default: m.ModelSettings })),
+);
+const Setup = lazy(() =>
+  import("./pages/auth-setup.tsx").then((m) => ({ default: m.Setup })),
+);
+const Operations = lazy(() =>
+  import("./pages/operations.tsx").then((m) => ({ default: m.Operations })),
+);
+const WorkspacePage = lazy(() =>
+  import("./pages/overview-settings.tsx").then((m) => ({
+    default: m.WorkspacePage,
+  })),
+);
+const RunDetailRoute = lazy(() =>
+  import("./pages/runs-privacy.tsx").then((m) => ({
+    default: m.RunDetailRoute,
+  })),
+);
+const ThreadDetailRoute = lazy(() =>
+  import("./pages/runs-privacy.tsx").then((m) => ({
+    default: m.ThreadDetailRoute,
+  })),
+);
+const WorkflowDetailRoute = lazy(() =>
+  import("./pages/workflows-skills.tsx").then((m) => ({
+    default: m.WorkflowDetailRoute,
+  })),
+);
+const PackageDetail = lazy(() =>
+  import("./plugin-packages.tsx").then((m) => ({ default: m.PackageDetail })),
+);
+const Plugins = lazy(() =>
+  import("./plugins.tsx").then((m) => ({ default: m.Plugins })),
+);
+const SelfCheck = lazy(() =>
+  import("./self-check.tsx").then((m) => ({ default: m.SelfCheck })),
+);
+const SiteDomain = lazy(() =>
+  import("./site-domain.tsx").then((m) => ({ default: m.SiteDomain })),
+);
+
+function sameWorkspaces(
+  a: { id: string; name: string }[],
+  b: { id: string; name: string }[],
+) {
+  return (
+    a.length === b.length &&
+    a.every((item, i) => item.id === b[i]?.id && item.name === b[i]?.name)
+  );
+}
 
 function WorkspacePicker({
   workspaces,
@@ -254,19 +309,30 @@ function Shell() {
     setLoading(true);
     setError("");
     try {
-      const status = await api<{ initialized: boolean }>("/api/setup/status");
-      setInitialized(status.initialized);
-      try {
-        const s = await api<Session>("/api/admin/auth/session");
-        const available = await api<{ id: string; name: string }[]>(
-          "/api/admin/workspaces",
-        );
-        setCsrf(s.csrf);
-        setWorkspaces(available);
-        setCurrent(s);
-      } catch (e) {
+      const [statusRes, sessionRes, workspacesRes] = await Promise.allSettled([
+        api<{ initialized: boolean }>("/api/setup/status"),
+        api<Session>("/api/admin/auth/session"),
+        api<{ id: string; name: string }[]>("/api/admin/workspaces"),
+      ]);
+      if (statusRes.status === "rejected") throw statusRes.reason;
+      setInitialized(statusRes.value.initialized);
+      if (sessionRes.status === "rejected") {
+        const e = sessionRes.reason;
         if (!(e instanceof ApiError) || e.status !== 401) throw e;
         setCurrent(undefined);
+      } else {
+        const s = sessionRes.value;
+        const available =
+          workspacesRes.status === "fulfilled"
+            ? workspacesRes.value
+            : await api<{ id: string; name: string }[]>(
+                "/api/admin/workspaces",
+              );
+        setCsrf(s.csrf);
+        setWorkspaces((prev) =>
+          sameWorkspaces(prev, available) ? prev : available,
+        );
+        setCurrent(s);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -277,15 +343,31 @@ function Shell() {
   useEffect(() => {
     void load();
   }, [load]);
+  const prevPathRef = useRef(location.pathname);
   useEffect(() => {
-    void location.key;
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = location.pathname;
     if (!current) return;
+    // Refresh workspace list only when leaving /setup or privacy/settings where workspaces may be created, renamed, or deleted.
+    if (
+      prevPath === location.pathname ||
+      (!prevPath.startsWith("/setup") &&
+        !prevPath.endsWith("/settings") &&
+        !prevPath.endsWith("/privacy") &&
+        workspaces.length > 0)
+    )
+      return;
     void api<{ id: string; name: string }[]>("/api/admin/workspaces")
-      .then(setWorkspaces)
+      .then((available) =>
+        setWorkspaces((prev) =>
+          sameWorkspaces(prev, available) ? prev : available,
+        ),
+      )
       .catch(() => {});
-  }, [current, location.key]);
+  }, [current, location.pathname, workspaces.length]);
+  const onSetupRoute = location.pathname === "/setup";
   useEffect(() => {
-    void location.key;
+    void onSetupRoute;
     if (!current?.admin.operator) {
       setSetupActive(undefined);
       return;
@@ -299,7 +381,7 @@ function Shell() {
     return () => {
       live = false;
     };
-  }, [current, location.key]);
+  }, [current, onSetupRoute]);
   const hasValidPathWorkspace =
     !!pathWorkspace && workspaces.some((w) => w.id === pathWorkspace);
   const hasValidQueryWorkspace =
@@ -587,10 +669,10 @@ function Shell() {
           <Auth
             claim={!initialized}
             onDone={async () => {
-              const session = await api<Session>("/api/admin/auth/session");
-              const available = await api<{ id: string; name: string }[]>(
-                "/api/admin/workspaces",
-              );
+              const [session, available] = await Promise.all([
+                api<Session>("/api/admin/auth/session"),
+                api<{ id: string; name: string }[]>("/api/admin/workspaces"),
+              ]);
               setCsrf(session.csrf);
               setInitialized(true);
               setWorkspaces(available);
@@ -618,279 +700,298 @@ function Shell() {
         ) : canonicalUrl ? (
           <Navigate to={canonicalUrl} replace />
         ) : (
-          <Routes>
-            <Route path="/setup" element={<Setup />} />
-            {["/admin/workspaces/:workspaceId", "/admin"].map((base) => (
-              <Route key={base} path={base}>
-                <Route
-                  path="model"
-                  element={
-                    current.admin.operator ? (
-                      <ModelSettings />
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>
-                          Model settings are available to deployment operators.
-                        </p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="operations"
-                  element={<Operations key={chosen} workspaceId={chosen} />}
-                />
-                <Route
-                  path="site"
-                  element={
-                    current.admin.operator ? (
-                      <Page
-                        title="Site domain"
-                        description="Set the public address for this admin panel and its connected services."
-                      >
-                        <SiteDomain
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                        />
-                      </Page>
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>
-                          Site domains can be managed by deployment operators.
-                        </p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="plugins"
-                  element={
-                    current.admin.operator ? (
-                      chosen ? (
-                        <Plugins
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                        />
-                      ) : (
-                        <Setup />
-                      )
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>Plugins can be managed by deployment operators.</p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="plugins/packages/:repositoryId"
-                  element={
-                    current.admin.operator ? (
-                      chosen ? (
-                        <PackageDetail
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                          actor={current.admin.telegramId}
-                        />
-                      ) : (
-                        <Setup />
-                      )
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>Plugins can be managed by deployment operators.</p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="plugins/file/:pluginId"
-                  element={
-                    current.admin.operator ? (
-                      chosen ? (
-                        <Plugins
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                          view="installed"
-                        />
-                      ) : (
-                        <Setup />
-                      )
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>Plugins can be managed by deployment operators.</p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="plugins/market/:pluginId"
-                  element={
-                    current.admin.operator ? (
-                      chosen ? (
-                        <Plugins
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                          view="market"
-                        />
-                      ) : (
-                        <Setup />
-                      )
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>Plugins can be managed by deployment operators.</p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="plugins/:pluginId"
-                  element={
-                    current.admin.operator ? (
-                      chosen ? (
-                        <Plugins
-                          key={chosen}
-                          request={api}
-                          workspaceId={chosen}
-                          view="installed"
-                        />
-                      ) : (
-                        <Setup />
-                      )
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>Plugins can be managed by deployment operators.</p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="logs"
-                  element={
-                    current.admin.operator ? (
-                      <RuntimeLogs request={api} />
-                    ) : (
-                      <Page title="Operator access required">
-                        <p>
-                          Runtime logs are available to deployment operators.
-                        </p>
-                      </Page>
-                    )
-                  }
-                />
-                <Route
-                  path="chats"
-                  element={
-                    <Navigate
-                      to={adminPath("members", chosen, {
-                        query: locationParams,
-                      })}
-                      replace
-                    />
-                  }
-                />
-                <Route
-                  path="access-policy"
-                  element={
-                    <Navigate
-                      to={adminPath("members", chosen, {
-                        query: locationParams,
-                      })}
-                      replace
-                    />
-                  }
-                />
-                <Route
-                  path="workflows/:workflowId"
-                  element={
-                    chosen ? <WorkflowDetailRoute id={chosen} /> : <Setup />
-                  }
-                />
-                <Route
-                  path="runs"
-                  element={
-                    <Navigate
-                      to={adminPath("threads", chosen, {
-                        query: locationParams,
-                      })}
-                      replace
-                    />
-                  }
-                />
-                <Route
-                  path="threads/:threadId"
-                  element={
-                    chosen ? <ThreadDetailRoute id={chosen} /> : <Setup />
-                  }
-                />
-                <Route
-                  path="runs/:runId"
-                  element={chosen ? <RunDetailRoute id={chosen} /> : <Setup />}
-                />
-                {visibleNavigation.map(([path]) => (
+          <Suspense
+            fallback={
+              <Page title="Loading…">
+                <SkeletonRows label="Loading page" rows={4} />
+              </Page>
+            }
+          >
+            <Routes>
+              <Route path="/setup" element={<Setup />} />
+              {["/admin/workspaces/:workspaceId", "/admin"].map((base) => (
+                <Route key={base} path={base}>
                   <Route
-                    key={path}
-                    path={path}
+                    path="model"
                     element={
-                      chosen ? (
-                        <WorkspacePage
-                          key={`${chosen}:${path}`}
-                          id={chosen}
-                          resource={path ?? "overview"}
-                          admin={current.admin}
-                          onWorkspaceDeleted={handleWorkspaceDeleted}
-                        />
+                      current.admin.operator ? (
+                        <ModelSettings />
                       ) : (
-                        <Setup />
+                        <Page title="Operator access required">
+                          <p>
+                            Model settings are available to deployment
+                            operators.
+                          </p>
+                        </Page>
                       )
                     }
                   />
-                ))}
-              </Route>
-            ))}
-            <Route
-              path="*"
-              element={
-                chosen ? (
-                  <WorkspacePage
-                    id={chosen}
-                    resource="overview"
-                    admin={current.admin}
+                  <Route
+                    path="operations"
+                    element={<Operations key={chosen} workspaceId={chosen} />}
                   />
-                ) : current.admin.operator ? (
-                  <Setup />
-                ) : (
-                  <Page title="Link your Telegram identity">
-                    <p>
-                      Ask your deployment operator to enroll your Telegram ID
-                      and issue an identity verification link for this account.
-                    </p>
-                  </Page>
-                )
-              }
-            />
-          </Routes>
+                  <Route
+                    path="site"
+                    element={
+                      current.admin.operator ? (
+                        <Page
+                          title="Site domain"
+                          description="Set the public address for this admin panel and its connected services."
+                        >
+                          <SiteDomain
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                          />
+                        </Page>
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>
+                            Site domains can be managed by deployment operators.
+                          </p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="plugins"
+                    element={
+                      current.admin.operator ? (
+                        chosen ? (
+                          <Plugins
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>Plugins can be managed by deployment operators.</p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="plugins/packages/:repositoryId"
+                    element={
+                      current.admin.operator ? (
+                        chosen ? (
+                          <PackageDetail
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                            actor={current.admin.telegramId}
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>Plugins can be managed by deployment operators.</p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="plugins/file/:pluginId"
+                    element={
+                      current.admin.operator ? (
+                        chosen ? (
+                          <Plugins
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                            view="installed"
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>Plugins can be managed by deployment operators.</p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="plugins/market/:pluginId"
+                    element={
+                      current.admin.operator ? (
+                        chosen ? (
+                          <Plugins
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                            view="market"
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>Plugins can be managed by deployment operators.</p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="plugins/:pluginId"
+                    element={
+                      current.admin.operator ? (
+                        chosen ? (
+                          <Plugins
+                            key={chosen}
+                            request={api}
+                            workspaceId={chosen}
+                            view="installed"
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>Plugins can be managed by deployment operators.</p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="logs"
+                    element={
+                      current.admin.operator ? (
+                        <RuntimeLogs request={api} />
+                      ) : (
+                        <Page title="Operator access required">
+                          <p>
+                            Runtime logs are available to deployment operators.
+                          </p>
+                        </Page>
+                      )
+                    }
+                  />
+                  <Route
+                    path="chats"
+                    element={
+                      <Navigate
+                        to={adminPath("members", chosen, {
+                          query: locationParams,
+                        })}
+                        replace
+                      />
+                    }
+                  />
+                  <Route
+                    path="access-policy"
+                    element={
+                      <Navigate
+                        to={adminPath("members", chosen, {
+                          query: locationParams,
+                        })}
+                        replace
+                      />
+                    }
+                  />
+                  <Route
+                    path="workflows/:workflowId"
+                    element={
+                      chosen ? <WorkflowDetailRoute id={chosen} /> : <Setup />
+                    }
+                  />
+                  <Route
+                    path="runs"
+                    element={
+                      <Navigate
+                        to={adminPath("threads", chosen, {
+                          query: locationParams,
+                        })}
+                        replace
+                      />
+                    }
+                  />
+                  <Route
+                    path="threads/:threadId"
+                    element={
+                      chosen ? <ThreadDetailRoute id={chosen} /> : <Setup />
+                    }
+                  />
+                  <Route
+                    path="runs/:runId"
+                    element={
+                      chosen ? <RunDetailRoute id={chosen} /> : <Setup />
+                    }
+                  />
+                  {visibleNavigation.map(([path]) => (
+                    <Route
+                      key={path}
+                      path={path}
+                      element={
+                        chosen ? (
+                          <WorkspacePage
+                            key={`${chosen}:${path}`}
+                            id={chosen}
+                            resource={path ?? "overview"}
+                            admin={current.admin}
+                            onWorkspaceDeleted={handleWorkspaceDeleted}
+                          />
+                        ) : (
+                          <Setup />
+                        )
+                      }
+                    />
+                  ))}
+                </Route>
+              ))}
+              <Route
+                path="*"
+                element={
+                  chosen ? (
+                    <WorkspacePage
+                      id={chosen}
+                      resource="overview"
+                      admin={current.admin}
+                    />
+                  ) : current.admin.operator ? (
+                    <Setup />
+                  ) : (
+                    <Page title="Link your Telegram identity">
+                      <p>
+                        Ask your deployment operator to enroll your Telegram ID
+                        and issue an identity verification link for this
+                        account.
+                      </p>
+                    </Page>
+                  )
+                }
+              />
+            </Routes>
+          </Suspense>
         )}
       </main>
       {current && chosen && !setupLayout && (
-        <SelfCheck
-          key={`${current.admin.id}:${chosen}`}
-          workspaceId={chosen}
-          workspaceName={
-            workspaces.find((w) => w.id === chosen)?.name ?? "Workspace"
-          }
-          request={api}
-        />
+        <Suspense fallback={null}>
+          <SelfCheck
+            key={`${current.admin.id}:${chosen}`}
+            workspaceId={chosen}
+            workspaceName={
+              workspaces.find((w) => w.id === chosen)?.name ?? "Workspace"
+            }
+            request={api}
+          />
+        </Suspense>
       )}
     </div>
   );
 }
 function AppRoot() {
   const { pathname } = useLocation();
-  if (pathname === "/admin/github-popup") return <GitHubPopupCallback />;
+  if (pathname === "/admin/github-popup")
+    return (
+      <Suspense fallback={null}>
+        <GitHubPopupCallback />
+      </Suspense>
+    );
   return <Shell />;
 }
 const root = document.getElementById("root");

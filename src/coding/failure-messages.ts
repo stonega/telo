@@ -1,4 +1,4 @@
-import { attachmentErrors } from "../telegram/attachments.ts";
+import { attachmentErrors } from "../telegram/attachment-errors.ts";
 import type { CodingPayload } from "./config.ts";
 
 const messages: Record<string, string> = {

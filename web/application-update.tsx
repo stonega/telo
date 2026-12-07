@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Session } from "../src/domain.ts";
 import type { UpdateView } from "../src/updates/releases.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
-import { ReleaseNotes } from "./release-notes.tsx";
+
+const ReleaseNotes = lazy(() =>
+  import("./release-notes.tsx").then((m) => ({ default: m.ReleaseNotes })),
+);
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 const errors: Record<string, string> = {
@@ -137,10 +140,12 @@ export function ApplicationUpdate({
             <h3>Changelog</h3>
             <div className="release-notes-text">
               {selected.release.notes ? (
-                <ReleaseNotes
-                  text={selected.release.notes}
-                  url={selected.release.url}
-                />
+                <Suspense fallback={<p className="muted">Loading notes…</p>}>
+                  <ReleaseNotes
+                    text={selected.release.notes}
+                    url={selected.release.url}
+                  />
+                </Suspense>
               ) : (
                 "No changelog was included with this release."
               )}

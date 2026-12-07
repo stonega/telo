@@ -797,7 +797,9 @@ export async function queryModelUsageAnalytics(
   query: ModelUsageQuery,
   operatorOnly = false,
   now = new Date(),
+  options?: { includeDetails?: boolean },
 ): Promise<ModelUsageAnalyticsResponse> {
+  const includeDetails = options?.includeDetails ?? true;
   const { from, to, granularity } = rangeBounds(query.range, now);
   const clauses: string[] = ["workspace_id = $1"];
   const params: unknown[] = [workspace.id];
@@ -877,14 +879,16 @@ export async function queryModelUsageAnalytics(
       WHERE ${where}`,
       params,
     ),
-    pool.query<{ reason: string; count: string }>(
-      `SELECT COALESCE(NULLIF(stop_reason, ''), 'unspecified') AS reason, COUNT(*)::text AS count
-       FROM model_usage_events
-       WHERE ${where}
-       GROUP BY 1
-       ORDER BY COUNT(*) DESC, 1 ASC`,
-      params,
-    ),
+    includeDetails
+      ? pool.query<{ reason: string; count: string }>(
+          `SELECT COALESCE(NULLIF(stop_reason, ''), 'unspecified') AS reason, COUNT(*)::text AS count
+           FROM model_usage_events
+           WHERE ${where}
+           GROUP BY 1
+           ORDER BY COUNT(*) DESC, 1 ASC`,
+          params,
+        )
+      : Promise.resolve({ rows: [] as { reason: string; count: string }[] }),
     pool.query<{
       bucket: Date;
       calls: string;
@@ -943,119 +947,188 @@ export async function queryModelUsageAnalytics(
       ORDER BY SUM(total_tokens) DESC, COUNT(*) DESC`,
       params,
     ),
-    pool.query<{
-      model: string;
-      provider_name: string;
-      calls: string;
-      settled_calls: string;
-      input_tokens: string;
-      cache_read_tokens: string;
-      cache_write_tokens: string;
-      output_tokens: string;
-      reasoning_tokens: string;
-      total_tokens: string;
-      accounted_usd: string;
-      avg_latency_ms: string | null;
-    }>(
-      `SELECT
-        model,
-        COALESCE(MAX(NULLIF(provider_name, '')), 'Deployment default') AS provider_name,
-        COUNT(*)::text AS calls,
-        COUNT(*) FILTER (WHERE status = 'settled')::text AS settled_calls,
-        COALESCE(SUM(input_tokens), 0)::text AS input_tokens,
-        COALESCE(SUM(cache_read_tokens), 0)::text AS cache_read_tokens,
-        COALESCE(SUM(cache_write_tokens), 0)::text AS cache_write_tokens,
-        COALESCE(SUM(output_tokens), 0)::text AS output_tokens,
-        COALESCE(SUM(reasoning_tokens), 0)::text AS reasoning_tokens,
-        COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
-        COALESCE(SUM(accounted_usd), 0)::text AS accounted_usd,
-        AVG(latency_ms)::text AS avg_latency_ms
-      FROM model_usage_events
-      WHERE ${where}
-      GROUP BY model
-      ORDER BY SUM(total_tokens) DESC, COUNT(*) DESC`,
-      params,
-    ),
-    pool.query<{
-      actor: string;
-      calls: string;
-      settled_calls: string;
-      input_tokens: string;
-      cache_read_tokens: string;
-      cache_write_tokens: string;
-      output_tokens: string;
-      reasoning_tokens: string;
-      total_tokens: string;
-      accounted_usd: string;
-      avg_latency_ms: string | null;
-    }>(
-      `SELECT
-        COALESCE(NULLIF(actor, ''), 'system') AS actor,
-        COUNT(*)::text AS calls,
-        COUNT(*) FILTER (WHERE status = 'settled')::text AS settled_calls,
-        COALESCE(SUM(input_tokens), 0)::text AS input_tokens,
-        COALESCE(SUM(cache_read_tokens), 0)::text AS cache_read_tokens,
-        COALESCE(SUM(cache_write_tokens), 0)::text AS cache_write_tokens,
-        COALESCE(SUM(output_tokens), 0)::text AS output_tokens,
-        COALESCE(SUM(reasoning_tokens), 0)::text AS reasoning_tokens,
-        COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
-        COALESCE(SUM(accounted_usd), 0)::text AS accounted_usd,
-        AVG(latency_ms)::text AS avg_latency_ms
-      FROM model_usage_events
-      WHERE ${where}
-      GROUP BY 1
-      ORDER BY SUM(total_tokens) DESC, COUNT(*) DESC
-      LIMIT 20`,
-      params,
-    ),
-    pool.query<{ models: string[]; sources: UsageSourceKind[] }>(
-      `SELECT
-        COALESCE(ARRAY(SELECT DISTINCT model FROM model_usage_events WHERE workspace_id = $1 AND model <> '' ORDER BY model), ARRAY[]::text[]) AS models,
-        COALESCE(ARRAY(SELECT DISTINCT source_kind FROM model_usage_events WHERE workspace_id = $1 ORDER BY source_kind), ARRAY[]::text[]) AS sources`,
-      [workspace.id],
-    ),
+    includeDetails
+      ? pool.query<{
+          model: string;
+          provider_name: string;
+          calls: string;
+          settled_calls: string;
+          input_tokens: string;
+          cache_read_tokens: string;
+          cache_write_tokens: string;
+          output_tokens: string;
+          reasoning_tokens: string;
+          total_tokens: string;
+          accounted_usd: string;
+          avg_latency_ms: string | null;
+        }>(
+          `SELECT
+            model,
+            COALESCE(MAX(NULLIF(provider_name, '')), 'Deployment default') AS provider_name,
+            COUNT(*)::text AS calls,
+            COUNT(*) FILTER (WHERE status = 'settled')::text AS settled_calls,
+            COALESCE(SUM(input_tokens), 0)::text AS input_tokens,
+            COALESCE(SUM(cache_read_tokens), 0)::text AS cache_read_tokens,
+            COALESCE(SUM(cache_write_tokens), 0)::text AS cache_write_tokens,
+            COALESCE(SUM(output_tokens), 0)::text AS output_tokens,
+            COALESCE(SUM(reasoning_tokens), 0)::text AS reasoning_tokens,
+            COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
+            COALESCE(SUM(accounted_usd), 0)::text AS accounted_usd,
+            AVG(latency_ms)::text AS avg_latency_ms
+          FROM model_usage_events
+          WHERE ${where}
+          GROUP BY model
+          ORDER BY SUM(total_tokens) DESC, COUNT(*) DESC`,
+          params,
+        )
+      : Promise.resolve({
+          rows: [] as {
+            model: string;
+            provider_name: string;
+            calls: string;
+            settled_calls: string;
+            input_tokens: string;
+            cache_read_tokens: string;
+            cache_write_tokens: string;
+            output_tokens: string;
+            reasoning_tokens: string;
+            total_tokens: string;
+            accounted_usd: string;
+            avg_latency_ms: string | null;
+          }[],
+        }),
+    includeDetails
+      ? pool.query<{
+          actor: string;
+          calls: string;
+          settled_calls: string;
+          input_tokens: string;
+          cache_read_tokens: string;
+          cache_write_tokens: string;
+          output_tokens: string;
+          reasoning_tokens: string;
+          total_tokens: string;
+          accounted_usd: string;
+          avg_latency_ms: string | null;
+        }>(
+          `SELECT
+            COALESCE(NULLIF(actor, ''), 'system') AS actor,
+            COUNT(*)::text AS calls,
+            COUNT(*) FILTER (WHERE status = 'settled')::text AS settled_calls,
+            COALESCE(SUM(input_tokens), 0)::text AS input_tokens,
+            COALESCE(SUM(cache_read_tokens), 0)::text AS cache_read_tokens,
+            COALESCE(SUM(cache_write_tokens), 0)::text AS cache_write_tokens,
+            COALESCE(SUM(output_tokens), 0)::text AS output_tokens,
+            COALESCE(SUM(reasoning_tokens), 0)::text AS reasoning_tokens,
+            COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
+            COALESCE(SUM(accounted_usd), 0)::text AS accounted_usd,
+            AVG(latency_ms)::text AS avg_latency_ms
+          FROM model_usage_events
+          WHERE ${where}
+          GROUP BY 1
+          ORDER BY SUM(total_tokens) DESC, COUNT(*) DESC
+          LIMIT 20`,
+          params,
+        )
+      : Promise.resolve({
+          rows: [] as {
+            actor: string;
+            calls: string;
+            settled_calls: string;
+            input_tokens: string;
+            cache_read_tokens: string;
+            cache_write_tokens: string;
+            output_tokens: string;
+            reasoning_tokens: string;
+            total_tokens: string;
+            accounted_usd: string;
+            avg_latency_ms: string | null;
+          }[],
+        }),
+    includeDetails
+      ? pool.query<{ models: string[]; sources: UsageSourceKind[] }>(
+          `SELECT
+            COALESCE(ARRAY(SELECT DISTINCT model FROM model_usage_events WHERE workspace_id = $1 AND model <> '' ORDER BY model), ARRAY[]::text[]) AS models,
+            COALESCE(ARRAY(SELECT DISTINCT source_kind FROM model_usage_events WHERE workspace_id = $1 ORDER BY source_kind), ARRAY[]::text[]) AS sources`,
+          [workspace.id],
+        )
+      : Promise.resolve({
+          rows: [{ models: [] as string[], sources: [] as UsageSourceKind[] }],
+        }),
     pool.query<{ month_usd: string }>(
       `SELECT COALESCE(SUM(accounted_usd), 0)::text AS month_usd
        FROM model_usage_events
        WHERE workspace_id = $1 AND recorded_at >= $2`,
       [workspace.id, monthStart],
     ),
-    pool.query<{
-      id: string;
-      recorded_at: Date;
-      source_kind: UsageSourceKind;
-      source_id: string;
-      source_label: string;
-      source_path: string | null;
-      actor: string;
-      provider_id: string | null;
-      provider_name: string;
-      model: string;
-      status: string;
-      stop_reason: string | null;
-      input_tokens: string;
-      output_tokens: string;
-      cache_read_tokens: string;
-      cache_write_tokens: string;
-      reasoning_tokens: string;
-      total_tokens: string;
-      estimated_input_tokens: string | null;
-      token_breakdown_known: boolean;
-      reserved_usd: number;
-      actual_usd: number | null;
-      accounted_usd: number;
-      pricing_unknown: boolean;
-      latency_ms: number | null;
-      tool_calls: number;
-      metadata: Record<string, unknown>;
-    }>(
-      `SELECT *
-       FROM model_usage_events
-       WHERE ${where}
-       ORDER BY recorded_at DESC, id DESC
-       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, query.limit, query.offset],
-    ),
+    includeDetails
+      ? pool.query<{
+          id: string;
+          recorded_at: Date;
+          source_kind: UsageSourceKind;
+          source_id: string;
+          source_label: string;
+          source_path: string | null;
+          actor: string;
+          provider_id: string | null;
+          provider_name: string;
+          model: string;
+          status: string;
+          stop_reason: string | null;
+          input_tokens: string;
+          output_tokens: string;
+          cache_read_tokens: string;
+          cache_write_tokens: string;
+          reasoning_tokens: string;
+          total_tokens: string;
+          estimated_input_tokens: string | null;
+          token_breakdown_known: boolean;
+          reserved_usd: number;
+          actual_usd: number | null;
+          accounted_usd: number;
+          pricing_unknown: boolean;
+          latency_ms: number | null;
+          tool_calls: number;
+          metadata: Record<string, unknown>;
+        }>(
+          `SELECT *
+           FROM model_usage_events
+           WHERE ${where}
+           ORDER BY recorded_at DESC, id DESC
+           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+          [...params, query.limit, query.offset],
+        )
+      : Promise.resolve({
+          rows: [] as {
+            id: string;
+            recorded_at: Date;
+            source_kind: UsageSourceKind;
+            source_id: string;
+            source_label: string;
+            source_path: string | null;
+            actor: string;
+            provider_id: string | null;
+            provider_name: string;
+            model: string;
+            status: string;
+            stop_reason: string | null;
+            input_tokens: string;
+            output_tokens: string;
+            cache_read_tokens: string;
+            cache_write_tokens: string;
+            reasoning_tokens: string;
+            total_tokens: string;
+            estimated_input_tokens: string | null;
+            token_breakdown_known: boolean;
+            reserved_usd: number;
+            actual_usd: number | null;
+            accounted_usd: number;
+            pricing_unknown: boolean;
+            latency_ms: number | null;
+            tool_calls: number;
+            metadata: Record<string, unknown>;
+          }[],
+        }),
   ]);
 
   const memberLabels = new Map<string, string>();

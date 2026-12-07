@@ -76,8 +76,17 @@ export function AccessRequests({
     void load();
   }, [load, refreshKey]);
   useEffect(() => {
-    if (!data?.requestUrl || !refreshAt || error || loading || busy) return;
+    if (
+      !inviteOpen ||
+      !data?.requestUrl ||
+      !refreshAt ||
+      error ||
+      loading ||
+      busy
+    )
+      return;
     const tick = () => {
+      if (document.hidden) return;
       const remaining = Math.max(0, refreshAt - Date.now());
       setRemainingMs(remaining);
       if (remaining === 0) {
@@ -85,9 +94,10 @@ export function AccessRequests({
         void load();
       }
     };
+    tick();
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
-  }, [data?.requestUrl, refreshAt, error, loading, busy, load]);
+  }, [inviteOpen, data?.requestUrl, refreshAt, error, loading, busy, load]);
   const decide = async (
     entry: AccessRequest,
     decision: "approved" | "rejected",

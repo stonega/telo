@@ -1,8 +1,14 @@
 import { Lexer, type Token, type Tokens } from "marked";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 
 /** Format release Markdown with native nodes; HTML and remote images stay literal. */
-export function ReleaseNotes({ text, url }: { text: string; url: string }) {
+export const ReleaseNotes = memo(function ReleaseNotes({
+  text,
+  url,
+}: {
+  text: string;
+  url: string;
+}) {
   let remaining = 5000;
   const render = (tokens: Token[], depth = 0): ReactNode[] =>
     tokens.map((token, index) => {
@@ -97,4 +103,4 @@ export function ReleaseNotes({ text, url }: { text: string; url: string }) {
   } catch {
     return <div className="release-notes-literal">{text}</div>;
   }
-}
+});

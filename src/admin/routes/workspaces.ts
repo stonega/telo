@@ -9,6 +9,7 @@ import {
   settingsSchema,
   skillSchema,
   userId,
+  type Workspace,
   workflowSchema,
 } from "../../domain.ts";
 import { type GitHubMember, githubUsernameSchema } from "../../github/app.ts";
@@ -81,9 +82,10 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
   const change = workspaceChange(store);
 
   app.use("/api/admin/workspaces/:id/*", async (c, next) => {
-    const w = await store.read(validId(c.req.param("id") ?? ""));
+    const core = await store.readCore(validId(c.req.param("id") ?? ""));
     const admin = c.get("session").admin;
-    const actor = workspaceActor(w, admin);
+    const actor = workspaceActor(core, admin);
+    c.set("workspaceCore", core);
     if (actor === admin.id) {
       const resource = c.req.path.split("/").slice(5).join("/");
       requireThat(
@@ -120,34 +122,44 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
             "authentication_required",
             401,
           );
-          workspaceActor(await store.read(id), current.admin);
+          workspaceActor(await store.readCore(id), current.admin);
         },
       ),
     );
   });
 
   app.get("/api/admin/workspaces/:id/:resource", async (c) => {
-    const w = await store.read(validId(c.req.param("id")));
-    const actor = workspaceActor(w, c.get("session").admin);
+    const id = validId(c.req.param("id"));
+    const resource = c.req.param("resource");
+    const core = c.get("workspaceCore") ?? (await store.readCore(id));
+    const coreWorkspace: Workspace = {
+      ...core,
+      messages: [],
+      runs: [],
+      deliveries: [],
+      audit: [],
+    };
+    const actor = workspaceActor(core, c.get("session").admin);
     const offset = Math.max(0, Number(c.req.query("offset")) || 0);
     const take = <T>(items: T[]) => ({
       items: items.slice(offset, offset + 100),
       total: items.length,
       offset,
     });
-    switch (c.req.param("resource")) {
+    switch (resource) {
       case "overview": {
+        const w = await store.readWithLightRuns(id);
         return c.json(
           await workspaceOverview(store, w, c.get("session").admin, actor),
         );
       }
       case "settings": {
         const deployment = await store.deployment(undefined, {
-          workspaceId: validId(c.req.param("id")),
+          workspaceId: id,
         });
         return c.json({
-          version: w.version,
-          settings: w.settings,
+          version: coreWorkspace.version,
+          settings: coreWorkspace.settings,
           model: deployment.model,
           capabilities: modelCapabilities(deployment.model, deployment) ?? null,
         });
@@ -157,38 +169,48 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
           .trim()
           .replace(/^@/, "")
           .toLowerCase();
-        const members = membersWithProfiles(w).filter((member) =>
+        const members = membersWithProfiles(coreWorkspace).filter((member) =>
           `${member.id} ${member.username ?? ""} ${member.name ?? ""} ${member.github?.login ?? ""} ${member.githubAccount?.login ?? ""}`
             .toLowerCase()
             .includes(search),
         );
-        return c.json({ version: w.memberVersion, ...take(members) });
+        return c.json({
+          version: coreWorkspace.memberVersion,
+          ...take(members),
+        });
       }
       case "access-requests": {
         const deployment = await store.deployment(undefined, {
-          workspaceId: validId(c.req.param("id")),
+          workspaceId: id,
         });
         return c.json({
-          version: w.memberVersion,
-          items: (w.accessRequests ?? []).filter((r) => r.status === "pending"),
-          ...setup.accessLinks.view(w, deployment.bot),
+          version: coreWorkspace.memberVersion,
+          items: (coreWorkspace.accessRequests ?? []).filter(
+            (r) => r.status === "pending",
+          ),
+          ...setup.accessLinks.view(coreWorkspace, deployment.bot),
         });
       }
       case "chats":
-        return c.json(take(w.chats));
+        return c.json(take(coreWorkspace.chats));
       case "workflows":
         return c.json({
-          mode: actor === w.operatorId ? "operator" : "member",
-          repositorySources: workflowRepositories(w, actor),
+          mode: actor === coreWorkspace.operatorId ? "operator" : "member",
+          repositorySources: workflowRepositories(coreWorkspace, actor),
           ...take(
-            w.workflows
+            coreWorkspace.workflows
               .filter((f) => f.status !== "deleted")
               .map((f) =>
-                workflowView(w, f, c.get("session").admin.telegramId),
+                workflowView(
+                  coreWorkspace,
+                  f,
+                  c.get("session").admin.telegramId,
+                ),
               ),
           ),
         });
-      case "approvals":
+      case "approvals": {
+        const w = await store.readWithLightRuns(id);
         return c.json(
           take(
             w.approvals.filter(
@@ -206,13 +228,14 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
             ),
           ),
         );
+      }
       case "skills":
         return c.json({
           ...take(
-            w.skills.map((s) => ({
+            coreWorkspace.skills.map((s) => ({
               ...s,
-              preset: isPresetSkill(w, s),
-              dependents: w.workflows
+              preset: isPresetSkill(coreWorkspace, s),
+              dependents: coreWorkspace.workflows
                 .filter((f) => f.spec.skillId === s.id)
                 .map((f) => ({
                   id: f.id,
@@ -222,28 +245,32 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
                 })),
             })),
           ),
-          repositories: (w.github?.repositories ?? [])
+          repositories: (coreWorkspace.github?.repositories ?? [])
             .filter((r) => !r.archived && !r.disabled)
             .map((r) => ({ id: r.id, full_name: r.full_name })),
           autoExtraction: {
-            enabled: skillExtractionEnabled(w),
-            autoCount: w.skills.filter((s) => !!s.auto && !s.archived).length,
-            suppressedCount: w.skillExtraction?.suppressed.length ?? 0,
+            enabled: skillExtractionEnabled(coreWorkspace),
+            autoCount: coreWorkspace.skills.filter(
+              (s) => !!s.auto && !s.archived,
+            ).length,
+            suppressedCount:
+              coreWorkspace.skillExtraction?.suppressed.length ?? 0,
           },
         });
       case "instructions":
         return c.json(
           take(
-            w.instructions.filter(
+            coreWorkspace.instructions.filter(
               (i) => i.active && (i.scope !== "personal" || i.author === actor),
             ),
           ),
         );
       case "threads": {
         const page = historyPage.parse(c.req.query());
-        const deployment = await store.deployment(undefined, {
-          workspaceId: validId(c.req.param("id")),
-        });
+        const [w, deployment] = await Promise.all([
+          store.readWithLightRuns(id),
+          store.deployment(undefined, { workspaceId: id }),
+        ]);
         return c.json({
           mode: actor === w.operatorId ? "operator" : "member",
           ...threadSummaries(
@@ -255,6 +282,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         });
       }
       case "runs": {
+        const w = await store.read(id);
         const page = z
           .object({
             offset: z.coerce
@@ -274,6 +302,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         });
       }
       case "usage": {
+        const w = await store.readWithLightRuns(id);
         const attempts = [...w.runs, ...(w.adminChecks ?? [])].flatMap((r) =>
           r.attempts.map((a) => ({ ...a, runId: r.id, model: r.model })),
         );
@@ -283,13 +312,15 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
           ...take(attempts.toReversed()),
         });
       }
-      case "audit":
+      case "audit": {
+        const w = await store.read(id);
         return c.json(take(w.audit.toReversed()));
+      }
       case "deletion":
         return c.json(
-          w.deletion ?? {
+          coreWorkspace.deletion ?? {
             status: "not_requested",
-            retentionDays: w.settings.retentionDays,
+            retentionDays: coreWorkspace.settings.retentionDays,
           },
         );
       default:

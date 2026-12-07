@@ -144,20 +144,27 @@ export function useData<T>(
   useEffect(() => {
     void revision; // Reload explicitly invalidates the fetched resource.
     let live = true;
+    const controller = new AbortController();
     setLoading(true);
     setError("");
-    load(resourcePath)
+    const promise =
+      load === api
+        ? api<T>(resourcePath, "GET", undefined, controller.signal)
+        : load(resourcePath);
+    promise
       .then((value) => {
         if (live) setData(value);
       })
       .catch((e) => {
-        if (live) setError(e.message);
+        if (live && !(e instanceof DOMException && e.name === "AbortError"))
+          setError(e.message);
       })
       .finally(() => {
         if (live) setLoading(false);
       });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [resourcePath, revision, load]);
   return { data, error, reload, loading };

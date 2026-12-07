@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,8 +10,13 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import type { HistoryItem, TaskHistory } from "../src/miniapp/history.ts";
-import { BrowserMini } from "./mini-browser.tsx";
-import { MiniMarkdown } from "./mini-markdown.tsx";
+
+const BrowserMini = lazy(() =>
+  import("./mini-browser.tsx").then((m) => ({ default: m.BrowserMini })),
+);
+const MiniMarkdown = lazy(() =>
+  import("./mini-markdown.tsx").then((m) => ({ default: m.MiniMarkdown })),
+);
 
 type TelegramApp = {
   initData: string;
@@ -92,7 +99,9 @@ const Message = memo(function Message({
           <pre>{item.text}</pre>
         </details>
       ) : (
-        <MiniMarkdown text={item.text} />
+        <Suspense fallback={<p>{item.text}</p>}>
+          <MiniMarkdown text={item.text} />
+        </Suspense>
       )}
       {item.truncated && (
         <p className="mini-muted">
@@ -178,12 +187,27 @@ function MiniApp() {
         height: container.scrollHeight,
         top: container.scrollTop,
       };
+    if (incoming.length === 0) return;
     const saved = new Map(current.current.map((item) => [item.id, item]));
     let added = false;
+    let changed = false;
     for (const item of incoming) {
-      if (!saved.has(item.id)) added = true;
-      saved.set(item.id, item);
+      const prior = saved.get(item.id);
+      if (!prior) {
+        added = true;
+        changed = true;
+        saved.set(item.id, item);
+      } else if (
+        prior.at !== item.at ||
+        prior.text !== item.text ||
+        prior.role !== item.role ||
+        prior.author !== item.author
+      ) {
+        changed = true;
+        saved.set(item.id, item);
+      }
     }
+    if (!changed) return;
     const next = [...saved.values()].sort(
       (a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id),
     );
@@ -449,5 +473,7 @@ function MiniApp() {
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    reference.startsWith("browser_") ? <BrowserMini /> : <MiniApp />,
+    <Suspense fallback={<main className="mini-shell" />}>
+      {reference.startsWith("browser_") ? <BrowserMini /> : <MiniApp />}
+    </Suspense>,
   );

@@ -1,4 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { workspacePath } from "../src/admin/paths.ts";
 import type { PluginPage, PluginSpec } from "../src/agent/plugin-config.ts";
@@ -10,23 +17,52 @@ import { type GooglePage, googlePlugins } from "../src/google/config.ts";
 import type { NowledgePage } from "../src/nowledge-mem/config.ts";
 import type { ObsidianPage } from "../src/obsidian/config.ts";
 import type { ReviewPage } from "../src/review-bot/config.ts";
-import { Antigravity } from "./antigravity.tsx";
-import { BrowserPlugin } from "./browser.tsx";
-import { Cloudflare } from "./cloudflare.tsx";
-import { CodeTruth } from "./code-truth.tsx";
-import { Coding } from "./coding.tsx";
-import { GitHubConnection } from "./github.tsx";
-import { GitHubNotificationSettings } from "./github-notifications.tsx";
-import { Google } from "./google.tsx";
 import { IconButton } from "./icon-button.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
-import { NowledgeMem } from "./nowledge-mem.tsx";
-import { Obsidian } from "./obsidian.tsx";
 import { PluginDetailHeading, PluginToggle } from "./plugin-detail.tsx";
-import { PackageSourceModal } from "./plugin-packages.tsx";
-import { ReviewBot } from "./review-bot.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { ErrorToast, useToast } from "./toast.tsx";
+
+const Antigravity = lazy(() =>
+  import("./antigravity.tsx").then((m) => ({ default: m.Antigravity })),
+);
+const BrowserPlugin = lazy(() =>
+  import("./browser.tsx").then((m) => ({ default: m.BrowserPlugin })),
+);
+const Cloudflare = lazy(() =>
+  import("./cloudflare.tsx").then((m) => ({ default: m.Cloudflare })),
+);
+const CodeTruth = lazy(() =>
+  import("./code-truth.tsx").then((m) => ({ default: m.CodeTruth })),
+);
+const Coding = lazy(() =>
+  import("./coding.tsx").then((m) => ({ default: m.Coding })),
+);
+const GitHubConnection = lazy(() =>
+  import("./github.tsx").then((m) => ({ default: m.GitHubConnection })),
+);
+const GitHubNotificationSettings = lazy(() =>
+  import("./github-notifications.tsx").then((m) => ({
+    default: m.GitHubNotificationSettings,
+  })),
+);
+const Google = lazy(() =>
+  import("./google.tsx").then((m) => ({ default: m.Google })),
+);
+const NowledgeMem = lazy(() =>
+  import("./nowledge-mem.tsx").then((m) => ({ default: m.NowledgeMem })),
+);
+const Obsidian = lazy(() =>
+  import("./obsidian.tsx").then((m) => ({ default: m.Obsidian })),
+);
+const PackageSourceModal = lazy(() =>
+  import("./plugin-packages.tsx").then((m) => ({
+    default: m.PackageSourceModal,
+  })),
+);
+const ReviewBot = lazy(() =>
+  import("./review-bot.tsx").then((m) => ({ default: m.ReviewBot })),
+);
 
 type Request = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 type View = "catalog" | "installed" | "market";
@@ -187,6 +223,11 @@ export function Plugins({
   }, [load, pluginId, view]);
   useEffect(() => {
     if (view !== "catalog") return;
+    if (data?.builtIns) {
+      setBuiltIns(data.builtIns);
+      return;
+    }
+    if (loading) return;
     let active = true;
     void Promise.allSettled([
       request<GooglePage>(`${endpoint}/google`),
@@ -254,7 +295,7 @@ export function Plugins({
     return () => {
       active = false;
     };
-  }, [endpoint, request, view]);
+  }, [data?.builtIns, endpoint, loading, request, view]);
   useEffect(() => {
     if (view !== "catalog" || params.get("add") !== "1") return;
     setEditing("__new");
@@ -305,7 +346,7 @@ export function Plugins({
                   (loading ? (pluginId ?? "Plugin") : "Plugin not found"));
 
   return (
-    <>
+    <Suspense fallback={<SkeletonRows label="Loading plugin" rows={4} />}>
       {view === "catalog" ? (
         <header className="page-heading">
           <p className="eyebrow">TELO / WORKSPACE</p>
@@ -895,7 +936,7 @@ export function Plugins({
           />
         </Modal>
       )}
-    </>
+    </Suspense>
   );
 }
 

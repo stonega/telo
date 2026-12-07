@@ -164,21 +164,33 @@ function summary(
   };
 }
 
+export function threadGroupUpdatedAt(group: ThreadGroup): string {
+  const first = group.runs[0];
+  if (!first) return "";
+  return group.runs.reduce((latest, run) => {
+    const at =
+      run.finishedAt && run.finishedAt > run.at ? run.finishedAt : run.at;
+    return at > latest ? at : latest;
+  }, first.at);
+}
+
 export function threadSummaries(
   w: Workspace,
   offset: number,
   limit: number,
   botUsername?: string,
 ) {
-  const profiles = users(w);
-  const items = [...threadGroups(w).values()].map((group) =>
-    summary(w, group, profiles, botUsername),
-  );
+  const ranked = [...threadGroups(w).values()].map((group) => ({
+    group,
+    updatedAt: threadGroupUpdatedAt(group),
+  }));
   // Reverse insertion order breaks equal activity timestamps deterministically.
-  items.reverse().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  ranked.reverse().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const page = ranked.slice(offset, offset + limit);
+  const profiles = page.length > 0 ? users(w) : new Map();
   return {
-    items: items.slice(offset, offset + limit),
-    total: items.length,
+    items: page.map(({ group }) => summary(w, group, profiles, botUsername)),
+    total: ranked.length,
     offset,
     limit,
   };

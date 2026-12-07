@@ -1,6 +1,7 @@
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { secureHeaders } from "hono/secure-headers";
 import { ZodError } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
@@ -88,46 +89,61 @@ export function createApp(
     plugins.searchConsole,
     github.repositorySync,
   );
+  const defaultHeaders = secureHeaders({
+    xFrameOptions: "SAMEORIGIN",
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      imgSrc: ["'self'", "data:"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      formAction: ["'self'", "https://github.com"],
+    },
+  });
+  const miniHeaders = secureHeaders({
+    xFrameOptions: false,
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "https://telegram.org"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      connectSrc: ["'self'"],
+      imgSrc: ["'self'", "data:"],
+      objectSrc: ["'none'"],
+      frameAncestors: [
+        "https://web.telegram.org",
+        "https://*.telegram.org",
+        "https://telegram.org",
+      ],
+      formAction: ["'self'", "https://github.com"],
+    },
+  });
+  const defaultBodyLimit = bodyLimit({
+    maxSize: 65536,
+    onError: (c) => c.json({ error: "payload_too_large" }, 413),
+  });
+  const githubWebhookBodyLimit = bodyLimit({
+    maxSize: 2 * 1024 * 1024,
+    onError: (c) => c.json({ error: "payload_too_large" }, 413),
+  });
+  app.use("*", compress());
   app.use("*", (c, next) =>
-    secureHeaders({
-      xFrameOptions: c.req.path === "/mini" ? false : "SAMEORIGIN",
-      contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        scriptSrc:
-          c.req.path === "/mini"
-            ? ["'self'", "https://telegram.org"]
-            : ["'self'"],
-        styleSrc:
-          c.req.path === "/mini" ? ["'self'", "'unsafe-inline'"] : ["'self'"],
-        connectSrc: ["'self'"],
-        imgSrc: ["'self'", "data:"],
-        objectSrc: ["'none'"],
-        frameAncestors:
-          c.req.path === "/mini"
-            ? [
-                "https://web.telegram.org",
-                "https://*.telegram.org",
-                "https://telegram.org",
-              ]
-            : ["'none'"],
-        formAction: ["'self'", "https://github.com"],
-      },
-    })(c, next),
+    (c.req.path === "/mini" ? miniHeaders : defaultHeaders)(c, next),
   );
   app.use("*", (c, next) =>
-    bodyLimit({
-      maxSize: c.req.path.startsWith("/github/webhook/")
-        ? 2 * 1024 * 1024
-        : 65536,
-      onError: (c) => c.json({ error: "payload_too_large" }, 413),
-    })(c, next),
+    (c.req.path.startsWith("/github/webhook/")
+      ? githubWebhookBodyLimit
+      : defaultBodyLimit)(c, next),
   );
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   app.get("/readyz", async (c) => {
-    const deployment = await store.deployment();
-    const heartbeat = await store.pool.query(
-      "SELECT 1 FROM worker_heartbeats WHERE at>now()-interval '30 seconds' LIMIT 1",
-    );
+    const [deployment, heartbeat] = await Promise.all([
+      store.deployment(),
+      store.pool.query(
+        "SELECT 1 FROM worker_heartbeats WHERE at>now()-interval '30 seconds' LIMIT 1",
+      ),
+    ]);
     const receiverReady =
       setup.telegramTransport !== "polling" ||
       !deployment.credentials.bot ||
@@ -237,7 +253,14 @@ export function createApp(
       browserMiniRoutes(store, encryptionKey, origin, plugins.browser),
     );
   }
-  app.get("/mini", serveStatic({ path: "./dist/web/mini.html" }));
+  app.get(
+    "/mini",
+    async (c, next) => {
+      c.header("Cache-Control", "no-cache");
+      await next();
+    },
+    serveStatic({ path: "./dist/web/mini.html" }),
+  );
   app.route(
     "/",
     adminRoutes({
@@ -258,10 +281,40 @@ export function createApp(
     ).rows[0];
     return c.redirect(row?.claimed ? "/admin" : "/setup");
   });
-  app.get("/assets/*", serveStatic({ root: "./dist/web" }));
-  app.get("/setup", serveStatic({ path: "./dist/web/index.html" }));
-  app.get("/admin", serveStatic({ path: "./dist/web/index.html" }));
-  app.get("/admin/*", serveStatic({ path: "./dist/web/index.html" }));
+  app.get(
+    "/assets/*",
+    async (c, next) => {
+      const immutable =
+        Boolean(c.req.query("v")) || c.req.path.startsWith("/assets/chunks/");
+      c.header(
+        "Cache-Control",
+        immutable
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=3600",
+      );
+      await next();
+    },
+    serveStatic({ root: "./dist/web" }),
+  );
+  const noCacheHtml: MiddlewareHandler = async (c, next) => {
+    c.header("Cache-Control", "no-cache");
+    await next();
+  };
+  app.get(
+    "/setup",
+    noCacheHtml,
+    serveStatic({ path: "./dist/web/index.html" }),
+  );
+  app.get(
+    "/admin",
+    noCacheHtml,
+    serveStatic({ path: "./dist/web/index.html" }),
+  );
+  app.get(
+    "/admin/*",
+    noCacheHtml,
+    serveStatic({ path: "./dist/web/index.html" }),
+  );
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((error, c) => {
     if (error instanceof Fault) {

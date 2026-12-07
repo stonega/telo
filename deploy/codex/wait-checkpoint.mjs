@@ -7,6 +7,11 @@ const seconds = Number(process.argv[2]);
 if (!Number.isInteger(seconds) || seconds < 1 || seconds > 1800)
   throw Error("Checkpoint wait must be 1–1800 seconds");
 const root = process.env.CODEX_RUNNER_STATE ?? "/var/lib/telo-codex";
+const parsedPollMs = Number(process.env.CODEX_CHECKPOINT_POLL_MS);
+const pollMs =
+  Number.isFinite(parsedPollMs) && parsedPollMs >= 10 && parsedPollMs <= 1000
+    ? parsedPollMs
+    : 1000;
 const deadline = Date.now() + seconds * 1000;
 const safe = new Set([
   "ready",
@@ -50,6 +55,6 @@ for (;;) {
     lastCount = active;
     lastNotice = Date.now();
   }
-  await setTimeout(Math.min(1000, deadline - Date.now()));
+  await setTimeout(Math.min(pollMs, deadline - Date.now()));
 }
 console.log("Coding attempts are at durable checkpoints.");
