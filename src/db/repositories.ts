@@ -34,13 +34,18 @@ interface WorkspaceSnapshot {
 
 const snapshots = new WeakMap<Workspace, WorkspaceSnapshot>();
 
-function workspaceDefaults(workspace: Workspace): Workspace {
+/** Normalize projected settings and skills without loading or writing history. */
+export function applyWorkspaceCoreDefaults(workspace: WorkspaceCore): void {
   workspace.settings.currency ??= "USD";
+  ensureTelegramWidgetSkill(workspace);
+}
+
+function workspaceDefaults(workspace: Workspace): Workspace {
+  applyWorkspaceCoreDefaults(workspace);
   workspace.messages ??= [];
   workspace.runs ??= [];
   workspace.deliveries ??= [];
   workspace.audit ??= [];
-  ensureTelegramWidgetSkill(workspace);
   return workspace;
 }
 

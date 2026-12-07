@@ -83,7 +83,9 @@ function upgradeTelegramWidgetSkill(skill: Workspace["skills"][number]) {
 }
 
 /** Existing tenants get the preset and approved updates while preserving disablement. */
-export function ensureTelegramWidgetSkill(w: Workspace) {
+export function ensureTelegramWidgetSkill(
+  w: Pick<Workspace, "id" | "deletion" | "skills">,
+) {
   if (w.deletion) return;
   const existing = w.skills.find((s) => s.draft.slug === "telegram-widgets");
   if (existing) {

@@ -1433,6 +1433,11 @@ suite("PostgreSQL integration (isolated database)", () => {
       [w.id],
     );
     expect((await (await request(path)).json()).settings.currency).toBe("USD");
+    const persisted = await store.pool.query<{ currency: string | null }>(
+      "SELECT data #>> '{settings,currency}' AS currency FROM workspaces WHERE id=$1",
+      [w.id],
+    );
+    expect(persisted.rows[0]?.currency).toBeNull();
     expect(
       (await store.all()).find((value) => value.id === w.id)?.settings.currency,
     ).toBe("USD");

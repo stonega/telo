@@ -4,6 +4,7 @@ import { attemptCost } from "../../agent/limits.ts";
 import { modelCapabilities } from "../../agent/runtime.ts";
 import { browserPanelRun, browserRunPrivate } from "../../browser/privacy.ts";
 import { cancelRequest } from "../../coding/tasks.ts";
+import { applyWorkspaceCoreDefaults } from "../../db/repositories.ts";
 import {
   requireThat,
   settingsSchema,
@@ -154,6 +155,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         );
       }
       case "settings": {
+        applyWorkspaceCoreDefaults(coreWorkspace);
         const deployment = await store.deployment(undefined, {
           workspaceId: id,
         });
@@ -230,6 +232,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         );
       }
       case "skills":
+        applyWorkspaceCoreDefaults(coreWorkspace);
         return c.json({
           ...take(
             coreWorkspace.skills.map((s) => ({

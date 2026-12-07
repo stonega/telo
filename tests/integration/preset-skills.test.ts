@@ -68,6 +68,11 @@ const url = process.env.TEST_DATABASE_URL;
       true,
       true,
     ]);
+    const persisted = await store.pool.query<{ count: number }>(
+      "SELECT jsonb_array_length(data->'skills') AS count FROM workspaces WHERE id=$1",
+      [w.id],
+    );
+    expect(persisted.rows[0]?.count).toBe(w.skills.length);
     const before = await store.read(w.id);
     const edited = await request(`/${skill.id}`, "PUT", {
       version: 1,

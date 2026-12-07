@@ -29,6 +29,26 @@ async function fixture(page: Page) {
       }
       return route.fulfill({ json: saved });
     }
+    if (path === `/api/admin/workspaces/${workspaceId}/models`) {
+      return route.fulfill({
+        json: {
+          version: 1,
+          revision: 0,
+          providers: [],
+          selection: null,
+          searchProviderId: null,
+          transcriptionProviderId: null,
+          legacy: false,
+          configured: false,
+        },
+      });
+    }
+    if (
+      path === "/api/admin/operator/search-providers" ||
+      path === "/api/admin/operator/transcription-providers"
+    ) {
+      return route.fulfill({ json: { version: 1, providers: [] } });
+    }
     const json =
       path === "/api/setup/status"
         ? { initialized: true }
