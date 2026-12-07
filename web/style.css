@@ -1759,7 +1759,7 @@ button.github-repository-more:hover:not(:disabled) {
   letter-spacing: -0.02em;
   color: var(--ui-accent);
 }
-.stats span {
+.stats a > span {
   display: block;
   margin-top: 2px;
   font-size: 12px;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { OverviewMetrics } from "../../src/admin/overview.ts";
-import { formatOverviewStatSub } from "../../web/overview-dashboard.tsx";
+import { formatOverviewStatSub } from "../../web/overview-layout.tsx";
 
 describe("Overview stat sub-metric formatting", () => {
   const baseMetrics: OverviewMetrics = {

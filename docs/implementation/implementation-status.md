@@ -5,6 +5,28 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Overview layout while the page loads (2026-12-07)
+
+After startup establishes the session and workspace, Overview shows its heading,
+description, count cards and permitted connection cards while its code downloads.
+The data-loading state shares that layout. Unknown values use skeletons, and
+connection management stays disabled until the data arrives. Startup before
+session resolution still uses the neutral Telo screen.
+
+Browser scope was selected from `a59b5db`, which records the verified
+`6668690` deployment. Both slow-code regressions found the generic loader
+without the fix. All 13 cases in `overview-loading.e2e.ts` passed on an isolated
+local snapshot, including slow code, slow data, access, retry and adjacent
+Settings cases. Both `overview-coding-counts.e2e.ts` cases passed against the
+same build. Visual checks at 1280px and 390px covered both loading phases,
+failure and populated retry, including mobile dark mode. The adjacent Settings
+test now returns the model catalogs and expects the existing Bot chat model card,
+after a fixture failure reproduced on the clean baseline. Wider checks exercised admin routing, workspace navigation,
+authentication and connection controls. The clean baseline reproduced
+startup, sign-in and session-expiry failures found in those wider checks.
+No earlier browser results were reused, and no full browser or live deployment
+verification is claimed.
+
 ## Telegram bot settings switches (2026-12-07)
 
 Operations shows the five Telegram bot options as labeled switches in the Edit

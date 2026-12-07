@@ -2594,8 +2594,13 @@ Use this format for each preference:
   2026-10-06 — user showed the home loader displaying an empty audit table and
   requested showing all known page elements, with skeletons only where loading is
   required. Select the page layout from the route and established permissions,
-  independent of whether its data has arrived. Overview keeps its count cards,
-  available connection cards and team configuration labels visible while loading.
+  independent of whether its data has arrived. Overview keeps its count cards
+  and available connection cards visible while loading. Settings keeps its team
+  configuration labels visible while loading.
+  2026-12-07 — user showed the generic “Loading…” screen on Overview and asked
+  for the layout of the finished page. Once the session and workspace are
+  established, the Overview heading, description, labeled count cards and
+  permitted connection cards appear even while the page code is downloading.
 - **Exceptions:** App startup uses only the centered Telo logo and brand text
   while deployment status, session and workspaces are unknown; show setup or sign-in
   only after those checks finish. 2026-10-05 — user reported that a completed

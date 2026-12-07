@@ -39,6 +39,7 @@ import {
   setCsrf,
 } from "./admin-shared.tsx";
 import { ApplicationUpdate } from "./application-update.tsx";
+import { OverviewLayout } from "./overview-layout.tsx";
 import { Auth } from "./pages/auth-setup.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -98,6 +99,20 @@ const SelfCheck = lazy(() =>
 const SiteDomain = lazy(() =>
   import("./site-domain.tsx").then((m) => ({ default: m.SiteDomain })),
 );
+
+function WorkspaceOverview({
+  id,
+  admin,
+}: {
+  id: string;
+  admin: Session["admin"];
+}) {
+  return (
+    <Suspense fallback={<OverviewLayout id={id} admin={admin} loading />}>
+      <WorkspacePage id={id} resource="overview" admin={admin} />
+    </Suspense>
+  );
+}
 
 function sameWorkspaces(
   a: { id: string; name: string }[],
@@ -928,13 +943,21 @@ function Shell() {
                       path={path}
                       element={
                         chosen ? (
-                          <WorkspacePage
-                            key={`${chosen}:${path}`}
-                            id={chosen}
-                            resource={path ?? "overview"}
-                            admin={current.admin}
-                            onWorkspaceDeleted={handleWorkspaceDeleted}
-                          />
+                          path === "overview" ? (
+                            <WorkspaceOverview
+                              key={chosen}
+                              id={chosen}
+                              admin={current.admin}
+                            />
+                          ) : (
+                            <WorkspacePage
+                              key={`${chosen}:${path}`}
+                              id={chosen}
+                              resource={path}
+                              admin={current.admin}
+                              onWorkspaceDeleted={handleWorkspaceDeleted}
+                            />
+                          )
                         ) : (
                           <Setup />
                         )
@@ -947,9 +970,9 @@ function Shell() {
                 path="*"
                 element={
                   chosen ? (
-                    <WorkspacePage
+                    <WorkspaceOverview
+                      key={chosen}
                       id={chosen}
-                      resource="overview"
                       admin={current.admin}
                     />
                   ) : current.admin.operator ? (

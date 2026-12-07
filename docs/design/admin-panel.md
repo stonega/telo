@@ -351,10 +351,12 @@ above the table. Previous/next controls use the accounting API's 100-record page
 with URL offsets and visible record/page counts. Loading, empty and error states
 are explicit; the table scrolls horizontally within the card on small screens.
 Data loading preserves known headings, descriptions, controls and table columns.
-Overview immediately shows its count cards, connection cards when the session
-permits them, and team configuration labels, with skeletons for unknown counts,
-connection details and saved settings. Select the layout by route; pending Overview
-data must never show the audit table. Keep saved values visible during refreshes.
+Once startup has resolved, Overview shows its heading, description and count
+cards immediately, plus connection cards when the session permits them. This
+layout is shared while the Overview code and data load, with skeletons for
+unknown counts and connection details. Pending Overview must never show the
+generic route loader or the audit table. Settings keeps its team configuration
+labels visible while saved settings load. Keep saved values visible during refreshes.
 Unknown values and records use skeletons; dependent actions stay disabled until
 the data arrives. Codex keeps its Configuration and Coding tasks
 cards visible, and initial errors end the skeleton state with an actionable retry.

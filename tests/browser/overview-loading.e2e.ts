@@ -5,7 +5,11 @@ const workspaceId = "d2ce2eab-3b09-4e8e-858e-75c20d832517";
 const overviewEndpoint = `/api/admin/workspaces/${workspaceId}/overview`;
 const settingsEndpoint = `/api/admin/workspaces/${workspaceId}/settings`;
 
-async function overviewFixture(page: Page, operator = true) {
+async function overviewFixture(
+  page: Page,
+  operator = true,
+  beforeDataRequest?: () => Promise<void>,
+) {
   const held: Route[] = [];
   const data = {
     version: 3,
@@ -59,6 +63,7 @@ async function overviewFixture(page: Page, operator = true) {
     });
   });
   await page.goto(`/admin/overview?workspace=${workspaceId}`);
+  await beforeDataRequest?.();
   await expect.poll(() => held.length).toBe(1);
   return { held, data };
 }
@@ -89,6 +94,26 @@ async function settingsFixture(page: Page, holdSaves = false) {
       loads.push(route);
       return;
     }
+    if (path === `/api/admin/workspaces/${workspaceId}/models`) {
+      return route.fulfill({
+        json: {
+          version: 1,
+          revision: 0,
+          providers: [],
+          selection: null,
+          searchProviderId: null,
+          transcriptionProviderId: null,
+          legacy: false,
+          configured: false,
+        },
+      });
+    }
+    if (
+      path === "/api/admin/operator/search-providers" ||
+      path === "/api/admin/operator/transcription-providers"
+    ) {
+      return route.fulfill({ json: { version: 1, providers: [] } });
+    }
     await route.fulfill({
       json:
         path === "/api/setup/status"
@@ -109,6 +134,64 @@ async function settingsFixture(page: Page, holdSaves = false) {
 }
 
 for (const width of [1280, 390]) {
+  test(`Overview shows its heading and cards before the page code arrives at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const operator = width === 1280;
+    const chunks: Route[] = [];
+    await page.route("**/assets/chunks/overview-settings-*.js", (route) => {
+      chunks.push(route);
+    });
+    const heading = page.getByRole("heading", { name: "Your team, in view" });
+    const counts = page.getByRole("region", { name: "Workspace counts" });
+    const members = counts.getByRole("link", { name: "members. View details" });
+    const connections = page.getByRole("region", { name: "Connections" });
+    const { held, data } = await overviewFixture(page, operator, async () => {
+      await expect.poll(() => chunks.length).toBe(1);
+      await expect(heading).toBeVisible();
+      await expect(
+        page.getByText(
+          "A shared assistant with explicit permissions and a traceable history.",
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Loading…", exact: true }),
+      ).toHaveCount(0);
+      await expect(counts).toHaveAttribute("aria-busy", "true");
+      await expect(counts.getByRole("link")).toHaveCount(operator ? 4 : 3);
+      for (const label of ["members", "threads", "workflows"])
+        await expect(
+          counts.getByRole("link", { name: `${label}. View details` }),
+        ).toBeVisible();
+      await expect(members.locator(".skeleton").first()).toBeVisible();
+      if (operator) {
+        await expect(connections).toBeVisible();
+        await expect(
+          connections.getByRole("button", { name: "Manage bot" }),
+        ).toBeDisabled();
+        await expect(
+          connections.getByRole("button", { name: "Manage GitHub" }),
+        ).toBeDisabled();
+      } else {
+        await expect(connections).toHaveCount(0);
+      }
+      await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+      await page.screenshot({
+        path: test.info().outputPath("overview-route-pending.png"),
+      });
+      await chunks.shift()?.continue();
+    });
+    await expect(heading).toBeVisible();
+    await expect(members).toBeVisible();
+    await expect(counts).toHaveAttribute("aria-busy", "true");
+    await held.shift()?.fulfill({ json: data });
+    await expect(counts).toHaveAttribute("aria-busy", "false");
+    await expect(
+      counts.getByRole("link", { name: "8 members. View details" }),
+    ).toBeVisible();
+  });
+
   test(`Team budgets support None, explicit values and zero without model-call settings at ${width}px`, async ({
     page,
   }) => {
@@ -391,7 +474,12 @@ for (const width of [1280, 390]) {
         .evaluateAll((elements) =>
           elements.map((el) => el.getAttribute("aria-label")),
         );
-      expect(cards).toEqual(["Team", "Workspace activity", "Delete workspace"]);
+      expect(cards).toEqual([
+        "Team",
+        "Bot chat model",
+        "Workspace activity",
+        "Delete workspace",
+      ]);
       await page.screenshot({
         path: test.info().outputPath(`settings-loaded-${theme}.png`),
         fullPage: true,

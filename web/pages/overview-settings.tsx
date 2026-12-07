@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink } from "react-router";
 import type { OverviewResponse } from "../../src/admin/overview.ts";
-import { workspacePath } from "../../src/admin/paths.ts";
 import type { Audit, Session, Settings } from "../../src/domain.ts";
 import { settingsSchema } from "../../src/domain.ts";
 import {
@@ -19,10 +17,13 @@ import { IconButton } from "../icon-button.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
 import { ModelConfiguration } from "../model-providers.tsx";
 import {
-  formatOverviewStatSub,
   OverviewCapabilitiesCard,
   OverviewDashboard,
 } from "../overview-dashboard.tsx";
+import {
+  OverviewLayout,
+  showsOverviewCodingTasks,
+} from "../overview-layout.tsx";
 import { Select } from "../select.tsx";
 import { workspaceFields } from "../settings-fields.ts";
 import { Skeleton } from "../skeleton.tsx";
@@ -93,25 +94,66 @@ export function ReadPage({
   >(`/api/admin/workspaces/${id}/${resource}`);
   const [managingBot, setManagingBot] = useState(false);
   const [managingGitHub, setManagingGitHub] = useState(false);
-  const counts = {
-    members: data?.counts?.members,
-    threads: data?.counts?.threads,
-    workflows: data?.counts?.workflows,
-    ...(data?.counts?.codingTasks !== undefined
-      ? { codingTasks: data.counts.codingTasks }
-      : admin.operator && !admin.telegramId
-        ? { codingTasks: undefined }
-        : {}),
-  };
-  const hasCodingTasksCard = "codingTasks" in counts;
+  if (resource === "overview") {
+    return (
+      <OverviewLayout
+        id={id}
+        admin={admin}
+        data={data}
+        loading={loading}
+        error={error}
+        onRetry={reload}
+        onManageBot={() => setManagingBot(true)}
+        onManageGitHub={() => setManagingGitHub(true)}
+        capabilities={
+          data?.setup && (
+            <OverviewCapabilitiesCard
+              workspaceId={id}
+              setup={data.setup}
+              operator={admin.operator}
+            />
+          )
+        }
+      >
+        {!data?.connections && !admin.operator && data?.setup && (
+          <div className="overview-standalone-capabilities">
+            <OverviewCapabilitiesCard
+              workspaceId={id}
+              setup={data.setup}
+              operator={false}
+            />
+          </div>
+        )}
+        <OverviewDashboard
+          workspaceId={id}
+          data={data}
+          loading={loading}
+          operatorView={showsOverviewCodingTasks(admin, data)}
+        />
+        {managingBot && (
+          <TelegramBotDialog
+            key={id}
+            workspaceId={id}
+            onClose={() => setManagingBot(false)}
+            onUpdated={reload}
+          />
+        )}
+        {managingGitHub && (
+          <GitHubConnection
+            request={api}
+            workspaceId={id}
+            open
+            onClose={() => setManagingGitHub(false)}
+            onUpdated={() => reload()}
+          />
+        )}
+      </OverviewLayout>
+    );
+  }
+
   return (
     <Page
-      title={resource === "overview" ? "Your team, in view" : "Audit history"}
-      description={
-        resource === "overview"
-          ? "A shared assistant with explicit permissions and a traceable history."
-          : undefined
-      }
+      title="Audit history"
       actions={
         error && (
           <Action loading={loading} onClick={async () => reload()}>
@@ -122,218 +164,28 @@ export function ReadPage({
     >
       {error && <Notice error>{error}</Notice>}
       <Pager data={data} />
-      {resource === "overview" ? (
-        <>
-          <section
-            className="stats"
-            aria-label="Workspace counts"
-            aria-busy={loading}
-          >
-            {Object.entries(counts).map(([key, value]) => {
-              const sub = formatOverviewStatSub(
-                key,
-                data?.metrics,
-                data?.counts?.runs,
-              );
-              return (
-                <NavLink
-                  key={key}
-                  to={workspacePath(
-                    id,
-                    key === "codingTasks" ? "plugins/codex" : key,
-                    key === "codingTasks"
-                      ? { hash: "coding-tasks" }
-                      : undefined,
-                  )}
-                  aria-label={`${value !== undefined ? `${value} ` : loading ? "" : "Unavailable "}${key === "codingTasks" ? "coding tasks" : key}. View details`}
-                >
-                  <strong>
-                    {value ??
-                      (loading ? <Skeleton width="64px" height="35px" /> : "—")}
-                  </strong>
-                  <span>{key === "codingTasks" ? "Coding tasks" : key}</span>
-                  {sub && (
-                    <small className="stat-sub" aria-hidden="true">
-                      {sub}
-                    </small>
-                  )}
-                </NavLink>
-              );
-            })}
-          </section>
-          {(data?.connections || (!data && admin.operator)) && (
-            <section
-              className={`overview-connections${data?.setup ? " has-capabilities" : ""}`}
-              aria-label="Connections"
-            >
-              <section
-                className="card overview-connection-card"
-                aria-label="Telegram bot"
-                aria-busy={loading}
-              >
-                <div className="row overview-connection-heading">
-                  <h2>Telegram bot</h2>
-                  {data?.connections ? (
-                    <span
-                      className={`pill${data.connections.bot.configured ? " good" : ""}`}
-                    >
-                      {data.connections.bot.configured
-                        ? "Configured"
-                        : "Not configured"}
-                    </span>
-                  ) : loading ? (
-                    <Skeleton width="7em" />
-                  ) : null}
-                </div>
-                <p>
-                  {!data?.connections ? (
-                    loading ? (
-                      <Skeleton width="65%" />
-                    ) : (
-                      "Unavailable"
-                    )
-                  ) : data.connections.bot.configured &&
-                    data.connections.bot.username ? (
-                    <a
-                      href={`https://t.me/${encodeURIComponent(data.connections.bot.username)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      @{data.connections.bot.username}
-                    </a>
-                  ) : (
-                    "Connect a Telegram bot to use this workspace in chat."
-                  )}
-                </p>
-                <button
-                  type="button"
-                  disabled={!data?.connections || loading || !!error}
-                  onClick={() => {
-                    setManagingBot(true);
-                  }}
-                >
-                  Manage bot
-                </button>
-              </section>
-              <section
-                className="card overview-connection-card"
-                aria-label="GitHub"
-                aria-busy={loading}
-              >
-                <div className="row overview-connection-heading">
-                  <h2>GitHub</h2>
-                  {data?.connections ? (
-                    <span
-                      className={`pill${data.connections.github.connected ? " good" : ""}`}
-                    >
-                      {data.connections.github.connected
-                        ? "Connected"
-                        : "Not connected"}
-                    </span>
-                  ) : loading ? (
-                    <Skeleton width="7em" />
-                  ) : null}
-                </div>
-                <p>
-                  {!data?.connections ? (
-                    loading ? (
-                      <Skeleton width="65%" />
-                    ) : (
-                      "Unavailable"
-                    )
-                  ) : data.connections.github.connected ? (
-                    <>
-                      {data.connections.github.account ? (
-                        <a
-                          href={`https://github.com/${encodeURIComponent(data.connections.github.account)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {data.connections.github.account}
-                        </a>
-                      ) : (
-                        "GitHub App"
-                      )}
-                      {` · ${data.connections.github.repositories} ${data.connections.github.repositories === 1 ? "repository" : "repositories"}`}
-                    </>
-                  ) : (
-                    "Connect a GitHub App to grant repository access."
-                  )}
-                </p>
-                <button
-                  type="button"
-                  disabled={!data?.connections || loading || !!error}
-                  onClick={() => setManagingGitHub(true)}
-                >
-                  Manage GitHub
-                </button>
-              </section>
-              {data?.setup && (
-                <OverviewCapabilitiesCard
-                  workspaceId={id}
-                  setup={data.setup}
-                  operator={admin.operator}
-                />
-              )}
-            </section>
-          )}
-          {!data?.connections && !admin.operator && data?.setup && (
-            <div className="overview-standalone-capabilities">
-              <OverviewCapabilitiesCard
-                workspaceId={id}
-                setup={data.setup}
-                operator={false}
-              />
-            </div>
-          )}
-          <OverviewDashboard
-            workspaceId={id}
-            data={data}
-            loading={loading}
-            operatorView={hasCodingTasksCard}
-          />
-          {managingBot && (
-            <TelegramBotDialog
-              key={id}
-              workspaceId={id}
-              onClose={() => setManagingBot(false)}
-              onUpdated={reload}
-            />
-          )}
-          {managingGitHub && (
-            <GitHubConnection
-              request={api}
-              workspaceId={id}
-              open
-              onClose={() => setManagingGitHub(false)}
-              onUpdated={() => reload()}
-            />
-          )}
-        </>
-      ) : (
-        <section className="card">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Action</th>
-                <th>Actor</th>
-                <th>Target</th>
+      <section className="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Action</th>
+              <th>Actor</th>
+              <th>Target</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.items?.map((a) => (
+              <tr key={a.id}>
+                <td>{new Date(a.at).toLocaleString()}</td>
+                <td>{a.action}</td>
+                <td>{a.actor}</td>
+                <td>{a.target}</td>
               </tr>
-            </thead>
-            <tbody>
-              {data?.items?.map((a) => (
-                <tr key={a.id}>
-                  <td>{new Date(a.at).toLocaleString()}</td>
-                  <td>{a.action}</td>
-                  <td>{a.actor}</td>
-                  <td>{a.target}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
+            ))}
+          </tbody>
+        </table>
+      </section>
     </Page>
   );
 }

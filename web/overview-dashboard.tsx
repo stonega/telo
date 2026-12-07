@@ -19,42 +19,6 @@ import {
   sourceColor,
 } from "./usage-charts.tsx";
 
-export function formatOverviewStatSub(
-  key: string,
-  metrics?: OverviewMetrics,
-  runsCount?: number,
-): string | null {
-  if (!metrics) return null;
-  if (key === "members") {
-    const groups = `${metrics.activeGroups} active ${metrics.activeGroups === 1 ? "group" : "groups"}`;
-    return metrics.pendingAccessRequests > 0
-      ? `${groups} · ${metrics.pendingAccessRequests} pending`
-      : groups;
-  }
-  if (key === "threads") {
-    const active7d = `${metrics.threads7d} active in 7d`;
-    return runsCount !== undefined
-      ? `${active7d} · ${runsCount} ${runsCount === 1 ? "run" : "runs"}`
-      : active7d;
-  }
-  if (key === "workflows") {
-    const active = `${metrics.activeWorkflows} active`;
-    const skills = `${metrics.enabledSkills} ${metrics.enabledSkills === 1 ? "skill" : "skills"}`;
-    return metrics.autoSkills > 0
-      ? `${active} · ${skills} (${metrics.autoSkills} auto)`
-      : `${active} · ${skills}`;
-  }
-  if (key === "codingTasks" && metrics.coding) {
-    const { active, review, codexCount, antigravityCount } = metrics.coding;
-    const statusPart = `${active} active · ${review} in review`;
-    if (codexCount > 0 && antigravityCount > 0) {
-      return `${statusPart} · Codex + Agy`;
-    }
-    return statusPart;
-  }
-  return null;
-}
-
 function formatShortTime(iso?: string): string {
   if (!iso) return "—";
   const date = new Date(iso);
