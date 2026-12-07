@@ -27,8 +27,29 @@ motion. Other browser suites and live Telegram were not reverified.
 Biome, type checks, the build and the offline Node runtime contract passed. Bun
 on disposable PostgreSQL 17 reported 1,980 passes, nine optional sandbox-image
 skips and two failures. The legacy preset skill count and team currency default
-failures reproduced on clean `5c57bb3` and were left unchanged. No deployment
-was performed.
+failures reproduced on clean `5c57bb3` and were left unchanged in the initial
+UI commit.
+
+The release follow-up restored those defaults in lightweight read-only admin
+responses without loading history or persisting defaults during GET requests.
+It also corrected the team currency browser fixture to return the model
+catalogs used by Workspace settings. On Bun 1.3.14 and Node 24, lint, types,
+build and the runtime contract passed. Bun reported 1,982 passes and nine
+optional sandbox-image skips. The 83 passing browser cases were retained after
+the fixture-only correction, and all four currency cases passed on rerun.
+
+At 06:38:49 UTC, bundle `1796625239117-33316474` deployed commit
+`6668690089f6c36487e0f80e4b7d1892fffa9574` (tree
+`6cd96b4486f6fb85829c0f2e1ceff514e7c7d967`) from `origin/main` to the active
+Kiri stack at `dev.stonegate.me`. The app image was
+`sha256:31528f249ef0cb2bee4c976a822e441587a834183db0924e36343cf1b9f14229`.
+Exact images passed the offline runtime and Code Truth probes, disposable
+Compose readiness, migration rerun and backup/restore checks. The guarded
+cutover verified the protected production backup and preserved configuration,
+mounts and the PostgreSQL container. All five services were healthy, both
+writers matched the tested admin assets, and the public health, readiness,
+admin entry and Operations chunk were verified. Verify run `47764725105` was
+pending at handoff. No stable release or version bump was made.
 
 ## Gemini 3.5 Transcribe as an optional provider (2026-12-06)
 
