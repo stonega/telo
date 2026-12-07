@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { workspacePath } from "../src/admin/paths.ts";
+import {
+  adminPath,
+  workspacePath,
+  workspaceSettingsPaths,
+} from "../src/admin/paths.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
 import { Select } from "./select.tsx";
@@ -75,10 +79,12 @@ export function GitHubPopupCallback() {
   const workspaceId = params.get("workspace") ?? undefined;
   const fallbackHref =
     status === "app-created" && workspaceId
-      ? workspacePath(workspaceId, "plugins", {
+      ? workspacePath(workspaceId, workspaceSettingsPaths.github, {
           query: { github: "app-created" },
         })
-      : `/admin/plugins?github=${status}`;
+      : adminPath(workspaceSettingsPaths.github, undefined, {
+          query: { github: status },
+        });
   useEffect(() => {
     const message: GitHubRegistrationMessage = {
       type: "github-app-registration",

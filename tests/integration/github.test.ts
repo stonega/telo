@@ -117,7 +117,7 @@ const url = process.env.TEST_DATABASE_URL;
       `/api/admin/github/callback?state=${state}&code=fixture-code`,
     );
     expect(callback.headers.get("location")).toBe(
-      `/admin/workspaces/${id}/plugins?github=authorized`,
+      `/admin/workspaces/${id}/settings/github?github=authorized`,
     );
     return state;
   }

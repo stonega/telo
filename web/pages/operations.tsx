@@ -15,7 +15,6 @@ import { IconButton } from "../icon-button.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
 import { RecordForm } from "../record-form.tsx";
 import { Skeleton } from "../skeleton.tsx";
-import { SwitchRow } from "../switch-row.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 
 export function Operations({ workspaceId }: { workspaceId: string }) {
@@ -29,28 +28,12 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
     audit: Record<string, unknown>[];
   }>("/api/admin/operator/health");
   const progress = useData<Progress>("/api/setup/progress");
-  const connection = progress.data?.workspaces.find(
-    (w) => w.id === workspaceId,
-  )?.telegram;
-  const currentBot = connection ? connection.bot : progress.data?.bot;
-  const botQuery = connection ? `?workspace=${workspaceId}` : "";
   const [accountResult, setAccountResult] = useState<unknown>();
   const [verificationResult, setVerificationResult] = useState<unknown>();
   const [diagnostic, setDiagnostic] = useState<unknown>();
   const [editor, setEditor] = useState<
-    "account" | "verification" | "recovery" | "diagnostic" | "botSettings"
+    "account" | "verification" | "recovery" | "diagnostic"
   >();
-  const [botDraft, setBotDraft] = useState<{
-    version: number;
-    canJoinGroups: boolean;
-    visibleAll: boolean;
-    hasTopicsEnabled: boolean;
-    allowsUsersToCreateTopics: boolean;
-    hasTopicSidebar: boolean;
-  }>();
-  const [botError, setBotError] = useState("");
-  const [botSyncError, setBotSyncError] = useState("");
-  const [syncingBot, setSyncingBot] = useState(false);
   const [confirming, setConfirming] = useState<{
     paused: boolean;
     version: number;
@@ -72,7 +55,7 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
       title="Operations"
       description="Service health and deployment controls. Operator privileges do not grant access to private conversations."
     >
-      <ErrorToast message={error || progress.error || botSyncError}>
+      <ErrorToast message={error || progress.error}>
         <button
           type="button"
           className="toast-retry"
@@ -148,124 +131,6 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
           Pause assistant execution and run delivery across all workspaces, or
           resume when the deployment is ready.
         </p>
-      </section>
-      <section
-        className="card"
-        aria-label="Telegram bot settings"
-        aria-busy={progress.loading || syncingBot}
-      >
-        <div className="card-heading">
-          <h2>Telegram bot settings</h2>
-          <div className="row">
-            <button
-              type="button"
-              className="secondary"
-              disabled={!currentBot || syncingBot || progress.loading}
-              onClick={async () => {
-                setSyncingBot(true);
-                setBotSyncError("");
-                try {
-                  await api(
-                    `/api/admin/operator/bot-settings/sync${botQuery}`,
-                    "POST",
-                  );
-                  notify("Bot settings synced from Telegram.");
-                  refresh();
-                } catch (e) {
-                  setBotSyncError((e as Error).message);
-                } finally {
-                  setSyncingBot(false);
-                }
-              }}
-            >
-              {syncingBot ? "Syncing…" : "Sync"}
-            </button>
-            <IconButton
-              icon="edit"
-              label="Edit bot settings"
-              showLabel
-              disabled={!currentBot || syncingBot || progress.loading}
-              onClick={() => {
-                const bot = currentBot;
-                if (!bot || !progress.data) return;
-                setBotError("");
-                setBotDraft({
-                  version: connection?.version ?? progress.data.version,
-                  canJoinGroups: bot.canJoinGroups ?? true,
-                  visibleAll: bot.visibleAll,
-                  hasTopicsEnabled: bot.hasTopicsEnabled ?? false,
-                  allowsUsersToCreateTopics:
-                    bot.allowsUsersToCreateTopics ?? false,
-                  hasTopicSidebar: bot.hasTopicSidebar ?? false,
-                });
-                setEditor("botSettings");
-              }}
-            />
-          </div>
-        </div>
-        {currentBot ? (
-          <dl className="plugin-summary">
-            {[
-              ["Primary username", `@${currentBot.username}`],
-              [
-                "Active usernames",
-                currentBot.activeUsernames?.length
-                  ? currentBot.activeUsernames
-                      .map((name) => `@${name}`)
-                      .join(", ")
-                  : `@${currentBot.username}`,
-              ],
-              [
-                "Group privacy mode",
-                currentBot.visibleAll
-                  ? "Disabled (sees all group messages)"
-                  : "Enabled (directed messages only)",
-              ],
-              [
-                "Join groups",
-                currentBot.canJoinGroups === undefined
-                  ? "Not synced"
-                  : currentBot.canJoinGroups
-                    ? "Allowed"
-                    : "Disabled",
-              ],
-              [
-                "Private chat topics",
-                currentBot.hasTopicsEnabled === undefined
-                  ? "Not synced"
-                  : currentBot.hasTopicsEnabled
-                    ? "Enabled"
-                    : "Disabled",
-              ],
-              [
-                "Topic sidebar",
-                currentBot.hasTopicSidebar === undefined
-                  ? "Not synced"
-                  : currentBot.hasTopicSidebar
-                    ? "Shown"
-                    : "Hidden",
-              ],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : progress.loading ? (
-          <dl className="plugin-summary">
-            <div>
-              <dt>Primary username</dt>
-              <dd>
-                <Skeleton width="8em" />
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="muted">
-            Connect a Telegram bot in Setup to manage its Telegram settings.
-          </p>
-        )}
       </section>
       <section className="card" aria-label="Run diagnostics">
         <div className="card-heading">
@@ -520,78 +385,6 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
               refresh();
             }}
           />
-        </Modal>
-      )}
-      {editor === "botSettings" && botDraft && (
-        <Modal title="Telegram bot settings" onClose={closeEditor}>
-          <p className="muted">
-            Updates are applied directly through Telegram&apos;s Bot API
-            (setMySettings) without changing callback query mode.
-          </p>
-          <div className="telegram-setting-options">
-            <SwitchRow
-              label="Allow adding bot to groups"
-              checked={botDraft.canJoinGroups}
-              onChange={(canJoinGroups) =>
-                setBotDraft({ ...botDraft, canJoinGroups })
-              }
-            />
-            <SwitchRow
-              label="Disable group privacy mode (see all group messages)"
-              checked={botDraft.visibleAll}
-              onChange={(visibleAll) =>
-                setBotDraft({ ...botDraft, visibleAll })
-              }
-            />
-            <SwitchRow
-              label="Enable topics in private chats"
-              checked={botDraft.hasTopicsEnabled}
-              onChange={(hasTopicsEnabled) =>
-                setBotDraft({
-                  ...botDraft,
-                  hasTopicsEnabled,
-                  allowsUsersToCreateTopics:
-                    hasTopicsEnabled && botDraft.allowsUsersToCreateTopics,
-                  hasTopicSidebar: hasTopicsEnabled && botDraft.hasTopicSidebar,
-                })
-              }
-            />
-            <SwitchRow
-              label="Allow users to create and delete private topics"
-              disabled={!botDraft.hasTopicsEnabled}
-              checked={botDraft.allowsUsersToCreateTopics}
-              onChange={(allowsUsersToCreateTopics) =>
-                setBotDraft({ ...botDraft, allowsUsersToCreateTopics })
-              }
-            />
-            <SwitchRow
-              label="Show private topics in a sidebar"
-              disabled={!botDraft.hasTopicsEnabled}
-              checked={botDraft.hasTopicSidebar}
-              onChange={(hasTopicSidebar) =>
-                setBotDraft({ ...botDraft, hasTopicSidebar })
-              }
-            />
-          </div>
-          {botError && <Notice error>{botError}</Notice>}
-          <ModalActions>
-            <Action
-              onError={setBotError}
-              onClick={async () => {
-                setBotError("");
-                await api(
-                  `/api/admin/operator/bot-settings${botQuery}`,
-                  "PUT",
-                  botDraft,
-                );
-                closeEditor();
-                notify("Telegram bot settings updated.");
-                refresh();
-              }}
-            >
-              Save settings
-            </Action>
-          </ModalActions>
         </Modal>
       )}
       {editor === "diagnostic" && (

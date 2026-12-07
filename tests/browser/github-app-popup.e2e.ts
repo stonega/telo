@@ -107,8 +107,8 @@ async function fixture(page: Page) {
   });
 
   await page.goto(`/admin/workspaces/${workspaceId}`);
-  await page.getByRole("button", { name: "Manage GitHub" }).click();
-  const manage = page.getByRole("dialog", { name: "Manage GitHub" });
+  await page.getByRole("link", { name: "Manage GitHub" }).click();
+  const manage = page.getByRole("region", { name: "GitHub connection" });
   await expect(manage).toBeVisible();
   return {
     manage,
@@ -123,7 +123,7 @@ test("Create GitHub App opens a browser popup, auto-closes on callback, and refr
   page,
 }) => {
   const { manage, registerBodies, markConfigured } = await fixture(page);
-  const overviewUrl = page.url();
+  const settingsUrl = page.url();
 
   await page
     .context()
@@ -134,13 +134,13 @@ test("Create GitHub App opens a browser popup, auto-closes on callback, and refr
           "{}",
       );
       expect(manifest.redirect_url).toBe(
-        `${new URL(overviewUrl).origin}/api/admin/github/app/callback`,
+        `${new URL(settingsUrl).origin}/api/admin/github/app/callback`,
       );
       markConfigured();
       await route.fulfill({
         status: 303,
         headers: {
-          location: `${new URL(overviewUrl).origin}/admin/github-popup?workspace=${workspaceId}&github=app-created`,
+          location: `${new URL(settingsUrl).origin}/admin/github-popup?workspace=${workspaceId}&github=app-created`,
         },
       });
     });
@@ -163,7 +163,7 @@ test("Create GitHub App opens a browser popup, auto-closes on callback, and refr
 
   expect(registerBodies).toHaveLength(1);
   expect(registerBodies[0]?.source).toBe("popup");
-  await expect(page).toHaveURL(overviewUrl);
+  await expect(page).toHaveURL(settingsUrl);
   await expect(createDialog).toHaveCount(0);
   await expect(manage).toBeVisible();
   await expect(

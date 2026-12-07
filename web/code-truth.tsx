@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
-import { workspacePath } from "../src/admin/paths.ts";
+import { workspacePath, workspaceSettingsPaths } from "../src/admin/paths.ts";
 import type {
   CodeRepository,
   CodeTruthPage,
@@ -218,12 +218,14 @@ export function CodeTruth({
             />
           </div>
           <p className="muted">
-            Add HTTPS GitHub repositories for this workspace. Use Manage GitHub
-            on{" "}
-            <NavLink to={workspacePath(workspaceId, "overview")}>
-              Overview
+            Add HTTPS GitHub repositories for this workspace. Connect a GitHub
+            App in{" "}
+            <NavLink
+              to={workspacePath(workspaceId, workspaceSettingsPaths.github)}
+            >
+              GitHub settings
             </NavLink>{" "}
-            to access private repositories through your GitHub App.
+            to access private repositories.
           </p>
           {!data && !error && (
             <SkeletonRows label="Code Truth repositories" rows={2} />

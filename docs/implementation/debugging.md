@@ -23,7 +23,7 @@ encryption keys, private messages and database dumps out of debugging reports.
 
 ## Missing Telegram replies
 
-If a dedicated bot has no ingress records, check **Overview → Manage bot**
+If a dedicated bot has no ingress records, check **Settings → Bot → Telegram connection → Edit**
 in its workspace. A verified token is not proof of reception. In webhook mode,
 compare the displayed registration status and workspace URL with Telegram's
 webhook information. Registration failures leave the token saved and can be

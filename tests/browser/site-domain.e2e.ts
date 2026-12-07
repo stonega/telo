@@ -11,10 +11,11 @@ test("custom domain setup preserves failed edits and fits desktop/mobile", async
 }, testInfo) => {
   const fixture = JSON.parse(
     await readFile(
-      join(
-        tmpdir(),
-        `telo-browser-${new URL(String(testInfo.project.use.baseURL)).port}-db.json`,
-      ),
+      process.env.BROWSER_DB_PATH ??
+        join(
+          tmpdir(),
+          `telo-browser-${new URL(String(testInfo.project.use.baseURL)).port}-db.json`,
+        ),
       "utf8",
     ),
   );
@@ -38,10 +39,16 @@ test("custom domain setup preserves failed edits and fits desktop/mobile", async
     const services = page.getByRole("region", {
       name: "Update connected services",
     });
-    const defaultMiniAppUrl = `${testInfo.project.use.baseURL}/mini`;
+    const defaultCallbackUrl = `${testInfo.project.use.baseURL}/api/admin/github/callback`;
     await expect(
-      services.getByText(defaultMiniAppUrl, { exact: true }),
+      services.getByText(defaultCallbackUrl, { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText("Settings → Bot", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      services.getByText("Mini App URL", { exact: true }),
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Add custom domain" }).click();
     const dialog = page.getByRole("dialog");
     await expect(
@@ -74,13 +81,19 @@ test("custom domain setup preserves failed edits and fits desktop/mobile", async
       page.getByText("Custom domain configured.", { exact: false }),
     ).toBeVisible();
     await expect(
-      page.getByText("https://admin.example.com/api/admin/github/callback", {
-        exact: true,
-      }),
+      services.getByText(
+        "https://admin.example.com/api/admin/github/callback",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 390);
     await expect(
-      services.getByText("https://admin.example.com/mini", { exact: true }),
+      services.getByText(
+        "https://admin.example.com/api/admin/github/app/callback",
+        { exact: true },
+      ),
     ).toBeVisible();
     await page.getByRole("button", { name: "Edit domain" }).click();
     await dialog.getByRole("button", { name: "Use default address" }).click();
@@ -89,7 +102,7 @@ test("custom domain setup preserves failed edits and fits desktop/mobile", async
       page.getByText("Using the deployment’s default address."),
     ).toBeVisible();
     await expect(
-      services.getByText(defaultMiniAppUrl, { exact: true }),
+      services.getByText(defaultCallbackUrl, { exact: true }),
     ).toBeVisible();
   } finally {
     await pool.end();

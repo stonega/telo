@@ -364,7 +364,7 @@ const url = process.env.TEST_DATABASE_URL;
       `/api/admin/github/app/callback?state=${state}&code=fixture-manifest-code`,
     );
     expect(callback.headers.get("location")).toBe(
-      `/admin/workspaces/${id}/plugins?github=app-created`,
+      `/admin/workspaces/${id}/settings/github?github=app-created`,
     );
     expect(callback.headers.get("referrer-policy")).toBe("no-referrer");
     await expect(
@@ -528,7 +528,7 @@ const url = process.env.TEST_DATABASE_URL;
       `/api/admin/github/app/callback?state=${stateOf(bad)}&code=invalid-code`,
     );
     expect(result.headers.get("location")).toBe(
-      "/admin/plugins?github=registration-failed",
+      "/admin/settings/github?github=registration-failed",
     );
     expect(await apps.get(admin.id)).toBeUndefined();
     const second = await login(

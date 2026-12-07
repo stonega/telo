@@ -56,7 +56,7 @@ PR/Issue automation rules (`autoReview`, `allowAutoClose`, `allowFixes`,
 `prTriggerAuthors`, `prInstructions`, `issueAutoReply`, `issueAutoFix`,
 `issueAllowAutoClose`, `issueAcceptRequests`, `issueTriggerAuthors`,
 `issueTriggerLabels`, `issueInstructions`, `instructions`) and integrated personal
-notification actions in a single tool call, also manageable from **Manage GitHub**
+notification actions in a single tool call, also manageable from **Settings → GitHub**
 (`PUT /api/admin/workspaces/:id/github/repositories/:repositoryId/rules`).
 It rejects group requests, workflows, stale run fences, changed bots
 and quotes absent from the current request. Registration is local and included in

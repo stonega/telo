@@ -18,7 +18,7 @@ Telo 的聊天、Codex 开发和 Review Bot 审查可以选择不同模型。供
 
 | 服务 | 选择位置 | 需要的能力 |
 | --- | --- | --- |
-| Telegram 聊天 | Workspace settings → Bot chat model | 流式 Chat Completions、工具调用、`max_completion_tokens`、`store:false` |
+| Telegram 聊天 | Settings → Bot → Bot chat model | 流式 Chat Completions、工具调用、`max_completion_tokens`、`store:false` |
 | 图片理解 | 同一聊天模型 | 在聊天能力之外支持图片输入 |
 | Codex 开发 | Plugins → Codex → Configuration → Edit | Responses 兼容模型，或独立的 ChatGPT device code 登录 |
 | Review Bot | Plugins → Review Bot → Configuration → Edit | 继承 Codex 或选择独立 Responses 模型；修复使用 Codex 模型 |
@@ -37,7 +37,7 @@ Telo 的聊天、Codex 开发和 Review Bot 审查可以选择不同模型。供
 编辑同一类型的供应商时，Key 留空保留原值；切换到另一种付费类型需要重新填写。
 保存凭据不会发起搜索，也不验证余额或配额。
 
-在 **Workspace settings → Bot chat model → Edit → Search provider** 选择 DuckDuckGo 预设或已添加的供应商，
+在 **Settings → Bot → Bot chat model → Edit → Search provider** 选择 DuckDuckGo 预设或已添加的供应商，
 或选择 **Disabled** 关闭搜索。保存后，聊天模型可按需要调用 `search_tool`
 查询公开网页，并引用结果链接。首次配置默认关闭，Codex 和 Review Bot 不受此选项影响。
 每次搜索最多返回 10 条带标题、链接和摘要的结果，查询最长 128 个字符。

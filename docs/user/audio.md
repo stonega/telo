@@ -3,7 +3,7 @@
 Telo can transcribe Telegram voice notes and audio recordings using built-in
 online speech-to-text providers. Your workspace operator configures a provider
 in **Model settings → Transcription providers** (OpenAI, Groq, Deepgram,
-ElevenLabs, or Gemini). In the intended workspace, open **Settings → Bot chat model → Edit**
+ElevenLabs, or Gemini). In the intended workspace, open **Settings → Bot → Bot chat model → Edit**
 and choose it under **Transcription provider**.
 
 Send a voice note in a private conversation. Telo responds to what you say

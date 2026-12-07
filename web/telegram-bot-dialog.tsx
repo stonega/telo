@@ -5,7 +5,7 @@ import {
   Field,
   Notice,
   type Progress,
-  useData,
+  type useData,
 } from "./admin-shared.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
 import { ServiceUrl } from "./service-url.tsx";
@@ -20,18 +20,13 @@ import { useToast } from "./toast.tsx";
 export function TelegramBotDialog({
   workspaceId,
   onClose,
-  onUpdated,
+  progress,
 }: {
   workspaceId: string;
   onClose: () => void;
-  onUpdated: () => void;
+  progress: ReturnType<typeof useData<Progress>>;
 }) {
-  const {
-    data,
-    error: loadError,
-    loading,
-    reload,
-  } = useData<Progress>("/api/setup/progress");
+  const { data, error: loadError, loading, reload } = progress;
   const workspace = data?.workspaces.find(
     (w) => w.id === workspaceId && !w.deleted,
   );
@@ -103,7 +98,6 @@ export function TelegramBotDialog({
                     );
                     notify("Telegram webhook registered.");
                     reload();
-                    onUpdated();
                   } catch (cause) {
                     setRegistrationError({
                       message:
@@ -153,13 +147,12 @@ export function TelegramBotDialog({
                 },
               );
               setToken("");
-              onUpdated();
+              reload();
               if (result.webhookRegistrationError) {
                 setRegistrationError({
                   code: result.webhookRegistrationError,
                   tokenSaved: true,
                 });
-                reload();
               } else {
                 notify("Telegram bot token saved.");
                 onClose();

@@ -2,7 +2,7 @@
 
 Status: implemented locally; live GitHub and Codex acceptance remains a release gate.
 
-Review Bot is built into Telo's GitHub App connection (**Manage GitHub** per-repository
+Review Bot is built into Telo's GitHub App connection (**Settings → GitHub** per-repository
 rules, `/admin/plugins/review-bot` workspace defaults and activity, and the
 `manage_github_repository_rules` Telegram chat tool). It automatically reviews PRs,
 optionally auto-closes non-compliant PRs, automatically replies to and fixes GitHub

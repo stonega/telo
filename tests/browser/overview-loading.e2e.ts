@@ -376,7 +376,7 @@ for (const width of [1280, 390]) {
       page.getByRole("region", { name: "Team", exact: true }),
     ).toHaveCount(0);
     for (const label of ["Manage bot", "Manage GitHub"])
-      await expect(page.getByRole("button", { name: label })).toBeEnabled();
+      await expect(page.getByRole("link", { name: label })).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath("overview-loaded.png"),
       fullPage: true,
@@ -474,12 +474,7 @@ for (const width of [1280, 390]) {
         .evaluateAll((elements) =>
           elements.map((el) => el.getAttribute("aria-label")),
         );
-      expect(cards).toEqual([
-        "Team",
-        "Bot chat model",
-        "Workspace activity",
-        "Delete workspace",
-      ]);
+      expect(cards).toEqual(["Team", "Workspace activity", "Delete workspace"]);
       await page.screenshot({
         path: test.info().outputPath(`settings-loaded-${theme}.png`),
         fullPage: true,
@@ -534,7 +529,7 @@ test("Overview ends skeletons on failure and retries without showing audit histo
   await expect(counts).toHaveAttribute("aria-busy", "true");
   await held.shift()?.fulfill({ json: data });
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Manage bot" })).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Manage bot" })).toBeVisible();
 });
 
 test("Settings preserves saved team values during the refresh after editing", async ({

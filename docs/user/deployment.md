@@ -50,7 +50,7 @@ curl --fail https://telo.example.com/readyz
 
 Token save registers the selected bot’s webhook when the deployment uses webhook
 mode. If registration fails or the public address has changed, verify DNS and
-HTTPS, then use the registration action in **Overview → Manage bot** for each
+HTTPS, then use the registration action in **Settings → Bot → Telegram connection → Edit** for each
 affected bot. A retry does not require re-entering the token. Check the registration
 status there, then send `/help` from an authorized Telegram account.
 

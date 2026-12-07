@@ -6,6 +6,7 @@ import type { Store } from "../db/repositories.ts";
 import { type Admin, Fault, requireThat, type Workspace } from "../domain.ts";
 import type { SetupService } from "../setup/service.ts";
 import { eligible } from "../workspaces/policy.ts";
+import { adminPath, workspaceSettingsPaths } from "./paths.ts";
 
 export interface DiagnosticCheck {
   name: string;
@@ -61,6 +62,8 @@ export class SelfCheckService {
   async snapshot(admin: Admin, workspaceId: string) {
     const w = await this.store.read(workspaceId);
     allowed(w, admin);
+    const canManageConnections = admin.operator && w.operatorId === admin.id;
+    const botSettings = adminPath(workspaceSettingsPaths.bot);
     const d = await this.store.deployment(undefined, { workspaceId });
     const receiver = await this.setup.receiverStatus(d);
     const workers = await this.store.pool.query(
@@ -93,11 +96,11 @@ export class SelfCheckService {
       "Telegram",
       !!d.credentials.bot && receiver.ready,
       !d.credentials.bot
-        ? "A bot token has not been configured. Connect a bot on Overview."
+        ? "A bot token has not been configured. A deployment operator can connect it in Settings → Bot."
         : receiver.ready
           ? `The ${this.setup.telegramTransport} receiver is configured and ready.`
-          : `The ${this.setup.telegramTransport} receiver is not ready. Check connected services in Site domain.`,
-      "/admin/overview",
+          : `The ${this.setup.telegramTransport} receiver is not ready. Ask the deployment operator to check the Telegram connection in Settings → Bot.`,
+      canManageConnections ? botSettings : "/admin/overview",
     );
     let chat: Awaited<ReturnType<SetupService["models"]["chat"]>>;
     let modelReady = false;
@@ -113,8 +116,8 @@ export class SelfCheckService {
       modelReady,
       modelReady
         ? "A chat model is configured. This alone does not verify provider connectivity."
-        : "The chat model is missing or its saved provider selection is unavailable. Ask the deployment operator to configure it in Workspace settings.",
-      "/admin/settings",
+        : "The chat model is missing or its saved provider selection is unavailable. Ask the deployment operator to configure it in Settings → Bot.",
+      canManageConnections ? botSettings : "/admin/settings",
     );
     add(
       "Members",
@@ -151,8 +154,10 @@ export class SelfCheckService {
       status: "info",
       detail: w.github?.installationId
         ? `${w.github.repositories.length} repository selection(s) saved. Live GitHub permissions were not tested.`
-        : "GitHub is not connected. Connect it on Overview if you need repository tools.",
-      path: "/admin/overview",
+        : "GitHub is not connected. A deployment operator can connect it in Settings → GitHub if you need repository tools.",
+      path: canManageConnections
+        ? adminPath(workspaceSettingsPaths.github)
+        : "/admin/overview",
     });
     return { checks, chat, modelReady, deployment: d };
   }

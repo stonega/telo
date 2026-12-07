@@ -94,7 +94,9 @@ async function fixture(page: Page, empty = false, withBot = false) {
                   ? progress
                   : path === `/api/admin/operator/runs/${runId}`
                     ? { runId, workspaceId, status: "failed", attempts: [] }
-                    : {};
+                    : path.endsWith("-providers") || path.endsWith("/models")
+                      ? { version: 1, revision: 0, providers: [] }
+                      : {};
     }
     await route.fulfill({ json: response });
   });
@@ -546,6 +548,10 @@ for (const width of [1280, 390]) {
         },
       );
       await open(page);
+      await expect(
+        page.getByRole("region", { name: "Telegram bot settings" }),
+      ).toHaveCount(0);
+      await page.goto(`/admin/workspaces/${workspaceId}/settings/bot`);
 
       const summary = page.getByRole("region", {
         name: "Telegram bot settings",
@@ -705,10 +711,6 @@ for (const width of [1280, 390]) {
     await open(page);
     const service = page.getByRole("region", { name: "Service health" });
     const activity = page.getByRole("region", { name: "Deployment activity" });
-    const bot = page.getByRole("region", { name: "Telegram bot settings" });
-    const editBot = bot.getByRole("button", { name: "Edit bot settings" });
-    await expect(bot.locator(".skeleton")).toBeVisible();
-    await expect(editBot).toBeDisabled();
     await expect(service).toContainText("Oldest pending");
     await expect(service.locator(".skeleton").first()).toBeVisible();
     await expect(service).not.toContainText("0 seconds");
@@ -746,8 +748,6 @@ for (const width of [1280, 390]) {
       .click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(activity).toContainText("Active");
-    await expect(bot).toContainText("Connect a Telegram bot in Setup");
-    await expect(editBot).toBeDisabled();
     await expect(
       page.getByText("No workspaces.", { exact: true }),
     ).toBeVisible();

@@ -5,6 +5,42 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Workspace Settings categories (2026-12-07)
+
+Settings has workspace-scoped Workspace, Bot and GitHub destinations. Workspace
+retains team configuration, budgets, pause and deletion. Bot contains the
+Telegram connection editor, the saved Telegram behavior summary and switch
+editor moved from Operations, and the Bot chat model. GitHub contains App and
+repository management. Overview keeps the connection summaries and links to the
+matching categories. GitHub returns to the originating workspace's GitHub category
+and resumes repository selection after OAuth. Setup and popup callbacks retain
+their own flow. Legacy Plugins callback URLs redirect to GitHub settings.
+Self-check links to the new destinations for the owning deployment operator.
+No integration permissions, dependencies or migrations changed.
+
+Browser selection uses `a59b5db`, which records the verified `6668690` deployment,
+as the verified baseline. The final settings change is based on `21f7f48`,
+which includes the Overview loading change. The wider browser run used a
+working-tree snapshot that also included separate sidebar navigation edits. Selected coverage
+includes settings and editors, Overview and navigation, setup and GitHub returns,
+Telegram and Operations, model/search/transcription selection, workspace
+lifecycle and adjacent integration consumers. No baseline browser results were
+counted. The initial wide run recorded 176 passes. Focused reruns covered the
+changed GitHub and Telegram flows, corrected stale or isolated browser fixtures,
+and verified Overview, sidebar and Site domain. Across the selected runs,
+199 distinct scenarios passed. The two remaining setup-visibility scenarios
+also fail on clean `a59b5db`; neither is counted as a pass. Desktop and mobile
+screenshots at 1280px and 390px were inspected, including the Bot behavior editor
+in both themes. This is a local change, not a full browser-suite or live service
+check.
+
+Lint, strict types, the build and the offline Node runtime contract passed.
+The first full Bun run recorded 1,982 passes and nine optional skips with
+PostgreSQL teardown errors. The pinned Bun 1.3.14 snapshot run encountered a
+Review Bot timeout and lacked nested test dependencies. The Review Bot case,
+Code Truth and template tests, and all 29 focused GitHub and self-check
+integration tests passed separately. No clean full Bun pass is claimed.
+
 ## Overview layout while the page loads (2026-12-07)
 
 After startup establishes the session and workspace, Overview shows its heading,
@@ -19,9 +55,9 @@ without the fix. All 13 cases in `overview-loading.e2e.ts` passed on an isolated
 local snapshot, including slow code, slow data, access, retry and adjacent
 Settings cases. Both `overview-coding-counts.e2e.ts` cases passed against the
 same build. Visual checks at 1280px and 390px covered both loading phases,
-failure and populated retry, including mobile dark mode. The adjacent Settings
-test now returns the model catalogs and expects the existing Bot chat model card,
-after a fixture failure reproduced on the clean baseline. Wider checks exercised admin routing, workspace navigation,
+failure and populated retry, including mobile dark mode. The Settings test
+fixture was corrected to return model catalogs after a failure reproduced on
+the clean baseline. Wider checks exercised admin routing, workspace navigation,
 authentication and connection controls. The clean baseline reproduced
 startup, sign-in and session-expiry failures found in those wider checks.
 No earlier browser results were reused, and no full browser or live deployment

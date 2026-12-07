@@ -1186,7 +1186,7 @@ bootstrap secrets were removed. Complete first-run setup at
 
 ## Custom domain from the panel
 
-Sign in as a deployment administrator and open **Deployment → Site domain**.
+Sign in as a deployment administrator and open **GLOBAL → Site domain**.
 Use **Add custom domain** (or **Edit domain**) and enter a hostname such as
 `admin.example.com`, without `https://`, a port or a path. This setting overrides
 `PUBLIC_ORIGIN` for generated callback URLs and adds the new HTTPS origin to
@@ -1218,7 +1218,7 @@ Prepare DNS and HTTPS before switching:
    shown in **Site domain** into GitHub App settings. Pending connections are
    cancelled by domain changes and must be started again. New App manifests use
    the saved address automatically.
-5. In webhook mode, use **Overview → Manage bot → Register Telegram webhook**
+5. In webhook mode, use **Settings → Bot → Telegram connection → Edit → Register Telegram webhook**
    for each bot after HTTPS is ready. Domain changes clear the saved
    webhook-ready status but leave the existing
    remote webhook until you explicitly register the new address. Polling mode

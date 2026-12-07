@@ -84,8 +84,8 @@ When adding a workspace, create a bot in [BotFather](https://t.me/BotFather)
 with `/newbot`. Paste its token into that workspace’s Telegram step, check the
 @username and continue to GitHub. Members can then message that bot directly.
 Saving the token in webhook mode also attempts to register that bot’s webhook.
-If registration fails, retry in Setup or **Overview → Manage bot** without
-entering the token again. **Manage bot** also shows the Mini App URL and lets
+If registration fails, retry in Setup or **Settings → Bot → Telegram connection → Edit** without
+entering the token again. The connection editor also shows the Mini App URL and lets
 you rotate the token. Polling needs no webhook.
 Workspaces created before dedicated bots were introduced retain their original bot.
 

@@ -65,15 +65,22 @@ async function fixture(page: Page, mode: "webhook" | "polling", hasBot = true) {
                   }
                 : path === "/api/setup/progress"
                   ? progress
-                  : {},
+                  : path.endsWith("-providers") || path.endsWith("/models")
+                    ? { version: 1, revision: 0, providers: [] }
+                    : {},
     });
   });
   await page.goto(`/admin/workspaces/${id}/overview`);
-  const card = page.getByRole("region", { name: "Telegram bot" });
-  await expect(card.locator("input, form")).toHaveCount(0);
+  const manage = page.getByRole("link", { name: "Manage bot", exact: true });
+  await expect(manage).toHaveAttribute(
+    "href",
+    `/admin/workspaces/${id}/settings/bot`,
+  );
+  const card = page.getByRole("region", { name: "Telegram connection" });
   const dialog = page.getByRole("dialog", { name: "Manage Telegram bot" });
   return {
     card,
+    manage,
     dialog,
     progress,
     retries,
@@ -101,6 +108,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const {
       card,
+      manage,
       dialog,
       pauseProgress,
       resumeProgress,
@@ -109,14 +117,24 @@ for (const width of [1280, 390]) {
       saves,
     } = await fixture(page, "webhook");
     const finishLoad = pauseProgress();
-    await card.getByRole("button", { name: "Manage bot" }).click();
-    await expect(dialog.getByLabel("New bot token")).toBeDisabled();
-    await expect(dialog.locator(".skeleton")).toBeVisible();
-    await dialog.screenshot({ path: info.outputPath("bot-loading.png") });
+    await manage.click();
+    await expect(page).toHaveURL(`/admin/workspaces/${id}/settings/bot`);
+    const settings = page.getByRole("region", {
+      name: "Telegram bot settings",
+    });
+    await expect(settings.getByText("Group privacy mode")).toBeVisible();
+    await expect(
+      settings.getByRole("button", { name: "Edit bot settings" }),
+    ).toBeDisabled();
+    await expect(settings.locator(".skeleton").first()).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("bot-loading.png") });
     finishLoad({ status: 502, json: { error: "unavailable" } });
-    await expect(dialog.getByText("Bot details unavailable.")).toBeVisible();
+    await expect(card.getByText("Bot details unavailable.")).toBeVisible();
     resumeProgress();
-    await dialog.getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(card.locator("input, form")).toHaveCount(0);
+    await card.getByRole("button", { name: "Edit bot connection" }).click();
     await expect(dialog.getByText("Current bot: @workspace_bot")).toBeVisible();
     await expect(dialog.getByText("Webhook: Not registered")).toBeVisible();
     for (const [name, url] of [
@@ -183,12 +201,13 @@ for (const width of [1280, 390]) {
 test("an unsaved bot has a token editor, and polling shows no webhook action", async ({
   page,
 }) => {
-  const { card, dialog, progress, saves, retries } = await fixture(
+  const { card, manage, dialog, progress, saves, retries } = await fixture(
     page,
     "polling",
     false,
   );
-  await card.getByRole("button", { name: "Manage bot" }).click();
+  await manage.click();
+  await card.getByRole("button", { name: "Set token" }).click();
   await expect(dialog.getByText("No bot configured.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: /webhook/i })).toHaveCount(0);
   await dialog.getByLabel("New bot token").fill("500:fixture-polling-token");
@@ -199,7 +218,7 @@ test("an unsaved bot has a token editor, and polling shows no webhook action", a
   connection.bot = { username: "workspace_bot" };
   await saves[0]?.fulfill({ json: progress });
   await expect(dialog).toHaveCount(0);
-  await card.getByRole("button", { name: "Manage bot" }).click();
+  await card.getByRole("button", { name: "Edit bot connection" }).click();
   await expect(
     dialog.getByText("Telegram uses polling. No webhook is needed."),
   ).toBeVisible();
@@ -208,4 +227,48 @@ test("an unsaved bot has a token editor, and polling shows no webhook action", a
     dialog.getByRole("button", { name: "Copy Mini App URL" }),
   ).toBeVisible();
   expect(retries).toHaveLength(0);
+});
+
+test("Sync targets the selected bot and keeps the saved settings visible on failure", async ({
+  page,
+}) => {
+  const { manage, progress } = await fixture(page, "webhook");
+  const requests: Route[] = [];
+  await page.route(
+    (url) => url.pathname === "/api/admin/operator/bot-settings/sync",
+    (route) => {
+      requests.push(route);
+    },
+  );
+  await manage.click();
+  const summary = page.getByRole("region", { name: "Telegram bot settings" });
+  await summary.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]?.request().method()).toBe("POST");
+  expect(
+    new URL(requests[0]?.request().url() ?? "").searchParams.get("workspace"),
+  ).toBe(id);
+  await expect(
+    summary.getByRole("button", { name: "Syncing…" }),
+  ).toBeDisabled();
+  await expect(
+    summary.getByRole("button", { name: "Edit bot settings" }),
+  ).toBeDisabled();
+  await expect(summary).toContainText("@workspace_bot");
+  await requests[0]?.fulfill({
+    status: 502,
+    json: { error: "telegram_unavailable" },
+  });
+  await expect(page.getByRole("alert")).toContainText("telegram_unavailable");
+  await expect(summary).toContainText("@workspace_bot");
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  const bot = progress.workspaces[0]?.telegram.bot;
+  if (!bot) throw Error("Missing fixture bot");
+  bot.username = "renamed_workspace_bot";
+  await requests[1]?.fulfill({ json: progress });
+  await expect(summary).toContainText("@renamed_workspace_bot");
+  await expect(page.getByRole("status")).toContainText(
+    "Bot settings synced from Telegram.",
+  );
 });

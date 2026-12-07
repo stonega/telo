@@ -191,15 +191,15 @@ async function fixture(page: Page) {
   });
   await page.goto(`/admin/overview?workspace=${workspaceId}`);
   expect(state.calls).toBe(0);
-  await page.getByRole("button", { name: "Manage GitHub" }).click();
-  const dialog = page.getByRole("dialog", { name: "Manage GitHub" });
+  await page.getByRole("link", { name: "Manage GitHub" }).click();
+  const dialog = page.getByRole("region", { name: "GitHub connection" });
   await expect(
     dialog.getByRole("link", { name: "Open example/repository-1 on GitHub" }),
   ).toBeVisible();
   return { dialog, data, state };
 }
 
-test("GitHub list polls while open, preserves expansion and updates renamed links", async ({
+test("GitHub list polls while visible, preserves expansion and updates renamed links", async ({
   page,
 }) => {
   const { dialog, data, state } = await fixture(page);
@@ -226,7 +226,10 @@ test("GitHub list polls while open, preserves expansion and updates renamed link
     dialog.getByRole("link", { name: "Open example/repository-7 on GitHub" }),
   ).toHaveCount(0);
   await expect(dialog.locator(".skeleton")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await page
+    .getByRole("navigation", { name: "Settings categories" })
+    .getByRole("link", { name: "Workspace", exact: true })
+    .click();
   await expect(dialog).toHaveCount(0);
   const calls = state.calls;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -239,9 +242,7 @@ test("returning from GitHub refreshes and transient failures keep the saved list
   const { dialog, data, state } = await fixture(page);
   state.unavailable = true;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(dialog.getByRole("alert")).toContainText(
-    "GitHub is unavailable",
-  );
+  await expect(page.getByRole("alert")).toContainText("GitHub is unavailable");
   await expect(
     dialog.getByRole("link", { name: "Open example/repository-1 on GitHub" }),
   ).toBeVisible();
@@ -256,7 +257,7 @@ test("returning from GitHub refreshes and transient failures keep the saved list
   await expect(
     dialog.getByRole("link", { name: "Open example/renamed on GitHub" }),
   ).toBeVisible();
-  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
   data.refreshError = "github_access_denied";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog.getByRole("status")).toContainText(
@@ -295,7 +296,7 @@ test("operator can enable all-repository auto-sync and manually sync from Manage
   await expect(dialog.locator(".github-repositories-count")).toHaveText(
     "8 repositories",
   );
-  await expect(dialog.getByRole("status")).toContainText(
+  await expect(page.getByRole("status")).toContainText(
     "All-repository auto-sync enabled. 8 repositories connected (1 added).",
   );
   await expect(
@@ -310,7 +311,7 @@ test("operator can enable all-repository auto-sync and manually sync from Manage
   await dialog.getByRole("button", { name: "Sync repositories" }).click();
   expect(state.syncCalls).toBe(2);
   expect(state.lastSyncBody).toEqual({ revision: 2 });
-  await expect(dialog.getByRole("status")).toContainText(
+  await expect(page.getByRole("status")).toContainText(
     "Repositories are up to date (8 connected).",
   );
 

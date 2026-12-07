@@ -61,7 +61,7 @@ a blank workspace form. After saving, the new workspace ID stays in the URL so
 reloads and GitHub callbacks continue setup for that workspace. The Telegram bot
 step requires a dedicated bot for each additional workspace. Enter its BotFather
 token and verify the displayed username. Members message that bot to reach the
-workspace. Rotate its token from **Overview → Manage bot**.
+workspace. Rotate its token from **Settings → Bot → Telegram connection → Edit**.
 Operators can cancel before creating the workspace or finish GitHub connection later in the
 admin panel.
 After activation, the web administrator can share a single-account invite link,
@@ -131,7 +131,7 @@ the saved configuration automatically, including after a restart. The deployment
 pause setting is preserved. Model settings has no activation step or access form;
 use Groups & Members for enrollment and Operations for account verification.
 Saving a bot token attempts webhook registration in webhook mode. The wizard
-and **Overview → Manage bot** distinguish a saved token from a registered
+and **Settings → Bot → Telegram connection → Edit** distinguish a saved token from a registered
 webhook and provide recovery for that bot. When the public domain changes,
 operators re-register each bot from its workspace once HTTPS is ready.
 

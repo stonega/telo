@@ -9,13 +9,10 @@ import {
   Notice,
   Page,
   Pager,
-  type Progress,
   useData,
 } from "../admin-shared.tsx";
-import { GitHubConnection } from "../github.tsx";
 import { IconButton } from "../icon-button.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
-import { ModelConfiguration } from "../model-providers.tsx";
 import {
   OverviewCapabilitiesCard,
   OverviewDashboard,
@@ -27,7 +24,6 @@ import {
 import { Select } from "../select.tsx";
 import { workspaceFields } from "../settings-fields.ts";
 import { Skeleton } from "../skeleton.tsx";
-import { TelegramBotDialog } from "../telegram-bot-dialog.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 import { Usage } from "../usage.tsx";
 import { GroupsAndMembersPage } from "./members-groups.tsx";
@@ -55,12 +51,7 @@ export function WorkspacePage({
   if (resource === "model-usage") return <ModelUsagePage key={id} id={id} />;
   if (resource === "settings")
     return (
-      <SettingsPage
-        key={id}
-        id={id}
-        canManageChatModel={admin.operator}
-        onWorkspaceDeleted={onWorkspaceDeleted}
-      />
+      <SettingsPage key={id} id={id} onWorkspaceDeleted={onWorkspaceDeleted} />
     );
   if (resource === "skills") return <SkillsPage id={id} />;
   if (resource === "missions") return <MissionsPage key={id} id={id} />;
@@ -92,8 +83,6 @@ export function ReadPage({
       items?: Audit[];
     }
   >(`/api/admin/workspaces/${id}/${resource}`);
-  const [managingBot, setManagingBot] = useState(false);
-  const [managingGitHub, setManagingGitHub] = useState(false);
   if (resource === "overview") {
     return (
       <OverviewLayout
@@ -103,8 +92,6 @@ export function ReadPage({
         loading={loading}
         error={error}
         onRetry={reload}
-        onManageBot={() => setManagingBot(true)}
-        onManageGitHub={() => setManagingGitHub(true)}
         capabilities={
           data?.setup && (
             <OverviewCapabilitiesCard
@@ -130,23 +117,6 @@ export function ReadPage({
           loading={loading}
           operatorView={showsOverviewCodingTasks(admin, data)}
         />
-        {managingBot && (
-          <TelegramBotDialog
-            key={id}
-            workspaceId={id}
-            onClose={() => setManagingBot(false)}
-            onUpdated={reload}
-          />
-        )}
-        {managingGitHub && (
-          <GitHubConnection
-            request={api}
-            workspaceId={id}
-            open
-            onClose={() => setManagingGitHub(false)}
-            onUpdated={() => reload()}
-          />
-        )}
       </OverviewLayout>
     );
   }
@@ -191,11 +161,9 @@ export function ReadPage({
 }
 export function SettingsPage({
   id,
-  canManageChatModel,
   onWorkspaceDeleted,
 }: {
   id: string;
-  canManageChatModel: boolean;
   onWorkspaceDeleted?: (deletedId: string) => Promise<void> | void;
 }) {
   const { data, error, reload, loading } = useData<{
@@ -213,10 +181,7 @@ export function SettingsPage({
   const paused = current?.settings.paused;
   const action = paused ? "Resume workspace" : "Pause workspace";
   return (
-    <Page
-      title="Workspace settings"
-      description="Manage team configuration, bot behavior, workspace activity and deletion."
-    >
+    <>
       <ErrorToast message={error}>
         <button type="button" disabled={loading} onClick={reload}>
           Retry
@@ -275,7 +240,6 @@ export function SettingsPage({
           }}
         />
       )}
-      {canManageChatModel && <WorkspaceChatModel id={id} />}
       <section
         className="card"
         aria-label="Workspace activity"
@@ -371,18 +335,7 @@ export function SettingsPage({
           }}
         />
       )}
-    </Page>
-  );
-}
-function WorkspaceChatModel({ id }: { id: string }) {
-  const { data } = useData<Progress>("/api/setup/progress");
-  return (
-    <ModelConfiguration
-      mode="workspace"
-      request={api}
-      workspaceId={id}
-      legacyModel={data?.model}
-    />
+    </>
   );
 }
 function DeleteWorkspaceModal({

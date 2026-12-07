@@ -66,10 +66,10 @@ that state, including when leaving the wizard. **New** in the workspace dropdown
 and direct `/setup` links remain available.
 Each additional workspace requires its own bot from BotFather. The Telegram step
 verifies the token with `getMe`, rejects identities already assigned elsewhere
-and shows the saved username when setup resumes. **Overview → Manage bot** rotates
+and shows the saved username when setup resumes. **Settings → Bot → Telegram connection → Edit** rotates
 the selected bot’s token and shows its Mini App URL. In webhook mode, saving
 the token attempts registration and retains it if that attempt fails. Retry in
-Setup or **Manage bot** without entering the token again. In polling mode the
+Setup or the **Telegram connection** editor without entering the token again. In polling mode the
 worker discovers configured bots and keeps a cursor for each identity. Each
 dedicated webhook uses a distinct secret
 and `/telegram/webhook/<workspace-id>`. The original bot keeps `/telegram/webhook`
@@ -133,7 +133,7 @@ call. Stop its previous deployment and deliberately remove that webhook via Tele
 `deleteWebhook` method with `drop_pending_updates=false` before switching. Stop any
 other application polling the same token. Return to webhook mode by stopping the
 polling worker, setting `TELEGRAM_TRANSPORT=webhook`, restarting app/worker, and explicitly
-registering each bot’s public HTTPS webhook under **Overview → Manage bot**.
+registering each bot’s public HTTPS webhook under **Settings → Bot → Telegram connection → Edit**.
 
 The worker polls each bot independently with a PostgreSQL session advisory lock per bot. It persists
 the next update offset only after the existing transactional ingress accepts the
@@ -169,13 +169,13 @@ Webhook remains the default transport; polling starts only when explicitly confi
    without a trailing slash. Restart the app and worker after origin changes.
 2. Enter a dedicated BotFather token in Setup. Save calls `getMe` to verify its
    identity and registers the webhook without dropping pending updates.
-3. If registration fails, retry in Setup or **Overview → Manage bot** after
+3. If registration fails, retry in Setup or **Settings → Bot → Telegram connection → Edit** after
    HTTPS is reachable. Only verification/control interactions work until
    activation. Alternatively, explicitly run
    `REGISTER_STAGING_WEBHOOK=yes bun run register:webhook` with host configuration.
    For a dedicated workspace bot, set `TELEGRAM_WORKSPACE_ID` to its workspace UUID.
 4. Configure the OpenAI-compatible model base URL and API key under **Model
-   settings**. Choose the model ID and thinking level in **Workspace settings →
+   settings**. Choose the model ID and thinking level in **Settings → Bot →
    Bot chat model → Edit**. The default base URL is
    `https://api.openai.com/v1`, model `gpt-4.1-mini`, and thinking `off`.
    Choose a suggested model or enter any custom ID. Set budgets and enabled skills.
@@ -216,14 +216,14 @@ who are not workspace members, and does not import old history.
 ## OpenAI-compatible model settings
 
 The admin panel's **Model settings** page shows shared provider catalogs with
-modal editors. The selected workspace's **Settings** page shows **Bot chat model**.
+modal editors. The selected workspace's **Settings → Bot** category shows **Bot chat model**.
 A successful model save activates the bot automatically once its Telegram
 receiver and an enabled published skill are ready. The worker retries that transition
 when later prerequisites become ready or after restart. Replacing a bot token
 temporarily disables reception until it is ready again, then activation is automatic.
 Deployment pause and member approvals remain independent. Errors leave entered values in place.
 Model settings shows only configured/missing status for provider API keys.
-Click **Edit** on **Bot chat model** in Workspace settings to open the chat
+Click **Edit** on **Bot chat model** under Settings → Bot to open the chat
 configuration modal. Open **Advanced model
 settings** inside it for thinking level, capacity overrides and token prices,
 including optional overrides for custom models. Cancel discards the draft; saving
@@ -282,7 +282,7 @@ the legacy deployment API. Omitted overrides there persist for the
 same model/endpoint; changing either clears them unless explicitly supplied again.
 Model limits are pinned at first execution, alongside endpoint, thinking and pricing.
 
-Workspace settings show model capacity in the Bot chat model card and contain the
+The Bot chat model card under Settings → Bot shows model capacity. Settings → Workspace contains the
 workspace Pause/Resume action and saved status; Settings follows Plugins in the
 sidebar. Confirm the action in its dialog, or Cancel to leave the workspace
 unchanged. Pause cancels queued/running assistant work and pending run deliveries;

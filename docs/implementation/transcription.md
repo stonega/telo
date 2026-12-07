@@ -9,7 +9,7 @@ runtime.
 
 Deployment operators manage transcription providers in **Model settings → Transcription
 providers** (`/api/admin/operator/transcription-providers`) and select a
-provider in **Workspace settings → Bot chat model → Edit**
+provider in **Settings → Bot → Bot chat model → Edit**
 (`chatModel.transcriptionProviderId`):
 
 | Provider | Endpoint | Auth | Default model |

@@ -272,13 +272,21 @@ test.describe
       await expect(botCard).toContainText("@fixture_bot");
       await expect(botCard).toContainText("Configured");
       await expect(githubCard).toContainText("Not connected");
-      await botCard.getByRole("button", { name: "Manage bot" }).click();
+      await botCard.getByRole("link", { name: "Manage bot" }).click();
+      const botSettings = page.getByRole("region", {
+        name: "Telegram connection",
+      });
+      await botSettings
+        .getByRole("button", { name: "Edit bot connection" })
+        .click();
       const botDialog = page.getByRole("dialog", {
         name: "Manage Telegram bot",
       });
       await expect(botDialog).toBeVisible();
       await expect(botDialog).toContainText("Current bot: @fixture_bot");
-      await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/overview$/);
+      await expect(page).toHaveURL(
+        /\/admin\/workspaces\/[^/]+\/settings\/bot$/,
+      );
       const replacementToken = botDialog.getByLabel("New bot token");
       await expect(replacementToken).toHaveAttribute("type", "text");
       await expect(replacementToken).toHaveValue("");
@@ -297,7 +305,7 @@ test.describe
       await expect(
         botDialog.getByRole("button", { name: "Save token" }),
       ).toBeEnabled();
-      await expect(botCard).toContainText("@fixture_bot");
+      await expect(botSettings).toContainText("@fixture_bot");
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await botDialog
@@ -319,7 +327,7 @@ test.describe
         differentBotToken,
       );
       await expect(replacementToken).toHaveValue(differentBotToken);
-      await expect(botCard).toContainText("@fixture_bot");
+      await expect(botSettings).toContainText("@fixture_bot");
       await replacementToken.fill(
         "999:fake-token-that-is-never-sent-to-Telegram",
       );
@@ -336,9 +344,13 @@ test.describe
           .getByRole("button", { name: "Close Manage Telegram bot" })
           .click();
       }
-      await expect(botCard).toContainText("@fixture_bot");
-      await expect(page).toHaveURL(/\/admin\/workspaces\/[^/]+\/overview$/);
-      await botCard.getByRole("button", { name: "Manage bot" }).click();
+      await expect(botSettings).toContainText("@fixture_bot");
+      await expect(page).toHaveURL(
+        /\/admin\/workspaces\/[^/]+\/settings\/bot$/,
+      );
+      await botSettings
+        .getByRole("button", { name: "Edit bot connection" })
+        .click();
       await expect(
         page
           .getByRole("dialog", { name: "Manage Telegram bot" })
@@ -386,6 +398,10 @@ test.describe
       await expect(
         page.getByRole("heading", { name: "Workspace settings" }),
       ).toBeVisible();
+      await page
+        .getByRole("navigation", { name: "Settings categories" })
+        .getByRole("link", { name: "Bot", exact: true })
+        .click();
       await expect(modelCard).toContainText("gpt-4.1-mini");
       await expect(modelCard.locator("input,select")).toHaveCount(0);
       await expect(providerCard).toHaveCount(0);
@@ -1482,7 +1498,11 @@ test.describe
       await expect(
         telegram.getByRole("link", { name: "@other_fixture_bot" }),
       ).toBeVisible();
-      await telegram.getByRole("button", { name: "Manage bot" }).click();
+      await telegram.getByRole("link", { name: "Manage bot" }).click();
+      await page
+        .getByRole("region", { name: "Telegram connection" })
+        .getByRole("button", { name: "Edit bot connection" })
+        .click();
       const botEditor = page.getByRole("dialog", {
         name: "Manage Telegram bot",
       });
@@ -1643,7 +1663,7 @@ test.describe
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await chooseWorkspace(page, workspaceId);
       await page.getByRole("link", { name: "Plugins", exact: true }).click();
-      const manage = page.getByRole("dialog", { name: "Manage GitHub" });
+      const manage = page.getByRole("region", { name: "GitHub connection" });
       await expect(
         page.getByRole("region", { name: "GitHub connection" }),
       ).toHaveCount(0);
@@ -1652,12 +1672,13 @@ test.describe
         .getByRole("navigation")
         .getByRole("link", { name: "Overview", exact: true })
         .click();
-      const overviewUrl = page.url();
       await page
         .getByRole("region", { name: "GitHub" })
-        .getByRole("button", { name: "Manage GitHub" })
+        .getByRole("link", { name: "Manage GitHub" })
         .click();
-      await expect(page).toHaveURL(overviewUrl);
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${workspaceId}/settings/github$`),
+      );
       await expect(manage).toBeVisible();
       const createAppButton = manage.getByRole("button", {
         name: "Create GitHub App",
@@ -1674,13 +1695,7 @@ test.describe
       if (dialogBox && buttonBox) {
         expect(buttonBox.width).toBeLessThan(dialogBox.width / 2);
       }
-      await page.keyboard.press("Escape");
-      await expect(manage).toHaveCount(0);
-      await expect(page).toHaveURL(overviewUrl);
-      await page
-        .getByRole("region", { name: "GitHub" })
-        .getByRole("button", { name: "Manage GitHub" })
-        .click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(
         manage.getByRole("button", { name: "Connect GitHub", exact: true }),
       ).toHaveCount(0);
@@ -1779,7 +1794,9 @@ test.describe
         .click();
       const popup = await popupPromise;
       await popup.waitForEvent("close");
-      await expect(page).toHaveURL(overviewUrl);
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${workspaceId}/settings/github$`),
+      );
       await expect(
         page.getByRole("dialog", { name: "Create GitHub App", exact: true }),
       ).toHaveCount(0);
@@ -1805,10 +1822,9 @@ test.describe
         manage.getByRole("button", { name: "Create GitHub App", exact: true }),
       ).toHaveCount(0);
       await page.reload();
-      await page
-        .getByRole("region", { name: "GitHub" })
-        .getByRole("button", { name: "Manage GitHub" })
-        .click();
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${workspaceId}/settings/github$`),
+      );
       await expect(
         manage.getByRole("button", { name: "Connect GitHub", exact: true }),
       ).toBeEnabled();
@@ -1842,7 +1858,7 @@ test.describe
       expect(secondWorkspaceId).not.toBe(workspaceId);
       await page
         .getByRole("region", { name: "GitHub" })
-        .getByRole("button", { name: "Manage GitHub" })
+        .getByRole("link", { name: "Manage GitHub" })
         .click();
       await expect(manage).toBeVisible();
       await expect(manage.getByText("telo-fixture")).toHaveCount(0);
@@ -1922,27 +1938,37 @@ test.describe
           });
         },
       );
-      const manage = page.getByRole("dialog", { name: "Manage GitHub" });
+      const manage = page.getByRole("region", { name: "GitHub connection" });
       await page
         .getByRole("navigation")
         .getByRole("link", { name: "Overview", exact: true })
         .click();
       await page
         .getByRole("region", { name: "GitHub" })
-        .getByRole("button", { name: "Manage GitHub" })
+        .getByRole("link", { name: "Manage GitHub" })
         .click();
       await manage
         .getByRole("button", { name: "Connect GitHub", exact: true })
         .click();
       await expect(page).toHaveURL(
-        new RegExp(`/admin/workspaces/${workspaceId}/plugins`),
+        new RegExp(
+          `/admin/workspaces/${workspaceId}/settings/github\\?github=authorized`,
+        ),
       );
-      await expect(
-        manage.getByText("Choose repositories for this workspace"),
-      ).toBeVisible();
-      await chooseOption(manage.getByLabel("GitHub installation"), "501");
-      await manage.getByLabel("example/workspace", { exact: true }).check();
-      await manage
+      const pickerDialog = page.getByRole("dialog", {
+        name: "Choose repositories for this workspace",
+      });
+      await expect(pickerDialog).toBeVisible();
+      await pickerDialog
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await expect(manage.locator("input, select")).toHaveCount(0);
+      await manage.getByRole("button", { name: "Choose repositories" }).click();
+      await chooseOption(pickerDialog.getByLabel("GitHub installation"), "501");
+      await pickerDialog
+        .getByLabel("example/workspace", { exact: true })
+        .check();
+      await pickerDialog
         .getByRole("button", { name: "Connect selected repositories" })
         .click();
       await expect(
@@ -1964,8 +1990,6 @@ test.describe
       await expect(
         manage.getByText("Connected", { exact: true }),
       ).toBeVisible();
-      await manage.getByRole("button", { name: "Close Manage GitHub" }).click();
-      await expect(manage).toHaveCount(0);
       await expect(page).not.toHaveURL(/github=authorized/);
       await page
         .getByRole("navigation")
@@ -2243,9 +2267,11 @@ test.describe
         13,
       );
       const overviewUrl = page.url();
-      await githubCard.getByRole("button", { name: "Manage GitHub" }).click();
-      await expect(page).toHaveURL(overviewUrl);
-      const manage = page.getByRole("dialog", { name: "Manage GitHub" });
+      await githubCard.getByRole("link", { name: "Manage GitHub" }).click();
+      await expect(page).toHaveURL(
+        new RegExp(`/admin/workspaces/${other}/settings/github$`),
+      );
+      const manage = page.getByRole("region", { name: "GitHub connection" });
       await expect(manage).toBeVisible();
       await page.screenshot({
         path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/github-manage-desktop.png`,
@@ -2256,9 +2282,7 @@ test.describe
         path: `${process.env.BROWSER_SCREENSHOT_DIR ?? "test-results"}/github-manage-mobile.png`,
       });
       await page.setViewportSize({ width: 1280, height: 720 });
-      await expect(
-        page.getByRole("region", { name: "GitHub connection" }),
-      ).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(manage.getByRole("article")).toHaveCount(5);
       const more = manage.getByRole("button", { name: "8 more" });
       await expect(more).toHaveAttribute("aria-expanded", "false");
@@ -2271,7 +2295,7 @@ test.describe
       await expect(less).toHaveAttribute("aria-expanded", "true");
       await less.click();
       await expect(manage.getByRole("article")).toHaveCount(5);
-      await manage.getByRole("button", { name: "Close Manage GitHub" }).click();
+      await page.goBack();
       await expect(manage).toHaveCount(0);
       await expect(page).toHaveURL(overviewUrl);
 

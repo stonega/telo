@@ -3,6 +3,12 @@ const WORKSPACES_PREFIX = "/admin/workspaces/";
 
 const DEPLOYMENT_SUBPATHS = new Set(["model", "site", "operations", "logs"]);
 
+export const workspaceSettingsPaths = {
+  workspace: "settings",
+  bot: "settings/bot",
+  github: "settings/github",
+} as const;
+
 export function isDeploymentSubpath(subpath: string): boolean {
   const clean = subpath.replace(/^\/+|\/+$/g, "");
   return DEPLOYMENT_SUBPATHS.has(clean);

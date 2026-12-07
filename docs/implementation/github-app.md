@@ -32,16 +32,16 @@ checked 2026-11-13.
 
 1. During first-run setup, click **Connect GitHub**. Setup creates a private,
    personally owned App automatically when needed. To choose an organization
-   owner, select a workspace and use **Plugins → GitHub → Create GitHub App**.
+   owner, select a workspace and use **Settings → GitHub → Create GitHub App**.
 2. Setup suggests `telo` as the App name and uses personal ownership. In
-   Plugins, the editable App name also defaults to `telo`. GitHub lets you
+   GitHub settings, the editable App name also defaults to `telo`. GitHub lets you
    change the suggested name if it is already taken. **Personal account** is
    selected initially; choose
    **Organization** and enter its login when the organization should own the App.
    Leave **Allow installation on other GitHub accounts** unchecked for an App used
    only by its owner. Enable it when a personally owned App needs installation on an
    organization, or when supporting other accounts.
-3. Setup sends the manifest when you click **Connect GitHub**. In Plugins, click
+3. Setup sends the manifest when you click **Connect GitHub**. In GitHub settings, click
    **Continue to GitHub**. Confirm creation on GitHub. The manifest preconfigures
    Contents, Issues, Pull requests and Repository creation read/write access, Metadata read access,
    organization Members read access,
@@ -66,8 +66,8 @@ checked 2026-11-13.
    to open GitHub installation. Choose repositories on GitHub and return to the
    setup tab. It detects the installation, connects the granted repositories and
    opens the workspace directly, without a welcome modal.
-   In Plugins, installation and repository selection remain
-   separate controls.
+   In GitHub settings, the authorization return opens a repository selection
+   dialog. If you close it, use **Choose repositories** to reopen it.
 
 GitHub lists user authorization under **Authorized GitHub Apps**. That confirms
 identity only. Repository access appears under **Installed GitHub Apps** after
@@ -77,7 +77,7 @@ repositories with `allRepositories: true` when exactly one installation is
 accessible, so newly created or granted repositories sync automatically.
 Workspaces that choose specific repository IDs stay locked to those IDs unless
 an operator switches to all-repository auto-sync or updates the selection.
-Multiple installations require an explicit choice in Plugins.
+Multiple installations require an explicit choice in GitHub settings.
 
 App credentials are scoped to the local operator account and can be reused by that
 operator's workspaces. Creating an App does not connect any workspace or grant it
@@ -161,11 +161,11 @@ the `_FILE` forms above. All five App settings must be provided together.
 
 ## Connect a workspace
 
-1. Select the workspace and open **Plugins → GitHub → Connect GitHub**.
+1. Select the workspace and open **Settings → GitHub → Connect GitHub**.
 2. Authorize the GitHub App in the browser. The callback returns to the same workspace.
 3. If there is no installation, use **Install or update the GitHub App**. Select the
    required repositories on GitHub. Organization owners may need to approve it.
-   Return to the panel and **Reload GitHub connection**.
+   Return to the panel to refresh the installation list.
 4. Choose the installation and repositories, then **Connect selected repositories**.
 5. Configure matching repository URLs and branch names in Code Truth, save, then
    **Sync & check indexes**. Connection alone does not add targets or enable Code Truth.
@@ -174,7 +174,7 @@ The user authorization/selection window expires after 10 minutes. Start Connect
 GitHub again if it expires or GitHub denies access. For SAML organizations, establish
 an active organization SSO session before authorizing the App.
 
-The connected GitHub modal lists repositories with links to GitHub, shows
+**Settings → GitHub** lists repositories with links to GitHub, shows
 whether the workspace uses **All repositories (auto-sync)** or **Selected
 repositories**, and provides **Sync repositories**, **Auto-sync all
 repositories** / **Use selected only**, and **Change repositories** actions
@@ -188,7 +188,7 @@ legacy `CODE_TRUTH_GITHUB_TOKEN` from `.env` and recreate Code Truth.
 
 ### Automatic repository updates
 
-Manage GitHub and the Codex repository lists refresh every five seconds while
+GitHub settings and the Codex repository lists refresh every five seconds while
 visible, and immediately on focus or return to a visible tab. Pending Codex
 sign-in retains its three-second interval. Refresh keeps the existing list,
 expanded items and unsaved drafts visible. The repository selector retains the

@@ -19,7 +19,7 @@ const result = {
       name: "Chat model",
       status: "pass",
       detail: "A chat model is configured. Provider access was not tested.",
-      path: "/admin/settings",
+      path: "/admin/settings/bot",
     },
   ],
 };
@@ -132,8 +132,8 @@ for (const width of [1280, 390]) {
       .click();
     await expect(popup(page)).toContainText("No recent worker heartbeat");
     await expect(
-      popup(page).getByRole("link", { name: "Open Settings", exact: true }),
-    ).toHaveAttribute("href", `/admin/workspaces/${first}/settings`);
+      popup(page).getByRole("link", { name: "Open Bot settings", exact: true }),
+    ).toHaveAttribute("href", `/admin/workspaces/${first}/settings/bot`);
     await shot(page, "findings-light");
     await page.evaluate(() =>
       document.documentElement.setAttribute("data-theme", "dark"),

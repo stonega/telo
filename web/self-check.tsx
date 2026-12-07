@@ -7,7 +7,11 @@ import {
   InfoCircle,
   Refresh,
 } from "reicon-react";
-import { workspacePath } from "../src/admin/paths.ts";
+import {
+  adminPath,
+  workspacePath,
+  workspaceSettingsPaths,
+} from "../src/admin/paths.ts";
 import type { SelfCheckReply } from "../src/admin/self-check.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal } from "./modal.tsx";
@@ -29,6 +33,8 @@ type Request = <T>(
 const sectionNames: Record<string, string> = {
   "/admin/overview": "Overview",
   "/admin/settings": "Settings",
+  [adminPath(workspaceSettingsPaths.bot)]: "Bot settings",
+  [adminPath(workspaceSettingsPaths.github)]: "GitHub settings",
   "/admin/model": "Model settings",
   "/admin/operations": "Operations",
   "/admin/members": "Groups & Members",

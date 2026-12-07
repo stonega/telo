@@ -71,7 +71,7 @@ mkdir -p secrets
 
 Keep the existing deployment's `POSTGRES_PASSWORD` and `ENCRYPTION_KEY_FILE` settings.
 For private repositories, prefer [workspace GitHub App connections](github-app.md)
-through **Plugins → GitHub**. For legacy deployments, provide `CODE_TRUTH_GITHUB_TOKEN` through the deployment
+through **Settings → GitHub**. For legacy deployments, provide `CODE_TRUTH_GITHUB_TOKEN` through the deployment
 environment, with read-only Contents access to the intended GitHub repositories.
 It is used only by the local Code Truth service and is never sent to the model or UI.
 Public repositories can work without it, subject to GitHub's unauthenticated limits.

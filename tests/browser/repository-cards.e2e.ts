@@ -196,8 +196,8 @@ for (const width of [1280, 390]) {
       });
       await page.keyboard.press("Escape");
       await page.goto(`/admin/overview?workspace=${workspaceId}`);
-      await page.getByRole("button", { name: "Manage GitHub" }).click();
-      const github = page.getByRole("dialog", { name: "Manage GitHub" });
+      await page.getByRole("link", { name: "Manage GitHub" }).click();
+      const github = page.getByRole("region", { name: "GitHub connection" });
       await expect(github.getByRole("article")).toHaveCount(5);
       expect(await appearance(github.getByRole("article").first())).toEqual(
         reference,

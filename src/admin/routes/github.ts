@@ -16,7 +16,7 @@ import {
 import { repositoryAutomationRuleSchema } from "../../review-bot/config.ts";
 import { updateRepositoryAutomationRule } from "../../review-bot/service.ts";
 import { hash } from "../../setup/credentials.ts";
-import { workspacePath } from "../paths.ts";
+import { adminPath, workspacePath, workspaceSettingsPaths } from "../paths.ts";
 import { deploymentOrigin } from "../site.ts";
 import {
   type AdminEnv,
@@ -56,7 +56,7 @@ export function githubRoutes(deps: AdminRouteDeps) {
           ? `/setup?step=github&workspace=${id}&github=app-created`
           : fromPopup
             ? `/admin/github-popup?workspace=${id}&github=app-created`
-            : workspacePath(id, "plugins", {
+            : workspacePath(id, workspaceSettingsPaths.github, {
                 query: { github: "app-created" },
               }),
       );
@@ -66,7 +66,9 @@ export function githubRoutes(deps: AdminRouteDeps) {
           ? "/setup?step=github&github=registration-failed"
           : fromPopup
             ? "/admin/github-popup?github=registration-failed"
-            : "/admin/plugins?github=registration-failed",
+            : adminPath(workspaceSettingsPaths.github, undefined, {
+                query: { github: "registration-failed" },
+              }),
       );
     }
   });
@@ -109,13 +111,17 @@ export function githubRoutes(deps: AdminRouteDeps) {
       return c.redirect(
         fromSetup
           ? `/setup?step=github&workspace=${id}&github=authorized`
-          : workspacePath(id, "plugins", { query: { github: "authorized" } }),
+          : workspacePath(id, workspaceSettingsPaths.github, {
+              query: { github: "authorized" },
+            }),
       );
     } catch {
       return c.redirect(
         fromSetup
           ? "/setup?step=github&github=failed"
-          : "/admin/plugins?github=failed",
+          : adminPath(workspaceSettingsPaths.github, undefined, {
+              query: { github: "failed" },
+            }),
       );
     }
   });

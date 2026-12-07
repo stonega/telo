@@ -10,11 +10,16 @@ import { developmentTask, teamWorkspace } from "../team-workflows-fixture.ts";
 
 for (const width of [1280, 390]) {
   test(`Overview coding count opens the matching task list at ${width}px`, async ({
+    baseURL,
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const fixture = JSON.parse(
-      await readFile(join(tmpdir(), "telo-browser-3107-db.json"), "utf8"),
+      await readFile(
+        process.env.BROWSER_DB_PATH ??
+          join(tmpdir(), "telo-browser-3107-db.json"),
+        "utf8",
+      ),
     );
     const pool = database(fixture.url);
     const store = new Store(pool);
@@ -64,7 +69,7 @@ for (const width of [1280, 390]) {
         {
           name: "telo_session",
           value: raw,
-          url: "http://127.0.0.1:3107",
+          url: baseURL,
         },
       ]);
       await page.route("**/api/setup/status", (route) =>

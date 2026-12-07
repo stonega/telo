@@ -13,6 +13,7 @@ when implementing or reviewing a change.
 
 | Decision | Relevant preferences |
 | --- | --- |
+| Settings navigation | [Workspace, Bot, and GitHub categories](#workspace-settings-groups-configuration-by-purpose) |
 | Saved display versus editing | [Modal editors](#add-and-create-flows-use-modals), [workspace values](#workspace-settings-show-saved-values-before-editing), [team summary](#team-configuration-uses-one-settings-editor), [model summary](#model-configuration-uses-a-summary-card-and-one-editor) |
 | Plugin detail layout | [Shared plugin layout](#plugin-details-share-card-layouts-and-a-title-switch), [Codex sections](#codex-details-show-configuration-and-tasks-separately) |
 | Integration setup input | [Discover resource identifiers](#connections-discover-resource-identifiers) |
@@ -405,7 +406,7 @@ when implementing or reviewing a change.
   left-aligned label first and the switch at the right edge of the row. Give
   each row a comfortable click/tap target and let long labels wrap without
   shifting or shrinking the switch.
-- **Scope:** Operations → Telegram bot settings and comparable binary settings
+- **Scope:** Settings → Bot → Telegram bot settings and comparable binary settings
   in admin editors. The saved summary remains read-only. Switches in this dialog
   change the draft only; **Save settings** applies them together.
 - **Source:** 2026-12-07 — user asked to replace the bot option checkboxes with
@@ -1480,12 +1481,30 @@ when implementing or reviewing a change.
   to its password manager when the field uses `type="password"`.
 - **Exceptions:** The administrator account password remains a password field.
 
+### Workspace Settings groups configuration by purpose
+
+- **Preference:** Give Workspace, Bot and GitHub their own destinations under
+  Settings. Workspace holds team configuration and workspace lifecycle actions.
+  Bot holds Telegram connection and behavior settings plus the Bot chat model.
+  GitHub holds App setup and repository access, sync and rules. Keep overview
+  cards read-only apart from shortcuts, and keep Operations focused on deployment
+  health, controls and diagnostics.
+- **Source:** 2026-12-07 — user asked for settings categories, for Bot and GitHub
+  management to move into Settings, for the Overview Manage actions to open
+  those destinations, and for the Telegram bot settings summary to move out
+  of Operations.
+- **Scope:** Workspace admin panel at desktop and mobile widths. The active
+  category is visible and addressable by URL. Opening a category shows saved
+  values without opening an editor.
+- **Exceptions:** Bot and GitHub retain their existing deployment-operator
+  restrictions. The separate first-run setup flow remains. A GitHub OAuth
+  return may resume repository selection in its own dialog.
+
 ### Overview shows connected services
 
 - **Preference:** Show Telegram bot and GitHub connection cards on the workspace
-  Overview, with saved status and safe identity details. Manage bot opens a dialog
-  to replace the write-only Telegram token without leaving Overview; Manage GitHub
-  opens the GitHub management dialog without changing the route. Keep the cards
+  Overview, with saved status and safe identity details. Manage bot links to
+  Settings → Bot and Manage GitHub links to Settings → GitHub. Keep the cards
   usable on narrow screens. Link the configured bot handle to its Telegram profile
   and the connected GitHub account name to its GitHub profile, opening in a new tab.
   Show these links only when the corresponding identity is available.
@@ -1495,6 +1514,8 @@ when implementing or reviewing a change.
   in a dialog from Manage bot instead of navigating to Setup. 2026-09-28 — user
   requested that Manage GitHub open without changing the route.
   2026-10-06 — user requested Telegram and GitHub links in these cards.
+  2026-12-07 — the user replaced the Overview dialogs with links to the Bot
+  and GitHub categories in Settings.
 - **Exceptions:** Connection details remain limited to the workspace's deployment
   administrator; other members keep their existing Overview.
 
@@ -1665,8 +1686,8 @@ when implementing or reviewing a change.
   grid values, and modal editing with Cancel discard, pending locks, in-dialog
   errors, conflict reload and toast confirmation. Verify loading/error/saved
   states and card spacing at desktop and mobile widths in both themes.
-- **Exceptions:** Pause is managed separately on Workspace settings with
-  confirmation. The Bot chat model card has its own editor on that page.
+- **Exceptions:** Pause is managed separately under Settings → Workspace with
+  confirmation. The Bot chat model has its own editor under Settings → Bot.
 
 ### Model configuration uses a summary card and one editor
 
@@ -1676,16 +1697,17 @@ when implementing or reviewing a change.
   Saved provider summaries have their own New/Edit dialogs for the URL and key. Keep explanations and validation in the editor; show only
   configured/missing status for the write-only API key. Cancel discards the draft;
   successful saves close the modal and refresh the summary.
-- **Scope:** Workspace settings owns the Bot chat model card, including model,
+- **Scope:** Settings → Bot owns the Bot chat model card, including model,
   search and transcription selection, and advanced settings. Deployment Model
   settings owns the shared model, search and transcription provider catalogs.
 - **Source:** 2026-10-06 — user showed the inline model form and requested the
   Overview team-card layout with an edit modal.
 - **Source update:** 2026-12-06 — user requested moving the Bot chat model card
-  from Model settings into Workspace settings.
+  from Model settings into Workspace settings. 2026-12-07 — the card moved
+  into the Bot category when Settings gained categories.
 - **Acceptance:** Authorized operators see one Bot chat model summary in
-  Workspace settings for the selected workspace. Its top-right Edit action
-  opens the existing modal. Model settings keeps the provider catalogs and does
+  Settings → Bot for the selected workspace. Its top-right Edit action opens
+  the existing modal. Model settings keeps the provider catalogs and does
   not repeat the workspace card.
 - **Exceptions:** Setup steps retain their guided forms. Bot activation follows
   successful model setup automatically when its prerequisites are ready; there is
@@ -1693,9 +1715,9 @@ when implementing or reviewing a change.
 
 ### Connected GitHub repositories stay compact and directly accessible
 
-- **Preference:** Open connection details from the Overview card in a Manage
-  GitHub modal on Overview. Omit a second GitHub summary card from Plugins. Show
-  connected repositories in the modal as a wrapping inline list of
+- **Preference:** Link to the GitHub category in Settings from the Overview
+  card. Omit a second GitHub summary card from Plugins. Show connected
+  repositories as a wrapping inline list of
   compact items, each with an external link to its GitHub repository at the end.
   Show at most five by default, followed by an "N more" tag that reveals the rest
   and can collapse the list again. Keep destructive disconnect buttons out of the
@@ -1703,7 +1725,7 @@ when implementing or reviewing a change.
   controls (**Sync repositories**, **Auto-sync all repositories** / **Use
   selected only**, and **Change repositories**) so operators can refresh newly
   created repositories or switch sync modes without disconnecting.
-- **Scope:** Workspace GitHub App details in the modal and its Overview entry.
+- **Scope:** Workspace GitHub App details in Settings and its Overview shortcut.
 - **Source:** 2026-09-27 — user requested an inline flex repository list with
   external links and removal of the two connection buttons shown below it.
   2026-09-28 — user requested a five-repository limit and a remaining-count tag.
@@ -1713,6 +1735,7 @@ when implementing or reviewing a change.
   2026-11-21 — user requested automatic syncing for `allRepositories` mode plus
   in-panel and Telegram bot repository update controls so newly created GitHub
   repositories become accessible without manual reconnection.
+  2026-12-07 — user asked to move GitHub details into Settings.
 - **Exceptions:** An unconnected workspace still shows Connect GitHub; failed
   loads may show Reload GitHub connection.
 
@@ -1725,18 +1748,18 @@ when implementing or reviewing a change.
   repositories via polling, GitHub lifecycle webhooks, background worker sync,
   and explicit admin panel or Telegram bot sync. Keep loaded lists, expanded
   items, selected repositories and unsaved form values visible during refresh.
-- **Scope:** Connected repositories in Manage GitHub and repository lists and
-  selectors in the Codex plugin.
+- **Scope:** Connected repositories in Settings → GitHub and in repository
+  lists and selectors in the Codex plugin.
 - **Source:** 2026-10-06 — user requested realtime repository updates because
   users can rename or edit repositories on GitHub.
   2026-11-21 — user requested tracking `allRepositories` mode and syncing newly
   accessible repositories automatically, with manual update support in the admin
   panel and Telegram bot.
-- **Exceptions:** Polling runs every five seconds while the modal or Codex list
+- **Exceptions:** Polling runs every five seconds while the GitHub settings or Codex list
   is visible (three seconds during pending Codex sign-in), while background
   worker sync checks `allRepositories` workspaces every five minutes and webhook
   deliveries sync immediately on `installation_repositories` and `repository`
-  events. Hidden pages and closed dialogs stop UI polling. Upstream failures
+  events. Hidden pages stop UI polling. Upstream failures
   retain the saved list with an update notice. Workspaces configured for
   specific selected repositories still do not auto-add unselected repositories.
 
@@ -2244,7 +2267,7 @@ Use this format for each preference:
 - **Preference:** Let operators select the currency of model price overrides and
   show its code with saved prices. Use the shared dropdown in the existing model
   editor; keep entered prices when switching currency.
-- **Scope:** Bot chat model prices in setup and Workspace settings. Existing prices
+- **Scope:** Bot chat model prices in setup and Settings → Bot. Existing prices
   default to USD. Non-USD prices include an explicit positive USD exchange rate;
   saved summaries show that rate. Currency changes clear the previous rate.
 - **Source:** 2026-10-13 — user requested support for setting model-price 币种.
@@ -2542,7 +2565,7 @@ Use this format for each preference:
 
 - **Preference:** Provide custom-domain setup in the admin panel, with an editable
   hostname and the routing instructions needed to connect the site. Keep
-  deployment-wide address guidance here and bot-specific controls in **Manage bot**.
+  deployment-wide address guidance here and bot-specific controls in **Settings → Bot**.
 - **Scope:** Deployment-wide admin site address; restricted to deployment operators.
 - **Source:** 2026-10-05 — user requested custom-domain setup for the admin panel
   site inside the admin panel.
@@ -2554,7 +2577,8 @@ Use this format for each preference:
 ### Telegram connection settings belong to the selected bot
 
 - **Preference:** The Overview card shows the saved bot, and **Manage bot**
-  opens its settings. Keep the copyable Mini App URL, webhook address, status and
+  links to **Settings → Bot**. Open **Edit** on **Telegram connection** to see
+  its connection controls. Keep the copyable Mini App URL, webhook address, status and
   recovery action there. Show a saved token separately from a registered webhook.
   In webhook mode, try registration when a token is saved and offer a retry
   without asking the operator to enter the token again if registration fails.

@@ -25,6 +25,7 @@ import {
   isDeploymentSubpath,
   parseAdminPath,
   workspacePath,
+  workspaceSettingsPaths,
   workspaceSwitchSubpath,
 } from "../src/admin/paths.ts";
 import type { Session } from "../src/domain.ts";
@@ -41,6 +42,7 @@ import {
 import { ApplicationUpdate } from "./application-update.tsx";
 import { OverviewLayout } from "./overview-layout.tsx";
 import { Auth } from "./pages/auth-setup.tsx";
+import { SettingsLayout } from "./settings-layout.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
@@ -71,6 +73,12 @@ const WorkspacePage = lazy(() =>
   import("./pages/overview-settings.tsx").then((m) => ({
     default: m.WorkspacePage,
   })),
+);
+const BotSettings = lazy(() =>
+  import("./pages/bot-settings.tsx").then((m) => ({ default: m.BotSettings })),
+);
+const GitHubSettings = lazy(() =>
+  import("./github.tsx").then((m) => ({ default: m.GitHubSettings })),
 );
 const RunDetailRoute = lazy(() =>
   import("./pages/runs-privacy.tsx").then((m) => ({
@@ -418,7 +426,9 @@ function Shell() {
       runs: "threads",
     };
     const resolvedSubpath =
-      legacyAlias[parsedPath.subpath] ?? parsedPath.subpath;
+      parsedPath.subpath === "plugins" && locationParams.has("github")
+        ? workspaceSettingsPaths.github
+        : (legacyAlias[parsedPath.subpath] ?? parsedPath.subpath);
     if (chosen) {
       if (pathWorkspace && !hasValidPathWorkspace) {
         const targetSubpath = isDeploymentSubpath(resolvedSubpath)
@@ -476,6 +486,7 @@ function Shell() {
     params.delete("listOffset");
     params.delete("threadOffset");
     params.delete("thread");
+    params.delete("github");
     navigate(workspacePath(id, nextSubpath, { query: params }));
   };
   const setupLayout = !!current && location.pathname === "/setup";
@@ -590,7 +601,9 @@ function Shell() {
                 <NavLink to={workspacePath(chosen, "plugins")}>Plugins</NavLink>
               )}
               {chosen && (
-                <NavLink to={workspacePath(chosen, "settings")}>
+                <NavLink
+                  to={workspacePath(chosen, workspaceSettingsPaths.workspace)}
+                >
                   Settings
                 </NavLink>
               )}
@@ -937,33 +950,80 @@ function Shell() {
                       chosen ? <RunDetailRoute id={chosen} /> : <Setup />
                     }
                   />
-                  {visibleNavigation.map(([path]) => (
+                  {(["workspace", "bot", "github"] as const).map((category) => (
                     <Route
-                      key={path}
-                      path={path}
+                      key={category}
+                      path={workspaceSettingsPaths[category]}
                       element={
                         chosen ? (
-                          path === "overview" ? (
-                            <WorkspaceOverview
-                              key={chosen}
-                              id={chosen}
-                              admin={current.admin}
-                            />
-                          ) : (
-                            <WorkspacePage
-                              key={`${chosen}:${path}`}
-                              id={chosen}
-                              resource={path}
-                              admin={current.admin}
-                              onWorkspaceDeleted={handleWorkspaceDeleted}
-                            />
-                          )
+                          <SettingsLayout
+                            id={chosen}
+                            category={category}
+                            operator={current.admin.operator}
+                          >
+                            <Suspense
+                              key={`${chosen}:${category}`}
+                              fallback={
+                                <section className="card">
+                                  <SkeletonRows
+                                    label="Loading settings"
+                                    rows={3}
+                                  />
+                                </section>
+                              }
+                            >
+                              {category === "workspace" ? (
+                                <WorkspacePage
+                                  id={chosen}
+                                  resource="settings"
+                                  admin={current.admin}
+                                  onWorkspaceDeleted={handleWorkspaceDeleted}
+                                />
+                              ) : category === "bot" ? (
+                                <BotSettings id={chosen} />
+                              ) : (
+                                <GitHubSettings
+                                  request={api}
+                                  workspaceId={chosen}
+                                />
+                              )}
+                            </Suspense>
+                          </SettingsLayout>
                         ) : (
                           <Setup />
                         )
                       }
                     />
                   ))}
+                  {visibleNavigation
+                    .filter(([path]) => path !== "settings")
+                    .map(([path]) => (
+                      <Route
+                        key={path}
+                        path={path}
+                        element={
+                          chosen ? (
+                            path === "overview" ? (
+                              <WorkspaceOverview
+                                key={chosen}
+                                id={chosen}
+                                admin={current.admin}
+                              />
+                            ) : (
+                              <WorkspacePage
+                                key={`${chosen}:${path}`}
+                                id={chosen}
+                                resource={path}
+                                admin={current.admin}
+                                onWorkspaceDeleted={handleWorkspaceDeleted}
+                              />
+                            )
+                          ) : (
+                            <Setup />
+                          )
+                        }
+                      />
+                    ))}
                 </Route>
               ))}
               <Route

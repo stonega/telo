@@ -4,11 +4,11 @@
 
 ## 管理员：连接仓库
 
-1. 在首次设置点击 **Connect GitHub**，或打开 **Workspace → Plugins → GitHub**。
-2. 首次使用时创建 GitHub App。默认是个人所有；如需组织所有，在 Plugins 选择 **Create GitHub App → Organization** 并填写组织名。
+1. 在首次设置点击 **Connect GitHub**，或打开 **Settings → GitHub**。
+2. 首次使用时创建 GitHub App。默认是个人所有；如需组织所有，在 GitHub 设置中选择 **Create GitHub App → Organization** 并填写组织名。
 3. 核对 App 名称和安装范围。个人所有的 App 需要安装到组织时，创建时允许安装到其他 GitHub 账号。
 4. 到 GitHub 确认创建，再完成用户授权和安装。组织可能要求 owner 审批。
-5. 在 GitHub 选择目标仓库并返回。首次设置会尝试连接唯一可用的 installation；存在多个时，到 Plugins 明确选择 installation 和仓库，再点击 **Connect selected repositories**。
+5. 在 GitHub 选择目标仓库并返回。首次设置会尝试连接唯一可用的 installation；存在多个时，到 GitHub 设置中明确选择 installation 和仓库，再点击 **Connect selected repositories**。
 6. 确认面板列出正确仓库。
 
 新建 App 的凭据由 Telo 加密保存，无需下载图标、手工粘贴私钥或创建个人访问令牌。授权流程十分钟有效，保持同一个登录浏览器和站点地址；过期后从面板重新开始。
@@ -23,7 +23,7 @@ GitHub 的 **Authorized GitHub Apps** 仅表示身份授权；**Installed GitHub
 
 仓库重命名会按已选仓库的数字身份更新。开启 **All repositories (auto-sync)** 模式的工作区会自动同步 GitHub App 可访问的新建或新增仓库（通过后台定期同步、GitHub Webhook、以及打开面板刷新），并触发已绑定成员的权限刷新；仅选择指定仓库的工作区仍保持已选范围，不会自动加入其他仓库。
 
-在管理面板的 **Overview → Manage GitHub** 中，可以随时点击 **Sync repositories** 立即同步、点击 **Auto-sync all repositories** / **Use selected only** 切换同步模式，或点击 **Change repositories** 重新选择仓库。工作区管理员也可以在 Telegram 机器人私聊中直接让机器人同步工作区仓库或开启“所有仓库自动同步”。GitHub 中的 **All repositories** 会授权其范围内的仓库，选择前确认符合预期。
+在管理面板的 **Settings → GitHub** 中，可以随时点击 **Sync repositories** 立即同步、点击 **Auto-sync all repositories** / **Use selected only** 切换同步模式，或点击 **Change repositories** 重新选择仓库。工作区管理员也可以在 Telegram 机器人私聊中直接让机器人同步工作区仓库或开启“所有仓库自动同步”。GitHub 中的 **All repositories** 会授权其范围内的仓库，选择前确认符合预期。
 
 ## 成员：验证自己的账号
 

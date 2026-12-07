@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import type {
   OverviewMetrics,
   OverviewResponse,
 } from "../src/admin/overview.ts";
-import { workspacePath } from "../src/admin/paths.ts";
+import { workspacePath, workspaceSettingsPaths } from "../src/admin/paths.ts";
 import type { Session } from "../src/domain.ts";
 import { Action, Notice, Page } from "./admin-shared.tsx";
 import { Skeleton } from "./skeleton.tsx";
@@ -62,8 +62,6 @@ export function OverviewLayout({
   loading,
   error,
   onRetry,
-  onManageBot,
-  onManageGitHub,
   capabilities,
   children,
 }: {
@@ -73,8 +71,6 @@ export function OverviewLayout({
   loading: boolean;
   error?: string;
   onRetry?: () => void;
-  onManageBot?: () => void;
-  onManageGitHub?: () => void;
   capabilities?: ReactNode;
   children?: ReactNode;
 }) {
@@ -179,13 +175,18 @@ export function OverviewLayout({
                 "Connect a Telegram bot to use this workspace in chat."
               )}
             </p>
-            <button
-              type="button"
-              disabled={!data?.connections || loading || !!error}
-              onClick={onManageBot}
-            >
-              Manage bot
-            </button>
+            {data?.connections && !loading && !error ? (
+              <Link
+                className="button-link"
+                to={workspacePath(id, workspaceSettingsPaths.bot)}
+              >
+                Manage bot
+              </Link>
+            ) : (
+              <button type="button" disabled>
+                Manage bot
+              </button>
+            )}
           </section>
           <section
             className="card overview-connection-card"
@@ -232,13 +233,18 @@ export function OverviewLayout({
                 "Connect a GitHub App to grant repository access."
               )}
             </p>
-            <button
-              type="button"
-              disabled={!data?.connections || loading || !!error}
-              onClick={onManageGitHub}
-            >
-              Manage GitHub
-            </button>
+            {data?.connections && !loading && !error ? (
+              <Link
+                className="button-link"
+                to={workspacePath(id, workspaceSettingsPaths.github)}
+              >
+                Manage GitHub
+              </Link>
+            ) : (
+              <button type="button" disabled>
+                Manage GitHub
+              </button>
+            )}
           </section>
           {capabilities}
         </section>

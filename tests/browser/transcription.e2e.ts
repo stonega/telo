@@ -175,6 +175,7 @@ async function fixture(page: Page, operator = true) {
   return {
     controls,
     openModel: () => page.goto(workspacePath(workspace, "model")),
+    openBotSettings: () => page.goto(workspacePath(workspace, "settings/bot")),
     openSettings: () => page.goto(workspacePath(workspace, "settings")),
   };
 }
@@ -278,7 +279,7 @@ for (const width of [1280, 390]) {
       path: test.info().outputPath(`gemini-catalog-${width}.png`),
     });
 
-    await f.openSettings();
+    await f.openBotSettings();
     const chat = page.getByRole("region", { name: "Bot chat model" });
     await expect(chat).toContainText("Disabled");
     await chat.getByRole("button", { name: "Edit chat model" }).click();
@@ -368,7 +369,7 @@ for (const width of [1280, 390]) {
 
     const chatCard = page.getByRole("region", { name: "Bot chat model" });
     await expect(chatCard).toHaveCount(0);
-    await f.openSettings();
+    await f.openBotSettings();
     await expect(section).toHaveCount(0);
     await expect(
       chatCard.locator("form,input,select,[role=combobox]"),
@@ -436,7 +437,7 @@ for (const width of [1280, 390]) {
     await removeDialog.getByRole("button", { name: "Cancel" }).click();
 
     // Disable on chat model, then remove succeeds
-    await f.openSettings();
+    await f.openBotSettings();
     await chatCard.getByRole("button", { name: "Edit chat model" }).click();
     const disableDialog = page.getByRole("dialog", { name: "Edit chat model" });
     await choose(page, disableDialog, "Transcription provider", "Disabled");

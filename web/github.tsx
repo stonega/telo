@@ -19,6 +19,7 @@ import { Modal, ModalActions } from "./modal.tsx";
 import { RepositoryCard } from "./repository-card.tsx";
 import { Select } from "./select.tsx";
 import { Skeleton, SkeletonRows } from "./skeleton.tsx";
+import { ErrorToast, useToast } from "./toast.tsx";
 import { useRepositoryRefresh } from "./use-repository-refresh.ts";
 
 type Request = <T>(
@@ -251,20 +252,12 @@ export function GitHubSetup({
     </>
   );
 }
-export function GitHubConnection({
+export function GitHubSettings({
   request,
   workspaceId,
-  source,
-  open,
-  onClose,
-  onUpdated,
 }: {
   request: Request;
   workspaceId: string;
-  source?: "setup";
-  open?: boolean;
-  onClose?: () => void;
-  onUpdated?: () => void;
 }) {
   const endpoint = `/api/admin/workspaces/${workspaceId}/github`;
   const [data, setData] = useState<GitHubPage>();
@@ -273,7 +266,7 @@ export function GitHubConnection({
   const [registrationStatus, setRegistrationStatus] = useState<
     GitHubRegistrationStatus | ""
   >("");
-  const [syncNotice, setSyncNotice] = useState("");
+  const notify = useToast();
   const [installation, setInstallation] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
@@ -303,17 +296,17 @@ export function GitHubConnection({
   }>();
   const [ruleError, setRuleError] = useState("");
   const [params, setParams] = useSearchParams();
-  const [internalOpen, setInternalOpen] = useState(() => params.has("github"));
-  useEffect(() => {
-    if (open === undefined && params.has("github")) setInternalOpen(true);
-  }, [open, params]);
-  const close = () => {
-    setInternalOpen(false);
-    onClose?.();
-    setShowAllRepositories(false);
-    setSyncNotice("");
-    setRegistrationStatus("");
-    if (params.has("github")) {
+  const [choosing, setChoosing] = useState(
+    () => params.get("github") === "authorized",
+  );
+  const closeRepositoryPicker = () => {
+    setChoosing(false);
+    setInstallation("");
+    setRepositories([]);
+    setSelected([]);
+    setSelectAllMode(false);
+    setError("");
+    if (params.get("github") === "authorized") {
       const next = new URLSearchParams(params);
       next.delete("github");
       setParams(next, { replace: true });
@@ -323,7 +316,6 @@ export function GitHubConnection({
     setBusy(true);
     setError("");
     setRefreshError("");
-    setSyncNotice("");
     try {
       setData(await request<GitHubPage>(endpoint));
       setInstallation("");
@@ -337,19 +329,6 @@ export function GitHubConnection({
       setBusy(false);
     }
   }, [request, endpoint]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Discard data and drafts when the workspace endpoint changes.
-  useEffect(() => {
-    setData(undefined);
-    setError("");
-    setRefreshError("");
-    setSyncNotice("");
-    setRegistrationStatus("");
-    setInstallation("");
-    setRepositories([]);
-    setSelected([]);
-    setSelectAllMode(false);
-    setShowAllRepositories(false);
-  }, [endpoint]);
   const refresh = useCallback(
     async (signal: AbortSignal) => {
       try {
@@ -383,10 +362,7 @@ export function GitHubConnection({
     },
     [endpoint, installation, request],
   );
-  useRepositoryRefresh(
-    refresh,
-    (open ?? internalOpen) && !busy && !editingRule,
-  );
+  useRepositoryRefresh(refresh, !busy && !editingRule);
   const openRuleEditor = (repo: GitHubRepository) => {
     const rule: EffectiveRepositoryRule = data?.repositoryRules?.[
       String(repo.id)
@@ -475,7 +451,6 @@ export function GitHubConnection({
   const act = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
-    setSyncNotice("");
     try {
       await action();
     } catch (error) {
@@ -496,39 +471,84 @@ export function GitHubConnection({
       const { syncResult, ...page } = result;
       setData(page);
       setRefreshError("");
-      onUpdated?.();
       if (syncResult) {
         const delta: string[] = [];
         if (syncResult.added > 0) delta.push(`${syncResult.added} added`);
         if (syncResult.removed > 0) delta.push(`${syncResult.removed} removed`);
         const suffix = delta.length ? ` (${delta.join(", ")})` : "";
         if (allRepositories === true) {
-          setSyncNotice(
+          notify(
             `All-repository auto-sync enabled. ${syncResult.total} ${syncResult.total === 1 ? "repository" : "repositories"} connected${suffix}.`,
           );
         } else if (allRepositories === false) {
-          setSyncNotice(
+          notify(
             `Switched to selected repositories only. ${syncResult.total} ${syncResult.total === 1 ? "repository" : "repositories"} remain connected.`,
           );
         } else if (syncResult.changed) {
-          setSyncNotice(
+          notify(
             `Repositories synced: ${syncResult.total} connected${suffix}.`,
           );
         } else {
-          setSyncNotice(
+          notify(
             `Repositories are up to date (${syncResult.total} connected).`,
           );
         }
       }
     });
   };
+  const authorize = () =>
+    void act(async () => {
+      const result = await request<{ url: string }>(
+        `${endpoint}/connect`,
+        "POST",
+        {},
+      );
+      window.location.assign(result.url);
+    });
+  const registerApp = data?.canRegister ? (
+    <GitHubRegistration
+      request={request}
+      endpoint={endpoint}
+      workspaceId={workspaceId}
+      onError={(error) => setError(explain(error))}
+      onRegistered={(status) => {
+        setRegistrationStatus(status);
+        if (status === "app-created") {
+          void load();
+        }
+      }}
+      dedicatedApp={data.dedicatedApp}
+    />
+  ) : null;
   return (
     <>
-      {(open ?? internalOpen) && (
-        <Modal title="Manage GitHub" onClose={close} busy={busy}>
-          <div className="github-details">
+      <ErrorToast
+        message={choosing && data?.pending ? "" : error || refreshError}
+      >
+        <button
+          type="button"
+          className="toast-retry"
+          aria-label="Reload GitHub connection"
+          disabled={busy}
+          onClick={() => void load()}
+        >
+          Retry
+        </button>
+      </ErrorToast>
+      <section
+        className="card github-details"
+        aria-labelledby="github-connection-heading"
+        aria-busy={busy || (!data && !error && !refreshError)}
+      >
+        <div className="card-heading">
+          <div className="row">
+            <h2 id="github-connection-heading">GitHub connection</h2>
             {data ? (
-              <span className="pill">
+              <span
+                className={
+                  data.connection?.installationId ? "pill good" : "pill"
+                }
+              >
                 {data.connection?.installationId
                   ? "Connected"
                   : "Not connected"}
@@ -536,373 +556,346 @@ export function GitHubConnection({
             ) : (
               !error && !refreshError && <Skeleton width="7rem" />
             )}
-            <p>
-              Connect a GitHub App to give this workspace source access to
-              selected repositories and submit issues after approval in
-              Telegram.
+          </div>
+          {data?.pending ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                setChoosing(true);
+              }}
+            >
+              Choose repositories
+            </button>
+          ) : (
+            (registerApp ??
+            (data?.configured && !data.connection?.installationId ? (
+              <button type="button" disabled={busy} onClick={authorize}>
+                Connect GitHub
+              </button>
+            ) : null))
+          )}
+        </div>
+        <p>
+          Connect a GitHub App to give this workspace source access to selected
+          repositories and submit issues after approval in Telegram.
+        </p>
+        {params.get("github") === "failed" && (
+          <p className="notice" role="alert">
+            GitHub authorization did not complete. Connect again to retry.
+          </p>
+        )}
+        {data?.refreshError && (
+          <p className="notice" role="status">
+            Repository updates are temporarily unavailable. Showing the last
+            saved list. {explain(new Error(data.refreshError))}
+          </p>
+        )}
+        {(registrationStatus === "registration-failed" ||
+          params.get("github") === "registration-failed") && (
+          <p className="notice" role="alert">
+            GitHub App setup did not complete. Reload the page to check whether
+            an App is already configured. If GitHub created an App but setup
+            failed here, remove that unused App in GitHub before retrying, or
+            configure it manually.
+          </p>
+        )}
+        {(registrationStatus === "app-created" ||
+          params.get("github") === "app-created") &&
+          data?.configured && (
+            <p role="status">
+              GitHub App created. Install it on the repositories you need, then
+              connect this workspace.
             </p>
-            {params.get("github") === "failed" && (
-              <p className="notice" role="alert">
-                GitHub authorization did not complete. Connect again to retry.
-              </p>
+          )}
+        {!data && !error && !refreshError && (
+          <SkeletonRows label="GitHub connection" rows={2} />
+        )}
+        {data && !data.configured && !data.canRegister && (
+          <p className="notice">
+            A deployment operator must register and configure the GitHub App
+            before connecting.
+          </p>
+        )}
+        {data?.configured && (
+          <p>
+            {data.appSlug && (
+              <>
+                App: <strong>{data.appSlug}</strong>.{" "}
+              </>
             )}
+            <a href={data.installUrl} target="_blank" rel="noreferrer">
+              Install or update the GitHub App
+            </a>
+          </p>
+        )}
+        {data?.connection?.installationId && (
+          <>
+            <p>
+              Connected to <strong>{data.connection.account}</strong> by{" "}
+              {data.connection.connectedBy}.{" "}
+              <span className="muted">
+                {data.connection.allRepositories
+                  ? "All repositories (auto-sync)"
+                  : "Selected repositories"}
+              </span>
+            </p>
+            <p className="muted">
+              To submit issues, grant the App Issues: read and write in GitHub
+              and approve the updated installation permissions. Then ask the
+              Telegram assistant to draft an issue and review its Approve/Reject
+              buttons.
+            </p>
+            <div className="row github-repository-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void syncRepositories()}
+              >
+                Sync repositories
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() =>
+                  void syncRepositories(!data.connection?.allRepositories)
+                }
+              >
+                {data.connection.allRepositories
+                  ? "Use selected only"
+                  : "Auto-sync all repositories"}
+              </button>
+              {data.configured && !data.pending && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={authorize}
+                >
+                  Change repositories
+                </button>
+              )}
+            </div>
+            <div className="github-repositories">
+              <div className="github-repositories-header">
+                <span className="github-repositories-title">
+                  Connected repositories
+                </span>
+                <span className="muted github-repositories-count">
+                  {data.connection.repositories.length}{" "}
+                  {data.connection.repositories.length === 1
+                    ? "repository"
+                    : "repositories"}
+                </span>
+              </div>
+              {data.connection.repositories.length === 0 ? (
+                <p className="muted">No repositories connected.</p>
+              ) : (
+                <ul
+                  className="repository-list"
+                  aria-label="Connected repositories"
+                >
+                  {(showAllRepositories
+                    ? data.connection.repositories
+                    : data.connection.repositories.slice(0, 5)
+                  ).map((repo) => {
+                    const summary = summarizeRule(repo.id);
+                    return (
+                      <li className="repository-list-item" key={repo.id}>
+                        <RepositoryCard
+                          compact
+                          name={repo.full_name}
+                          url={`https://github.com/${repo.full_name}`}
+                          actions={
+                            <IconButton
+                              icon="edit"
+                              label={`Configure ${repo.full_name}`}
+                              disabled={busy}
+                              onClick={() => openRuleEditor(repo)}
+                            />
+                          }
+                        >
+                          {summary ? (
+                            <p className="muted">{summary}</p>
+                          ) : undefined}
+                        </RepositoryCard>
+                      </li>
+                    );
+                  })}
+                  {data.connection.repositories.length > 5 && (
+                    <li className="repository-list-item">
+                      <button
+                        type="button"
+                        className="github-repository-more"
+                        aria-expanded={showAllRepositories}
+                        onClick={() =>
+                          setShowAllRepositories(!showAllRepositories)
+                        }
+                      >
+                        {showAllRepositories
+                          ? "Show less"
+                          : `${data.connection.repositories.length - 5} more`}
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+        {data?.configured && !data.connection && (
+          <p className="muted">
+            Existing deployment credentials may apply until you connect or
+            disconnect this workspace.
+          </p>
+        )}
+        {data?.connection && !data.connection.installationId && (
+          <p className="muted">
+            Private repository access is disconnected. Public repositories can
+            still be queried.
+          </p>
+        )}
+      </section>
+      {choosing && data?.pending && (
+        <Modal
+          title="Choose repositories for this workspace"
+          onClose={closeRepositoryPicker}
+          busy={busy}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                const page = await request<GitHubPage>(
+                  endpoint,
+                  "PUT",
+                  selectAllMode
+                    ? {
+                        revision: data.revision,
+                        installationId: Number(installation),
+                        allRepositories: true,
+                      }
+                    : {
+                        revision: data.revision,
+                        installationId: Number(installation),
+                        repositoryIds: selected,
+                      },
+                );
+                setData(page);
+                closeRepositoryPicker();
+              });
+            }}
+          >
+            <p>
+              Authorized as {data.login}. Select an installation, then the
+              repositories this workspace may query and submit issues to.
+            </p>
+            <p>
+              After GitHub approves the installation, return here to see it.
+            </p>
+            <fieldset disabled={busy} className="plugin-fields">
+              <label className="field" htmlFor="github-installation">
+                <span>GitHub installation</span>
+                <Select
+                  id="github-installation"
+                  required
+                  value={installation}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    setInstallation(id);
+                    setRepositories([]);
+                    setSelected([]);
+                    setSelectAllMode(false);
+                    if (id)
+                      void act(async () =>
+                        setRepositories(
+                          await request<GitHubRepository[]>(
+                            `${endpoint}/installations/${id}/repositories`,
+                          ),
+                        ),
+                      );
+                  }}
+                >
+                  <option value="">Choose an account</option>
+                  {data.installations.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.account}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              {!data.installations.length && (
+                <p>
+                  No accessible installations yet.{" "}
+                  {data.installUrl && (
+                    <>
+                      <a
+                        href={data.installUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Install the GitHub App
+                      </a>
+                      .{" "}
+                    </>
+                  )}
+                  Your organization owner may need to approve the installation.
+                </p>
+              )}
+              {!!installation && !repositories.length && (
+                <p>No accessible repositories in this installation.</p>
+              )}
+              {!!installation && repositories.length > 0 && (
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={selectAllMode}
+                    onChange={(e) => setSelectAllMode(e.target.checked)}
+                  />
+                  All repositories (sync new repositories automatically)
+                </label>
+              )}
+              {!selectAllMode &&
+                repositories.map((repo) => (
+                  <label className="checkbox" key={repo.id}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(repo.id)}
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked
+                            ? [...selected, repo.id]
+                            : selected.filter((id) => id !== repo.id),
+                        )
+                      }
+                    />
+                    {repo.full_name}
+                  </label>
+                ))}
+            </fieldset>
             {(error || refreshError) && (
               <p className="notice" role="alert">
                 {error || refreshError}
               </p>
             )}
-            {data?.refreshError && (
-              <p className="notice" role="status">
-                Repository updates are temporarily unavailable. Showing the last
-                saved list. {explain(new Error(data.refreshError))}
-              </p>
-            )}
-            {syncNotice && !data?.refreshError && !error && !refreshError && (
-              <p className="notice" role="status">
-                {syncNotice}
-              </p>
-            )}
-            {(registrationStatus === "registration-failed" ||
-              params.get("github") === "registration-failed") && (
-              <p className="notice" role="alert">
-                GitHub App setup did not complete. Reload the page to check
-                whether an App is already configured. If GitHub created an App
-                but setup failed here, remove that unused App in GitHub before
-                retrying, or configure it manually.
-              </p>
-            )}
-            {(registrationStatus === "app-created" ||
-              params.get("github") === "app-created") &&
-              data?.configured && (
-                <p role="status">
-                  GitHub App created. Install it on the repositories you need,
-                  then connect this workspace.
-                </p>
-              )}
-            {!data && !error && !refreshError && (
-              <SkeletonRows label="GitHub connection" rows={2} />
-            )}
-            {data?.canRegister && (
-              <GitHubRegistration
-                request={request}
-                endpoint={endpoint}
-                workspaceId={workspaceId}
-                onError={(error) => setError(explain(error))}
-                onRegistered={(status) => {
-                  setRegistrationStatus(status);
-                  if (status === "app-created") {
-                    void load();
-                    onUpdated?.();
-                  }
-                }}
-                source={source}
-                dedicatedApp={data.dedicatedApp}
-              />
-            )}
-            {data && !data.configured && !data.canRegister && (
-              <p className="notice">
-                A deployment operator must register and configure the GitHub App
-                before connecting.
-              </p>
-            )}
-            {data?.configured && (
-              <p>
-                {data.appSlug && (
-                  <>
-                    App: <strong>{data.appSlug}</strong>.{" "}
-                  </>
-                )}
-                <a href={data.installUrl} target="_blank" rel="noreferrer">
-                  Install or update the GitHub App
-                </a>
-              </p>
-            )}
-            {data?.connection?.installationId && (
-              <>
-                <p>
-                  Connected to <strong>{data.connection.account}</strong> by{" "}
-                  {data.connection.connectedBy}.{" "}
-                  <span className="muted">
-                    {data.connection.allRepositories
-                      ? "All repositories (auto-sync)"
-                      : "Selected repositories"}
-                  </span>
-                </p>
-                <p className="muted">
-                  To submit issues, grant the App Issues: read and write in
-                  GitHub and approve the updated installation permissions. Then
-                  ask the Telegram assistant to draft an issue and review its
-                  Approve/Reject buttons.
-                </p>
-                <div className="row github-repository-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => void syncRepositories()}
-                  >
-                    Sync repositories
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void syncRepositories(!data.connection?.allRepositories)
-                    }
-                  >
-                    {data.connection.allRepositories
-                      ? "Use selected only"
-                      : "Auto-sync all repositories"}
-                  </button>
-                  {data.configured && !data.pending && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          const result = await request<{ url: string }>(
-                            `${endpoint}/connect`,
-                            "POST",
-                            source ? { source } : {},
-                          );
-                          window.location.assign(result.url);
-                        })
-                      }
-                    >
-                      Change repositories
-                    </button>
-                  )}
-                </div>
-                <div className="github-repositories">
-                  <div className="github-repositories-header">
-                    <span className="github-repositories-title">
-                      Connected repositories
-                    </span>
-                    <span className="muted github-repositories-count">
-                      {data.connection.repositories.length}{" "}
-                      {data.connection.repositories.length === 1
-                        ? "repository"
-                        : "repositories"}
-                    </span>
-                  </div>
-                  {data.connection.repositories.length === 0 ? (
-                    <p className="muted">No repositories connected.</p>
-                  ) : (
-                    <ul
-                      className="repository-list"
-                      aria-label="Connected repositories"
-                    >
-                      {(showAllRepositories
-                        ? data.connection.repositories
-                        : data.connection.repositories.slice(0, 5)
-                      ).map((repo) => {
-                        const summary = summarizeRule(repo.id);
-                        return (
-                          <li className="repository-list-item" key={repo.id}>
-                            <RepositoryCard
-                              compact
-                              name={repo.full_name}
-                              url={`https://github.com/${repo.full_name}`}
-                              actions={
-                                <IconButton
-                                  icon="edit"
-                                  label={`Configure ${repo.full_name}`}
-                                  disabled={busy}
-                                  onClick={() => openRuleEditor(repo)}
-                                />
-                              }
-                            >
-                              {summary ? (
-                                <p className="muted">{summary}</p>
-                              ) : undefined}
-                            </RepositoryCard>
-                          </li>
-                        );
-                      })}
-                      {data.connection.repositories.length > 5 && (
-                        <li className="repository-list-item">
-                          <button
-                            type="button"
-                            className="github-repository-more"
-                            aria-expanded={showAllRepositories}
-                            onClick={() =>
-                              setShowAllRepositories(!showAllRepositories)
-                            }
-                          >
-                            {showAllRepositories
-                              ? "Show less"
-                              : `${data.connection.repositories.length - 5} more`}
-                          </button>
-                        </li>
-                      )}
-                    </ul>
-                  )}
-                </div>
-              </>
-            )}
-            {data?.configured && !data.connection && (
-              <p className="muted">
-                Existing deployment credentials may apply until you connect or
-                disconnect this workspace.
-              </p>
-            )}
-            {data?.connection && !data.connection.installationId && (
-              <p className="muted">
-                Private repository access is disconnected. Public repositories
-                can still be queried.
-              </p>
-            )}
-            {((data?.configured && !data.connection?.installationId) ||
-              error ||
-              refreshError) && (
-              <div className="row">
-                {data?.configured && !data.connection?.installationId && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        const result = await request<{ url: string }>(
-                          `${endpoint}/connect`,
-                          "POST",
-                          source ? { source } : {},
-                        );
-                        window.location.assign(result.url);
-                      })
-                    }
-                  >
-                    Connect GitHub
-                  </button>
-                )}
-                {(error || refreshError) && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void load()}
-                  >
-                    Reload GitHub connection
-                  </button>
-                )}
-              </div>
-            )}
-            {data?.pending && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void act(async () => {
-                    await request(
-                      endpoint,
-                      "PUT",
-                      selectAllMode
-                        ? {
-                            revision: data.revision,
-                            installationId: Number(installation),
-                            allRepositories: true,
-                          }
-                        : {
-                            revision: data.revision,
-                            installationId: Number(installation),
-                            repositoryIds: selected,
-                          },
-                    );
-                    window.location.reload();
-                  });
-                }}
+            <ModalActions>
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  !installation ||
+                  (selectAllMode ? !repositories.length : !selected.length)
+                }
               >
-                <h3>Choose repositories for this workspace</h3>
-                <p>
-                  Authorized as {data.login}. Select an installation, then the
-                  repositories this workspace may query and submit issues to.
-                </p>
-                <p>
-                  After GitHub approves the installation, reopen this page to
-                  see it.
-                </p>
-                <fieldset disabled={busy} className="plugin-fields">
-                  <label className="field" htmlFor="github-installation">
-                    <span>GitHub installation</span>
-                    <Select
-                      id="github-installation"
-                      required
-                      value={installation}
-                      onChange={(event) => {
-                        const id = event.target.value;
-                        setInstallation(id);
-                        setRepositories([]);
-                        setSelected([]);
-                        setSelectAllMode(false);
-                        if (id)
-                          void act(async () =>
-                            setRepositories(
-                              await request<GitHubRepository[]>(
-                                `${endpoint}/installations/${id}/repositories`,
-                              ),
-                            ),
-                          );
-                      }}
-                    >
-                      <option value="">Choose an account</option>
-                      {data.installations.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.account}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  {!data.installations.length && (
-                    <p>
-                      No accessible installations yet. Install the App or ask
-                      your organization owner to approve it, then reopen this
-                      page.
-                    </p>
-                  )}
-                  {!!installation && !repositories.length && (
-                    <p>No accessible repositories in this installation.</p>
-                  )}
-                  {!!installation && repositories.length > 0 && (
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={selectAllMode}
-                        onChange={(e) => setSelectAllMode(e.target.checked)}
-                      />
-                      All repositories (sync new repositories automatically)
-                    </label>
-                  )}
-                  {!selectAllMode &&
-                    repositories.map((repo) => (
-                      <label className="checkbox" key={repo.id}>
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(repo.id)}
-                          onChange={(e) =>
-                            setSelected(
-                              e.target.checked
-                                ? [...selected, repo.id]
-                                : selected.filter((id) => id !== repo.id),
-                            )
-                          }
-                        />
-                        {repo.full_name}
-                      </label>
-                    ))}
-                  <button
-                    type="submit"
-                    disabled={
-                      !installation ||
-                      (selectAllMode ? !repositories.length : !selected.length)
-                    }
-                  >
-                    {selectAllMode
-                      ? "Connect all repositories"
-                      : "Connect selected repositories"}
-                  </button>
-                </fieldset>
-              </form>
-            )}
-          </div>
+                {selectAllMode
+                  ? "Connect all repositories"
+                  : "Connect selected repositories"}
+              </button>
+            </ModalActions>
+          </form>
         </Modal>
       )}
       {editingRule && (
@@ -983,7 +976,6 @@ export function GitHubConnection({
                 .then((updated) => {
                   setData(updated);
                   setEditingRule(undefined);
-                  onUpdated?.();
                 })
                 .catch((err) => {
                   setRuleError(explain(err));

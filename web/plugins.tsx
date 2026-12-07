@@ -38,9 +38,6 @@ const CodeTruth = lazy(() =>
 const Coding = lazy(() =>
   import("./coding.tsx").then((m) => ({ default: m.Coding })),
 );
-const GitHubConnection = lazy(() =>
-  import("./github.tsx").then((m) => ({ default: m.GitHubConnection })),
-);
 const GitHubNotificationSettings = lazy(() =>
   import("./github-notifications.tsx").then((m) => ({
     default: m.GitHubNotificationSettings,
@@ -387,7 +384,6 @@ export function Plugins({
           )}
         </PluginDetailHeading>
       ) : null}
-      <GitHubConnection request={request} workspaceId={workspaceId} />
       {view === "installed" && pluginId === "github-notifications" && (
         <GitHubNotificationSettings
           key={workspaceId}

@@ -101,7 +101,7 @@ for (const width of [1280, 390]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const w = await fixture(page, true);
-    const settings = workspacePath(w.id, "settings");
+    const settings = workspacePath(w.id, "settings/bot");
     const catalog = workspacePath(w.id, "model");
     const section = page.getByRole("region", {
       name: "Search providers",
@@ -156,7 +156,7 @@ for (const width of [1280, 390]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const w = await fixture(page);
-    const settings = workspacePath(w.id, "settings");
+    const settings = workspacePath(w.id, "settings/bot");
     const catalogPath = workspacePath(w.id, "model");
     const section = page.getByRole("region", {
         name: "Search providers",

@@ -170,8 +170,8 @@ export function SiteDomain({
           provider or on your server.
         </p>
         <p className="muted">
-          After changing the address, update each bot’s Telegram settings from
-          its workspace Overview under <strong>Manage bot</strong>.
+          After changing the address, open <strong>Settings → Bot</strong> in
+          each workspace and update its <strong>Telegram connection</strong>.
         </p>
       </section>
       <section

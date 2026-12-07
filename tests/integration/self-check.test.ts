@@ -123,7 +123,19 @@ const url = process.env.TEST_DATABASE_URL;
     const result = await response.json();
     expect(
       result.checks.find((c: { name: string }) => c.name === "Chat model"),
-    ).toMatchObject({ status: "warning", path: "/admin/settings" });
+    ).toMatchObject({ status: "warning", path: "/admin/settings/bot" });
+    expect(result.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "Telegram",
+          path: "/admin/settings/bot",
+        }),
+        expect.objectContaining({
+          name: "GitHub",
+          path: "/admin/settings/github",
+        }),
+      ]),
+    );
     expect(result.note).toContain("Set up a chat model");
     expect(result.checks).toHaveLength(8);
     expect(response.headers.get("cache-control")).toBe("no-store");

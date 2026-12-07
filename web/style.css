@@ -1190,6 +1190,47 @@ input.switch-input:disabled {
   margin: 0;
   max-width: 170px;
 }
+.settings-categories {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 16px;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+}
+.settings-categories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--ui-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+.settings-categories a:hover,
+.settings-categories a[aria-current="page"] {
+  color: var(--ui-text);
+  background: var(--ui-surface-muted);
+}
+.settings-summary {
+  display: grid;
+  gap: 12px;
+}
+.settings-summary > p {
+  margin: 0;
+}
+.settings-summary .card-heading {
+  align-items: center;
+}
+.settings-heading-actions {
+  justify-content: flex-end;
+}
 .github-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1571,10 +1612,6 @@ button.github-repository-more:hover:not(:disabled) {
 }
 .run-card-heading .pill {
   flex: 0 0 auto;
-}
-.github-details > .pill,
-.github-details > .icon-button {
-  justify-self: start;
 }
 .steps {
   display: flex;
