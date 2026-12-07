@@ -1,6 +1,10 @@
 import type { Telegram } from "./client.ts";
 import { TelegramError } from "./client.ts";
-import { TELEGRAM_MESSAGE_CHUNK_LIMIT, telegramRichMessage } from "./format.ts";
+import {
+  safeCutIndex,
+  TELEGRAM_MESSAGE_CHUNK_LIMIT,
+  telegramRichMessage,
+} from "./format.ts";
 
 /** Ephemeral, awaited previews only. Final delivery always goes through the outbox. */
 export class TelegramDraft {
@@ -32,10 +36,12 @@ export class TelegramDraft {
   async update(text: string) {
     if (this.disabled || this.signal.aborted || this.now() < this.nextAt)
       return;
-    // Do not show incomplete citations or a dangling UTF-16 surrogate.
-    const preview = text
-      .slice(0, TELEGRAM_MESSAGE_CHUNK_LIMIT)
-      .replace(/\[source:[^\]]*$|[\uD800-\uDBFF]$/g, "");
+    // Do not show incomplete citations, truncated URLs, or a dangling UTF-16 surrogate.
+    const clipped =
+      text.length > TELEGRAM_MESSAGE_CHUNK_LIMIT
+        ? text.slice(0, safeCutIndex(text, TELEGRAM_MESSAGE_CHUNK_LIMIT))
+        : text;
+    const preview = clipped.replace(/\[source:[^\]]*$|[\uD800-\uDBFF]$/g, "");
     if (!preview.trim() || preview === this.lastText) return;
     try {
       this.validate(preview);

@@ -40,6 +40,7 @@ import {
   estimateContextTokens,
 } from "./tokens.ts";
 import {
+  type ConcurrencyLimiter,
   createConcurrencyLimiter,
   DEFAULT_PARALLEL_TOOL_CONCURRENCY,
   isSubagentSafeTool,
@@ -379,6 +380,7 @@ export class PiRunner implements AgentRunner {
   private async execute(
     input: AgentInput,
     extensions?: ExtensionHost,
+    sharedLimiter?: ConcurrencyLimiter,
   ): Promise<AgentResult> {
     let turns = 0;
     let toolCount = 0;
@@ -556,9 +558,11 @@ export class PiRunner implements AgentRunner {
       agent.steer(message);
       return true;
     };
-    const limiter = createConcurrencyLimiter(
-      input.parallelToolConcurrency ?? DEFAULT_PARALLEL_TOOL_CONCURRENCY,
-    );
+    const limiter =
+      sharedLimiter ??
+      createConcurrencyLimiter(
+        input.parallelToolConcurrency ?? DEFAULT_PARALLEL_TOOL_CONCURRENCY,
+      );
     const rawTools = [...input.tools, ...(extensions?.tools ?? [])].map(
       (tool) => ({
         ...tool,
@@ -581,8 +585,11 @@ export class PiRunner implements AgentRunner {
         createResearchSubagentTool({
           parentInput: input,
           availableTools: rawTools,
-          runSubagent: (subInput) => this.execute(subInput),
+          runSubagent: (subInput) => this.execute(subInput, undefined, limiter),
           limiter,
+          onFatalError: (code) => {
+            blocked ??= code;
+          },
         }),
       );
     }
@@ -600,6 +607,7 @@ export class PiRunner implements AgentRunner {
       sessionId: input.cacheKey ?? input.runId,
       beforeToolCall: async ({ toolCall, args }) => {
         try {
+          if (blocked) return { block: true, reason: blocked, terminate: true };
           input.signal.throwIfAborted();
           await input.guard();
           const pause = await input.shouldPause?.();
@@ -618,9 +626,8 @@ export class PiRunner implements AgentRunner {
               reason:
                 "A newer user message arrived. Read it before using tools.",
             };
-          toolCount++;
           requireThat(
-            input.maxTools === undefined || toolCount <= input.maxTools,
+            input.maxTools === undefined || toolCount < input.maxTools,
             "tool_limit",
           );
           if (extensions) {
@@ -650,6 +657,7 @@ export class PiRunner implements AgentRunner {
                 terminate: denied.terminate,
               };
           }
+          toolCount++;
           return undefined;
         } catch (error) {
           blocked = error instanceof Fault ? error.code : "tool_policy_blocked";
@@ -657,7 +665,13 @@ export class PiRunner implements AgentRunner {
         }
       },
       afterToolCall: async ({ toolCall, args, result, isError }) => {
-        if (!extensions || blocked) return undefined;
+        if (blocked)
+          return {
+            content: [{ type: "text", text: blocked }],
+            isError: true,
+            terminate: true,
+          };
+        if (!extensions) return undefined;
         try {
           const event: ToolResultEvent = {
             type: "tool_result",

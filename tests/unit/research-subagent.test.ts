@@ -6,6 +6,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import { Type } from "typebox";
 import { PiRunner, selectedModel } from "../../src/agent/runtime.ts";
 import { RESEARCH_SUBAGENT_TOOL } from "../../src/agent/subagent.ts";
+import { Fault } from "../../src/domain.ts";
 
 function streamMessage(message: AssistantMessage) {
   const stream = new AssistantMessageEventStream();
@@ -357,4 +358,313 @@ test("delegate_research forwards scoped runtime context (repository, time, timez
       repositoryId: 7001,
     },
   });
+});
+
+test("delegate_research isolates provider-reused callIds across parent and parallel subagents and shares concurrency cap", async () => {
+  const model = selectedModel("gpt-4.1-mini");
+  const seenCallIds: string[] = [];
+  const toolCache = new Map<string, { args: string; result: string }>();
+  let active = 0;
+  let peak = 0;
+
+  const readTool: AgentTool = {
+    name: "query_github_metadata",
+    label: "Read GitHub",
+    description: "Read",
+    executionMode: "parallel",
+    parameters: Type.Object({ repo: Type.String() }),
+    execute: async (callId, raw) => {
+      seenCallIds.push(callId);
+      const serialized = JSON.stringify(raw);
+      const existing = toolCache.get(callId);
+      if (existing) {
+        if (existing.args !== serialized) {
+          throw new Fault("tool_call_conflict", 409);
+        }
+        return {
+          content: [{ type: "text", text: existing.result }],
+          details: {},
+        };
+      }
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 20));
+      active--;
+      const result = JSON.stringify({
+        repo: (raw as { repo: string }).repo,
+      });
+      toolCache.set(callId, { args: serialized, result });
+      return {
+        content: [{ type: "text", text: result }],
+        details: {},
+      };
+    },
+  };
+
+  let parentCall = 0;
+  const runner = new PiRunner((m, context) => {
+    const systemText =
+      context.messages.find((msg) => msg.role === "system")?.content ?? "";
+    const isSubagent =
+      typeof systemText === "string" &&
+      systemText.includes("bounded, read-only research subagent");
+    if (isSubagent) {
+      const userMsg = context.messages.find((msg) => msg.role === "user");
+      const rawText =
+        typeof userMsg?.content === "string"
+          ? userMsg.content
+          : (userMsg?.content
+              ?.filter(
+                (p): p is { type: "text"; text: string } => p.type === "text",
+              )
+              .map((p) => p.text)
+              .join("") ?? "{}");
+      const parsed = JSON.parse(rawText) as { subtaskId: string };
+      const toolResult = context.messages.find(
+        (msg) => msg.role === "toolResult",
+      );
+      if (!toolResult) {
+        // Provider reuses identical call_0 across every subagent and parent turn!
+        return streamMessage({
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call_0",
+              name: "query_github_metadata",
+              arguments: { repo: `acme/${parsed.subtaskId}` },
+            },
+          ],
+          api: m.api,
+          provider: m.provider,
+          model: m.id,
+          usage: costUsage,
+          stopReason: "toolUse",
+          timestamp: Date.now(),
+        });
+      }
+      const text =
+        toolResult.content.find((c) => c.type === "text")?.text ?? "";
+      return streamMessage({
+        role: "assistant",
+        content: [{ type: "text", text: `Found ${text}` }],
+        api: m.api,
+        provider: m.provider,
+        model: m.id,
+        usage: costUsage,
+        stopReason: "stop",
+        timestamp: Date.now(),
+      });
+    }
+
+    parentCall++;
+    if (parentCall === 1) {
+      // Parent uses call_0 first, populating toolCache["call_0"].
+      return streamMessage({
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call_0",
+            name: "query_github_metadata",
+            arguments: { repo: "acme/parent" },
+          },
+        ],
+        api: m.api,
+        provider: m.provider,
+        model: m.id,
+        usage: costUsage,
+        stopReason: "toolUse",
+        timestamp: Date.now(),
+      });
+    }
+    if (parentCall === 2) {
+      return streamMessage({
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "dr-reuse",
+            name: RESEARCH_SUBAGENT_TOOL,
+            arguments: {
+              tasks: [
+                { id: "alpha", focus: "Alpha", question: "Check alpha" },
+                { id: "beta", focus: "Beta", question: "Check beta" },
+                { id: "gamma", focus: "Gamma", question: "Check gamma" },
+              ],
+            },
+          },
+        ],
+        api: m.api,
+        provider: m.provider,
+        model: m.id,
+        usage: costUsage,
+        stopReason: "toolUse",
+        timestamp: Date.now(),
+      });
+    }
+    return streamMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "All three checked cleanly." }],
+      api: m.api,
+      provider: m.provider,
+      model: m.id,
+      usage: costUsage,
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+  });
+
+  const result = await runner.run({
+    actor: "101",
+    runId: "r-callid-isolation",
+    model,
+    apiKey: "test",
+    system: "Parent",
+    prompt: "Check repos",
+    transcript: [],
+    enableSubagent: true,
+    parallelToolConcurrency: 2,
+    tools: [readTool],
+    signal: AbortSignal.timeout(5000),
+    guard: async () => {},
+    reserve: async () => "att-1",
+    checkpoint: async () => {},
+  });
+
+  expect(result.text).toBe("All three checked cleanly.");
+  // All 4 tool executions (parent + 3 subagents) received distinct callIds
+  expect(new Set(seenCallIds).size).toBe(4);
+  expect(peak).toBeLessThanOrEqual(2);
+  const drMsg = result.transcript.find(
+    (m) => m.role === "toolResult" && m.toolCallId === "dr-reuse",
+  );
+  const payload = JSON.parse(
+    (drMsg as { content: { text: string }[] }).content[0]?.text ?? "{}",
+  );
+  expect(payload.results.map((r: { findings: string }) => r.findings)).toEqual([
+    'Found {"repo":"acme/alpha"}',
+    'Found {"repo":"acme/beta"}',
+    'Found {"repo":"acme/gamma"}',
+  ]);
+});
+
+test("delegate_research aborts sibling subagents immediately when one hits a fatal error", async () => {
+  const model = selectedModel("gpt-4.1-mini");
+  let siblingAborted = false;
+  let subagentReserves = 0;
+
+  const slowTool: AgentTool = {
+    name: "read_web",
+    label: "Read",
+    description: "Read",
+    executionMode: "parallel",
+    parameters: Type.Object({ task: Type.String() }),
+    execute: async (_id, _raw, signal) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 3000);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            siblingAborted = true;
+            reject(new Fault("cancelled", 409));
+          },
+          { once: true },
+        );
+      });
+      return { content: [{ type: "text", text: "slow done" }], details: {} };
+    },
+  };
+
+  const runner = new PiRunner((m, context) => {
+    const systemText =
+      context.messages.find((msg) => msg.role === "system")?.content ?? "";
+    const isSubagent =
+      typeof systemText === "string" &&
+      systemText.includes("bounded, read-only research subagent");
+    if (isSubagent) {
+      const userMsg = context.messages.find((msg) => msg.role === "user");
+      const rawText =
+        typeof userMsg?.content === "string"
+          ? userMsg.content
+          : (userMsg?.content
+              ?.filter(
+                (p): p is { type: "text"; text: string } => p.type === "text",
+              )
+              .map((p) => p.text)
+              .join("") ?? "{}");
+      const parsed = JSON.parse(rawText) as { subtaskId: string };
+      return streamMessage({
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "c1",
+            name: "read_web",
+            arguments: { task: parsed.subtaskId },
+          },
+        ],
+        api: m.api,
+        provider: m.provider,
+        model: m.id,
+        usage: costUsage,
+        stopReason: "toolUse",
+        timestamp: Date.now(),
+      });
+    }
+    return streamMessage({
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "dr-abort",
+          name: RESEARCH_SUBAGENT_TOOL,
+          arguments: {
+            tasks: [
+              { id: "slow", focus: "Slow", question: "Wait" },
+              { id: "fail", focus: "Fail", question: "Fail" },
+            ],
+          },
+        },
+      ],
+      api: m.api,
+      provider: m.provider,
+      model: m.id,
+      usage: costUsage,
+      stopReason: "toolUse",
+      timestamp: Date.now(),
+    });
+  });
+
+  const startedAt = Date.now();
+  await expect(
+    runner.run({
+      actor: "101",
+      runId: "r-abort",
+      model,
+      apiKey: "test",
+      system: "Parent",
+      prompt: "Go",
+      transcript: [],
+      enableSubagent: true,
+      tools: [slowTool],
+      signal: AbortSignal.timeout(5000),
+      guard: async () => {},
+      reserve: async (_amount, purpose) => {
+        if (purpose === "research_subagent") {
+          subagentReserves++;
+          if (subagentReserves === 2) {
+            // Let the first subagent enter slowTool before the second hits a fatal budget error.
+            await new Promise((r) => setTimeout(r, 30));
+            throw new Fault("run_budget_exhausted", 409);
+          }
+        }
+        return `att-${subagentReserves}`;
+      },
+      checkpoint: async () => {},
+    }),
+  ).rejects.toThrow("run_budget_exhausted");
+  expect(siblingAborted).toBe(true);
+  expect(Date.now() - startedAt).toBeLessThan(1500);
 });

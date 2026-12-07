@@ -6,7 +6,7 @@ import {
   memoryReferences,
   validMemory,
 } from "../workspaces/conversation-memory.ts";
-import { retainedSource } from "../workspaces/threads.ts";
+import { createRetentionChecker } from "../workspaces/threads.ts";
 import { preferenceContextValid, preferencePack } from "./preferences.ts";
 import { preferenceSettings } from "./settings.ts";
 import type {
@@ -94,23 +94,37 @@ export function scopeSources(
       .filter((f) => scopeKey(f.scope) === scopeKey(scope))
       .flatMap((f) => f.sourceIds),
   );
+  const isRetained = createRetentionChecker(w, now);
+  let hasAnyBrowserRead = false;
+  for (const r of w.runs) {
+    if (r.browserRead || r.sources.some((source) => source.browserRead)) {
+      hasAnyBrowserRead = true;
+      break;
+    }
+  }
+  const originAllowed = new Map<string, boolean>();
   return w.messages.filter((s) => {
     if (
       s.browserRead ||
       !s.threadId ||
       !threads.has(s.threadId) ||
-      !retainedSource(w, s, now) ||
+      !isRetained(s) ||
       forgotten.has(s.id)
     )
       return false;
-    const origin = origins.get(s.runId ?? "");
-    return (
+    const originId = s.runId ?? "";
+    const cached = originAllowed.get(originId);
+    if (cached !== undefined) return cached;
+    const origin = origins.get(originId);
+    const ok = Boolean(
       origin &&
-      !browserRunPrivate(w, origin) &&
-      !origin.cancelled &&
-      (!origin.followup || origin.followup.decision === "reply") &&
-      githubReadAllowed(w, actor ? { ...origin, actor } : origin)
+        (!hasAnyBrowserRead || !browserRunPrivate(w, origin)) &&
+        !origin.cancelled &&
+        (!origin.followup || origin.followup.decision === "reply") &&
+        githubReadAllowed(w, actor ? { ...origin, actor } : origin),
     );
+    originAllowed.set(originId, ok);
+    return ok;
   });
 }
 export function entryValid(
@@ -133,12 +147,14 @@ export function readableMemories(w: Workspace, r: Run, now = Date.now()) {
   )
     return [];
   const key = scopeKey(scope);
-  const sources = scopeSources(w, scope, now, r.actor);
-  return [
+  const candidates = [
     ...(w.memory?.entries ?? []),
     ...(preferenceSettings(w).recall !== "off" ? (w.memory?.cases ?? []) : []),
-  ]
-    .filter((e) => scopeKey(e.scope) === key && validMemory(e, sources))
+  ].filter((e) => scopeKey(e.scope) === key);
+  if (!candidates.length) return [];
+  const sources = scopeSources(w, scope, now, r.actor);
+  return candidates
+    .filter((e) => validMemory(e, sources))
     .sort(
       (a, b) =>
         Number(!!b.explicit) - Number(!!a.explicit) ||
@@ -321,8 +337,9 @@ export function pruneMemories(w: Workspace, now = Date.now()) {
     })
     .slice(-256);
   state.disabled = disabled;
+  const isRetained = createRetentionChecker(w, now);
   const retained = new Set(
-    w.messages.filter((s) => retainedSource(w, s, now)).map((s) => s.id),
+    w.messages.filter((s) => isRetained(s)).map((s) => s.id),
   );
   state.preferenceReceipts = state.preferenceReceipts?.filter((r) =>
     retained.has(r.sourceId),

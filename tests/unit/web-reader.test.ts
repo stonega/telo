@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
+import type { Store } from "../../src/db/repositories.ts";
+import type { Run, Workspace } from "../../src/domain.ts";
 import {
   extractWebPage,
   publicWebAddress,
@@ -10,6 +12,9 @@ import {
   type WebResponse,
   type WebTransport,
 } from "../../src/web-reader/service.ts";
+import { webReaderTool } from "../../src/web-reader/tool.ts";
+import { createRun } from "../../src/workspaces/service.ts";
+import { workspace } from "../fixtures.ts";
 
 const article = `<!doctype html><html><head><title>Reading pages</title>
 <meta name="author" content="A Writer"><meta name="description" content="Article description">
@@ -337,5 +342,61 @@ describe("public web reader", () => {
     );
     extraction.abort(new Error("stop extraction"));
     await expect(pending).rejects.toThrow("stop extraction");
+  });
+
+  test("webReaderTool uses mutateRunRow (2 calls, zero full-workspace locks) and replays cached results", async () => {
+    const w = workspace();
+    const run = createRun(w, "101", "Read page", "101", 0, "gpt-4.1-mini");
+    run.status = "running";
+    run.fence = 1;
+    let mutateCalls = 0;
+    let changeCalls = 0;
+    let fetchCalls = 0;
+    const store = {
+      change: async () => {
+        changeCalls++;
+        throw new Error(
+          "should not call store.change when mutateRunRow exists",
+        );
+      },
+      mutateRunRow: async <T>(
+        _wid: string,
+        rid: string,
+        fn: (ws: Workspace, r: Run) => T,
+      ) => {
+        mutateCalls++;
+        const r = w.runs.find((item) => item.id === rid);
+        if (!r) throw new Error("missing run");
+        return fn(w, r);
+      },
+    } as unknown as Store;
+    const reader = new WebReader(async () => {
+      fetchCalls++;
+      return response();
+    }, resolvePublic);
+    const tool = webReaderTool(
+      store,
+      w.id,
+      run.id,
+      run.fence,
+      async () => {},
+      reader,
+    );
+    const first = await tool.execute(
+      "rw-1",
+      { url: "https://example.com/article" },
+      new AbortController().signal,
+    );
+    expect(changeCalls).toBe(0);
+    expect(mutateCalls).toBe(2);
+    expect(fetchCalls).toBe(1);
+    const replay = await tool.execute(
+      "rw-1",
+      { url: "https://example.com/article" },
+      new AbortController().signal,
+    );
+    expect(replay).toEqual(first);
+    expect(fetchCalls).toBe(1);
+    expect(mutateCalls).toBe(3);
   });
 });

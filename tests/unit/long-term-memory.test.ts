@@ -4,6 +4,7 @@ import { applicationTools } from "../../src/agent/tools.ts";
 import type { Store } from "../../src/db/repositories.ts";
 import type { Run, Workspace } from "../../src/domain.ts";
 import { claimMemoryJob, MEMORY_IDLE_MS } from "../../src/memory/planner.ts";
+import { parseMemoryJson } from "../../src/memory/service.ts";
 import {
   attachMemoryContext,
   memoryContextValid,
@@ -397,4 +398,24 @@ test("an invalidated consolidated index falls back to valid source-linked entrie
     ).sourceHash,
   ).toBe(must(r.memoryContext).sourceHash);
   expect(scopeKey(must(memoryScope(w, r)))).toHaveLength(64);
+});
+
+test("parseMemoryJson accepts plain and Markdown-fenced JSON while rejecting non-JSON prose", () => {
+  expect(parseMemoryJson('{"title":"T","summary":"S"}')).toEqual({
+    title: "T",
+    summary: "S",
+  });
+  expect(
+    parseMemoryJson('```json\r\n{"title":"T","summary":"S"}\r\n```'),
+  ).toEqual({
+    title: "T",
+    summary: "S",
+  });
+  expect(parseMemoryJson('```\n{"summary":"idx","memoryIds":[]}\n```')).toEqual(
+    {
+      summary: "idx",
+      memoryIds: [],
+    },
+  );
+  expect(() => parseMemoryJson('Here is the JSON:\n{"title":"T"}')).toThrow();
 });

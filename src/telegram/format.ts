@@ -227,7 +227,7 @@ function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
 
-function safeCutIndex(text: string, rawCut: number): number {
+export function safeCutIndex(text: string, rawCut: number): number {
   let cut = Math.max(0, Math.min(rawCut, text.length));
   if (cut > 0 && isHighSurrogate(text.charCodeAt(cut - 1))) cut--;
   // Avoid cutting inside an inline [source:...] citation token.
@@ -339,21 +339,30 @@ export function splitTelegramMarkdown(
     if (isLast && rest.trim().length > 0) {
       chunk = `${chunk}${TRUNCATION_NOTICE}`;
       if (chunk.length > boundedLimit) {
-        chunk = `${chunk.slice(0, boundedLimit - TRUNCATION_NOTICE.length).replace(/[\uD800-\uDBFF]$/, "")}${TRUNCATION_NOTICE}`;
+        const trimBudget = Math.max(0, boundedLimit - TRUNCATION_NOTICE.length);
+        const safeCut = safeCutIndex(chunk, trimBudget);
+        chunk = `${chunk.slice(0, safeCut).trimEnd()}${TRUNCATION_NOTICE}`;
       }
       parts.push(chunk);
       break;
     }
 
-    if (chunk.length > 0) parts.push(chunk);
     if (rest.length >= remaining.length) {
       // Defensive progress guarantee if fence reopening prevented shrinking.
-      const fallback = remaining
-        .slice(0, boundedLimit - TRUNCATION_NOTICE.length)
-        .replace(/[\uD800-\uDBFF]$/, "");
+      const trimBudget = Math.max(0, boundedLimit - TRUNCATION_NOTICE.length);
+      const safeCut = safeCutIndex(remaining, trimBudget) || trimBudget;
+      let fallback = remaining.slice(0, safeCut).trimEnd();
+      const open = openFenceAt(fallback);
+      if (open) {
+        const closing = `\n${open.marker.repeat(open.length)}`;
+        const innerBudget = Math.max(0, trimBudget - closing.length);
+        const innerCut = safeCutIndex(fallback, innerBudget);
+        fallback = `${fallback.slice(0, innerCut).replace(/\n+$/, "")}${closing}`;
+      }
       parts.push(`${fallback}${TRUNCATION_NOTICE}`);
       break;
     }
+    if (chunk.length > 0) parts.push(chunk);
     remaining = rest;
   }
 

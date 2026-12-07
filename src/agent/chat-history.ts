@@ -8,7 +8,7 @@ import {
 } from "../domain.ts";
 import { membersWithProfiles } from "../workspaces/member-profile.ts";
 import { eligible } from "../workspaces/policy.ts";
-import { retainedSource } from "../workspaces/threads.ts";
+import { createRetentionChecker } from "../workspaces/threads.ts";
 import { topicDiscussions } from "./discussions.ts";
 
 const argumentsSchema = z
@@ -104,23 +104,24 @@ export function queryChatHistory(
     !parsed.threadId &&
     !parsed.discussionId &&
     parsed.includeGroupMessages !== false;
+  const isRetained = createRetentionChecker(w);
+  const runsById = new Map(w.runs.map((run) => [run.id, run]));
   let matches = w.messages
-    .filter(
-      (m) =>
+    .filter((m) => {
+      const originRun = m.runId ? runsById.get(m.runId) : undefined;
+      return (
         m.chatId === r.chatId &&
         (r.chatId === r.actor || m.topicId === r.topicId) &&
-        (!m.runId ||
-          !w.runs.find((run) => run.id === m.runId)?.followup ||
-          w.runs.find((run) => run.id === m.runId)?.followup?.decision ===
-            "reply") &&
+        (!originRun?.followup || originRun.followup.decision === "reply") &&
         ((m.threadId && threads.has(m.threadId)) ||
           (includeAmbient && !m.threadId && !m.runId && !m.directed)) &&
         (!discussion || discussion.messageIds.includes(m.id)) &&
-        retainedSource(w, m) &&
+        isRetained(m) &&
         (!parsed.before || m.at < parsed.before) &&
         (!parsed.query ||
-          m.text.toLowerCase().includes(parsed.query.toLowerCase())),
-    )
+          m.text.toLowerCase().includes(parsed.query.toLowerCase()))
+      );
+    })
     .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   if (parsed.cursor) {
     const position = matches.findIndex((m) => m.id === parsed.cursor);

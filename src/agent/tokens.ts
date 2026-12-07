@@ -100,7 +100,15 @@ export interface EstimatedContextTokens {
 export function estimateContextTokens(
   context: {
     systemPrompt?: string;
-    messages?: readonly (AgentMessage | { role?: string; content?: unknown })[];
+    messages?: readonly (
+      | AgentMessage
+      | {
+          role?: string;
+          content?: unknown;
+          sections?: Record<string, string | null>;
+          toolsAdded?: readonly unknown[];
+        }
+    )[];
     tools?: readonly unknown[];
   },
   imageAllowancePerImage = DEFAULT_IMAGE_TOKEN_ALLOWANCE,
@@ -119,7 +127,14 @@ export function estimateContextTokens(
   for (const message of context.messages ?? []) {
     // Per-message role/framing overhead (~4 tokens in OpenAI/Anthropic chat formats).
     textTokens += 4;
-    const content = (message as { content?: unknown }).content;
+    const raw = message as {
+      role?: string;
+      content?: unknown;
+      sections?: Record<string, string | null>;
+      toolsAdded?: readonly unknown[];
+      toolName?: string;
+    };
+    const content = raw.content;
     if (typeof content === "string") {
       textTokens += estimateTextTokens(content);
     } else if (Array.isArray(content)) {
@@ -146,6 +161,24 @@ export function estimateContextTokens(
       }
     } else if (content !== undefined) {
       textTokens += estimateValueTokens(content);
+    }
+    if (raw.role === "system") {
+      if (raw.sections) {
+        for (const [name, value] of Object.entries(raw.sections)) {
+          if (typeof value === "string") {
+            textTokens +=
+              estimateTextTokens(name) + estimateTextTokens(value) + 2;
+          }
+        }
+      }
+      // Pi 1.5 carries tool definitions on system messages (`toolsAdded`) rather than `context.tools`.
+      if (!context.tools?.length && Array.isArray(raw.toolsAdded)) {
+        for (const tool of raw.toolsAdded) {
+          textTokens += estimateValueTokens(tool) + 4;
+        }
+      }
+    } else if (raw.role === "toolResult" && typeof raw.toolName === "string") {
+      textTokens += estimateTextTokens(raw.toolName) + 2;
     }
   }
 

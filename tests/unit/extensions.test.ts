@@ -7,6 +7,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { Type } from "typebox";
+import { extensionToolExecution } from "../../src/agent/extension-execution.ts";
 import {
   type BuiltinExtension,
   ExtensionCatalog,
@@ -16,7 +17,10 @@ import {
   PiRunner,
   selectedModel,
 } from "../../src/agent/runtime.ts";
-import { Fault } from "../../src/domain.ts";
+import type { Store } from "../../src/db/repositories.ts";
+import { Fault, type Run, type Workspace } from "../../src/domain.ts";
+import { createRun } from "../../src/workspaces/service.ts";
+import { workspace } from "../fixtures.ts";
 
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 const dirs: string[] = [];
@@ -461,4 +465,42 @@ test("context hook changes count against input budget before any provider reques
     }, plugins).run(input()),
   ).rejects.toThrow("input_budget_exceeded");
   expect(calls).toBe(0);
+});
+
+test("extensionToolExecution bounds oversized tool results even for models with unknown contextWindow", async () => {
+  const w = workspace();
+  const run = createRun(
+    w,
+    "101",
+    "Run extension tool",
+    "101",
+    0,
+    "custom/unknown-window-model",
+  );
+  run.status = "running";
+  run.fence = 1;
+  const store = {
+    mutateRunRow: async <T>(
+      _wid: string,
+      rid: string,
+      fn: (ws: Workspace, r: Run) => T,
+    ) => {
+      const target = w.runs.find((item) => item.id === rid);
+      if (!target) throw new Error("missing run");
+      return fn(w, target);
+    },
+  } as unknown as Store;
+  const exec = extensionToolExecution(
+    store,
+    w.id,
+    run.id,
+    run.fence,
+    new AbortController().signal,
+  );
+  await expect(
+    exec("giant_tool", "ext-giant-1", async () => ({
+      content: [{ type: "text", text: "x".repeat(200_000) }],
+      details: {},
+    })),
+  ).rejects.toThrow("extension_result_too_large");
 });

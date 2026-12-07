@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { z } from "zod";
 import type { Store } from "../db/repositories.ts";
-import { Fault, requireThat } from "../domain.ts";
+import { Fault, type Run, requireThat, type Workspace } from "../domain.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { runAllowed } from "../workspaces/policy.ts";
 import type { SearchPin } from "./config.ts";
@@ -31,6 +31,30 @@ export function searchTool(
   pin: SearchPin,
   guard: () => Promise<void>,
 ): AgentTool {
+  const missingRun = () => new Fault("tool_policy_denied", 403);
+  const mutateRun = <T>(action: (w: Workspace, run: Run) => T | Promise<T>) =>
+    typeof store.mutateRunRow === "function"
+      ? store.mutateRunRow(workspaceId, runId, action, missingRun)
+      : store.change(workspaceId, (w) => {
+          const run = w.runs.find((r) => r.id === runId);
+          requireThat(run, "tool_policy_denied", 403);
+          return action(w, run);
+        });
+  const assertSearchPin = (w: Workspace, r: Run) => {
+    requireThat(
+      r.fence === fence && r.status === "running" && runAllowed(w, r),
+      "tool_policy_denied",
+      403,
+    );
+    requireThat(
+      w.operatorId === pin.operatorId &&
+        w.chatModel?.searchProviderId === pin.id &&
+        w.chatModel.revision === pin.chatRevision &&
+        fingerprint(r.searchProvider) === fingerprint(pin),
+      "search_configuration_changed",
+      409,
+    );
+  };
   return {
     name: "search_tool",
     label: "Web search",
@@ -48,37 +72,9 @@ export function searchTool(
       const args = argumentsSchema.parse(raw);
       signal?.throwIfAborted();
       await guard();
-      const check = async () => {
-        await service.current(pin);
-        return store.change(workspaceId, (w) => {
-          const r = w.runs.find((r) => r.id === runId);
-          requireThat(
-            r &&
-              r.fence === fence &&
-              r.status === "running" &&
-              runAllowed(w, r),
-            "tool_policy_denied",
-            403,
-          );
-          requireThat(
-            w.operatorId === pin.operatorId &&
-              w.chatModel?.searchProviderId === pin.id &&
-              w.chatModel.revision === pin.chatRevision &&
-              fingerprint(r.searchProvider) === fingerprint(pin),
-            "search_configuration_changed",
-            409,
-          );
-          return r;
-        });
-      };
-      await check();
-      const cached = await store.change(workspaceId, (w) => {
-        const r = w.runs.find((r) => r.id === runId);
-        requireThat(
-          r && r.fence === fence && r.status === "running" && runAllowed(w, r),
-          "tool_policy_denied",
-          403,
-        );
+      await service.current(pin);
+      const cached = await mutateRun((w, r) => {
+        assertSearchPin(w, r);
         const old = r.tools[callId];
         if (old) {
           requireThat(
@@ -97,7 +93,7 @@ export function searchTool(
         };
       });
       if (cached) return cached;
-      await check();
+      await service.current(pin);
       let value: unknown;
       try {
         value = {
@@ -116,24 +112,13 @@ export function searchTool(
       }
       signal?.throwIfAborted();
       await guard();
-      await check();
+      await service.current(pin);
       const result: Result = {
         content: [{ type: "text", text: JSON.stringify(value) }],
         details: {},
       };
-      await store.change(workspaceId, (w) => {
-        const r = w.runs.find((r) => r.id === runId);
-        requireThat(
-          r && r.fence === fence && r.status === "running" && runAllowed(w, r),
-          "tool_policy_denied",
-          403,
-        );
-        requireThat(
-          w.chatModel?.searchProviderId === pin.id &&
-            w.chatModel.revision === pin.chatRevision,
-          "search_configuration_changed",
-          409,
-        );
+      await mutateRun((w, r) => {
+        assertSearchPin(w, r);
         r.tools[callId] = {
           name: "search_tool",
           state: "done",

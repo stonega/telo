@@ -105,6 +105,22 @@ const failures: Record<string, string> = {
     "The workspace model spending budget has been reached. Ask the administrator to review it.",
   model_endpoint_changed:
     "The model connection changed during this request. Ask the administrator to check it before trying again.",
+  model_configuration_changed:
+    "The workspace model settings changed during this request. Please send your request again.",
+  search_configuration_changed:
+    "The web search settings changed during this request. Please send your request again.",
+  provider_failed:
+    "The model provider returned an error and couldn’t complete this request. Try again shortly, or ask the administrator to check Model settings.",
+  model_context_limit_exceeded:
+    "This conversation or request exceeded the configured model’s context window. Try starting a new Topic or sending a shorter request.",
+  model_output_limit_exceeded:
+    "The requested output exceeded the configured model’s maximum output limit. Ask the administrator to review Model settings.",
+  compaction_invalid_summary:
+    "I couldn’t summarize earlier conversation history to fit the context window. Try starting a new Topic or retrying shortly.",
+  compaction_sources_changed:
+    "Earlier messages changed while summarizing conversation history. Please send your request again.",
+  extension_result_too_large:
+    "A tool returned more data than fits safely in this request. Try narrowing the query or asking for a smaller range.",
 };
 export const requestFailureMessage = (code: string) =>
   failures[code] ??

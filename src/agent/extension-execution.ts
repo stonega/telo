@@ -4,6 +4,9 @@ import { Fault, requireThat } from "../domain.ts";
 import { runAllowed } from "../workspaces/policy.ts";
 import { inputByteLimit } from "./limits.ts";
 import { type AgentInput, selectedModel } from "./runtime.ts";
+import { effectiveCompactionWindow } from "./tokens.ts";
+
+const MAX_EXTENSION_RESULT_BYTES = 1_048_576;
 
 /** Reserve before execution; an unknown outcome is never automatically replayed. */
 export function extensionToolExecution(
@@ -58,12 +61,19 @@ export function extensionToolExecution(
           403,
         );
         const model = selectedModel(run.model, run.modelOptions);
+        const boundedContextWindow = Math.min(
+          effectiveCompactionWindow(
+            model.contextWindow,
+            model.contextWindowKnown,
+          ),
+          MAX_EXTENSION_RESULT_BYTES,
+        );
         requireThat(
           Buffer.byteLength(JSON.stringify(result)) <=
             inputByteLimit(
               {},
               {
-                contextWindow: model.contextWindow,
+                contextWindow: boundedContextWindow,
                 maxOutputTokens: model.maxTokens,
               },
             ),

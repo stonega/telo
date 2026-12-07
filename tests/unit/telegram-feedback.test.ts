@@ -223,3 +223,21 @@ test("checkout failure messages identify the saved repository and missing branch
   expect(fallback).toContain("GitHub connection");
   expect(fallback).not.toContain("does not exist");
 });
+
+test("requestFailureMessage provides actionable messages for runtime harness error codes", () => {
+  const generic = requestFailureMessage("unknown_unmapped_code");
+  for (const code of [
+    "provider_failed",
+    "model_context_limit_exceeded",
+    "model_output_limit_exceeded",
+    "model_configuration_changed",
+    "search_configuration_changed",
+    "compaction_invalid_summary",
+    "compaction_sources_changed",
+    "extension_result_too_large",
+  ]) {
+    const msg = requestFailureMessage(code);
+    expect(msg).not.toBe(generic);
+    expect(msg).not.toContain(code);
+  }
+});

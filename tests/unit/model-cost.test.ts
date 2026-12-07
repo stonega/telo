@@ -85,6 +85,41 @@ test("cost totals distinguish zero actuals, outstanding reservations and unknown
   expect(JSON.stringify(result)).not.toContain("private task");
 });
 
+test("queryModelCost attributes attempts with explicit attempt.model (such as follow-up classifiers) to their own model", () => {
+  const { w, run } = fixture();
+  run.model = "claude-sonnet-4-5";
+  run.attempts = [
+    attempt({ model: "gpt-4.1-mini", purpose: "followup", actual: 0.25 }),
+    attempt({ model: "claude-sonnet-4-5", actual: 1.5 }),
+    attempt({ actual: 0.5 }), // legacy attempt without explicit model falls back to run.model
+  ];
+  const result = queryModelCost(w, run, {}, now);
+  expect(result.byModel).toEqual([
+    {
+      model: "claude-sonnet-4-5",
+      calls: 2,
+      settledCalls: 2,
+      reservedCalls: 0,
+      unknownCalls: 0,
+      settledUsd: 2,
+      reservedUsd: 0,
+      unknownUsd: 0,
+      accountedUsd: 2,
+    },
+    {
+      model: "gpt-4.1-mini",
+      calls: 1,
+      settledCalls: 1,
+      reservedCalls: 0,
+      unknownCalls: 0,
+      settledUsd: 0.25,
+      reservedUsd: 0,
+      unknownUsd: 0,
+      accountedUsd: 0.25,
+    },
+  ]);
+});
+
 test("periods use attempt timestamps and UTC boundaries, excluding future records", () => {
   const { w, run } = fixture();
   run.attempts = [
