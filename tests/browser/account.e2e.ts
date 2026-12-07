@@ -66,10 +66,16 @@ for (const width of [1280, 390]) {
     await trigger.click();
     const logoutButton = account.getByRole("button", { name: "Sign out" });
     const darkSwitch = account.getByRole("button", {
-      name: "Dark theme",
+      name: /dark theme/i,
     });
     await expect(darkSwitch).toBeVisible();
-    await darkSwitch.focus();
+    await expect(logoutButton).toHaveText("Sign out");
+    await expect(darkSwitch).toHaveText("");
+    await expect(darkSwitch).toHaveAccessibleName("Switch to dark theme");
+    await expect(darkSwitch).toHaveCSS("border-top-width", "0px");
+    await logoutButton.focus();
+    await page.keyboard.press("Tab");
+    await expect(darkSwitch).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.locator("aside")).toHaveCSS(
@@ -86,8 +92,9 @@ for (const width of [1280, 390]) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await trigger.click();
     const lightSwitch = account.getByRole("button", {
-      name: "Light theme",
+      name: "Switch to light theme",
     });
+    await expect(lightSwitch).toHaveText("");
     await lightSwitch.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator("aside")).toHaveCSS(
@@ -100,12 +107,15 @@ for (const width of [1280, 390]) {
     });
     const logout = await logoutButton.boundingBox();
     const theme = await darkSwitch.boundingBox();
-    expect(logout).not.toBeNull();
-    expect(theme).not.toBeNull();
-    if (!logout || !theme) throw Error("Missing account controls");
-    expect(logout.x).toBeGreaterThanOrEqual(theme.x + theme.width);
+    const row = await account.locator(".sidebar-account-actions").boundingBox();
+    if (!logout || !theme || !row) throw Error("Missing account controls");
+    expect(logout.x).toBeCloseTo(row.x);
+    expect(theme.x + theme.width).toBeCloseTo(row.x + row.width);
+    expect(theme.x).toBeGreaterThan(logout.x + logout.width);
     expect(logout.y).toBe(theme.y);
+    expect(logout.width).toBeGreaterThanOrEqual(44);
     expect(logout.height).toBeGreaterThanOrEqual(44);
+    expect(theme.width).toBeGreaterThanOrEqual(44);
     expect(theme.height).toBeGreaterThanOrEqual(44);
     expect((await trigger.boundingBox())?.height).toBeLessThanOrEqual(48);
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
@@ -149,10 +159,26 @@ test("theme defaults to the system preference and works without browser storage"
   await page.goto("/admin");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: /Account menu for/ }).click();
-  await page.getByRole("button", { name: "Light theme" }).click();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.getByRole("button", { name: "Dark theme" }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("guided setup keeps its footer theme toggle", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await fixture(page);
+  await page.goto("/setup?new=1&step=workspace");
+  const toggle = page.getByRole("button", { name: "Switch to dark theme" });
+  await expect(toggle).toHaveText("");
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(
+    page.getByRole("button", { name: "Switch to light theme" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Account menu" })).toHaveCount(
+    0,
+  );
 });
 
 test("long account identities wrap without hiding either control", async ({
@@ -168,7 +194,7 @@ test("long account identities wrap without hiding either control", async ({
   ).toContainText("a-long-account-name-that-needs-to-wrap-in-the-sidebar");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /(?:Dark|Light) theme/ }),
+    page.getByRole("button", { name: /Switch to (?:dark|light) theme/ }),
   ).toBeVisible();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 320);
 });

@@ -1186,7 +1186,7 @@ bootstrap secrets were removed. Complete first-run setup at
 
 ## Custom domain from the panel
 
-Sign in as a deployment administrator and open **Account menu → GLOBAL → Site domain**.
+Sign in as a deployment administrator and open **Account menu → Site domain**.
 Use **Add custom domain** (or **Edit domain**) and enter a hostname such as
 `admin.example.com`, without `https://`, a port or a path. This setting overrides
 `PUBLIC_ORIGIN` for generated callback URLs and adds the new HTTPS origin to

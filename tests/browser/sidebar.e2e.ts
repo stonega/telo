@@ -218,7 +218,7 @@ test("short-screen navigation scrolls to account controls and respects workspace
     popup.getByRole("button", { name: "Sign out" }),
   ).toBeInViewport();
   await expect(
-    popup.getByRole("button", { name: "Light theme" }),
+    popup.getByRole("button", { name: "Switch to light theme" }),
   ).toBeInViewport();
   await expect(popup.getByRole("navigation", { name: "Global" })).toHaveCount(
     0,
@@ -256,12 +256,13 @@ for (const width of [1280, 390]) {
     await expect(sidebar.getByText("GLOBAL", { exact: true })).toHaveCount(0);
     await sidebar.screenshot({ path: info.outputPath("sidebar.png") });
     await account.click();
-    const global = sidebar.getByRole("navigation", { name: "Global" });
+    const popup = sidebar.getByRole("region", { name: "Account menu" });
+    const global = popup.getByRole("navigation", { name: "Global" });
     await expect(global.getByRole("link")).toHaveText([
       "Model settings",
       "Site domain",
     ]);
-    await expect(global.getByText("GLOBAL", { exact: true })).toBeInViewport();
+    await expect(popup.getByText("GLOBAL", { exact: true })).toHaveCount(0);
     await sidebar.screenshot({ path: info.outputPath("sidebar-global.png") });
     await page.keyboard.press("Escape");
     await expect(global).toHaveCount(0);
@@ -442,7 +443,13 @@ test("empty workspaces retain deployment navigation and New opens setup", async 
     sheet.getByRole("link", { name: "Runtime logs", exact: true }),
   ).toHaveAttribute("href", "/admin/logs");
   await sheet.getByRole("button", { name: /Account menu for/ }).click();
-  await expect(sheet.getByText("GLOBAL", { exact: true })).toBeVisible();
+  const popup = sheet.getByRole("region", { name: "Account menu" });
+  const global = popup.getByRole("navigation", { name: "Global" });
+  await expect(
+    global.getByRole("link", { name: "Model settings" }),
+  ).toBeVisible();
+  await expect(global.getByRole("link", { name: "Site domain" })).toBeVisible();
+  await expect(popup.getByText("GLOBAL", { exact: true })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(
     sheet.getByRole("menu", { name: "Workspaces" }).getByRole("separator"),

@@ -111,7 +111,6 @@ export function SidebarAccount({
           {children && <div inert={pending}>{children}</div>}
           {error && <Notice error>{error}</Notice>}
           <div className="sidebar-account-actions">
-            <ThemeSwitch showLabel disabled={pending} />
             <Action
               icon="logout"
               iconPosition="end"
@@ -129,6 +128,7 @@ export function SidebarAccount({
             >
               Sign out
             </Action>
+            <ThemeSwitch disabled={pending} />
           </div>
         </section>
       )}

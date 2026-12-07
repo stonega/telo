@@ -5,6 +5,27 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+
+## Account popup action layout (2026-12-07)
+
+The account popup puts Sign out on the left and the icon-only theme toggle on
+the right of a single justified row. The toggle keeps an accessible action name
+and is disabled while sign-out is pending. Guided setup retains its own footer.
+
+The comparison used `701f92b` plus the verified account heading removal and
+workspace selector changes below. The no-label assertions failed at 1280px
+and 390px before the action change and passed afterward. Forty browser cases
+passed across account, mobile sign-out, sidebar, setup navigation and Site
+domain. Screenshots were inspected at both widths in both themes and for
+pending and failed mobile sign-out. The two known setup-progress retry cases
+and the remaining browser suites were not run. No earlier passes were counted
+and no deployment was made.
+
+Lint, types, build and the offline runtime contract passed. The full Bun run
+with disposable PostgreSQL had 1,981 passes, nine optional skips, one release
+fixture timeout and one database teardown error. The release fixture and all
+eight GitHub issue integration cases passed on isolated reruns.
+
 ## Workspace selector alignment (2026-12-07)
 
 The sidebar workspace trigger and its menu share the navigation rows' left
@@ -22,6 +43,28 @@ counted. The full browser suite and deployment were not run.
 
 Lint, type checking, build and the offline runtime contract passed. Bun tests
 with disposable PostgreSQL passed 1,982 cases with nine optional skips.
+
+## Account popup without a section heading (2026-12-07)
+
+The account popup lists Model settings, Site domain and, when applicable, Setup
+directly below the account identity. The visible Global heading is gone. The
+accessible navigation name and operator permissions are unchanged.
+
+Compared the working tree with `701f92b`, which records the verified `e65aa47`
+deployment and differs from it only in documentation. The two updated heading
+assertions failed against the unchanged UI and passed at 1280px and 390px after
+the change. Account, mobile sign-out, sidebar, setup navigation, Site domain,
+self-check and the admin setup-to-model journey yielded 42 distinct passes
+across the focused runs. The same two setup progress retry failures reproduced
+on clean `701f92b`. Screenshots were inspected at 1280px and 390px in both
+themes, including mobile pending and failed sign-out states. No earlier passes
+were counted. The rest of the browser suite was not run. The change was not
+deployed.
+
+Lint, type checking, build and the offline runtime contract passed for the
+account popup change. The full Bun run with disposable PostgreSQL recorded
+1,982 passes, nine optional skips and one database teardown error between
+tests. The affected system integration file passed all 60 cases on its own.
 
 ## Sidebar icons and account popup (2026-12-07)
 

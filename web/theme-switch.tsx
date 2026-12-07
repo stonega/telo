@@ -2,13 +2,7 @@ import { useState } from "react";
 import { IconButton } from "./icon-button.tsx";
 import { readTheme, saveTheme } from "./theme.ts";
 
-export function ThemeSwitch({
-  showLabel = false,
-  disabled = false,
-}: {
-  showLabel?: boolean;
-  disabled?: boolean;
-} = {}) {
+export function ThemeSwitch({ disabled = false }: { disabled?: boolean } = {}) {
   const [theme, setTheme] = useState(() => {
     const applied = document.documentElement.dataset.theme;
     return applied === "light" || applied === "dark" ? applied : readTheme();
@@ -17,14 +11,7 @@ export function ThemeSwitch({
   return (
     <IconButton
       icon={theme === "dark" ? "sun" : "moon"}
-      label={
-        showLabel
-          ? nextTheme === "light"
-            ? "Light theme"
-            : "Dark theme"
-          : `Switch to ${nextTheme} theme`
-      }
-      showLabel={showLabel}
+      label={`Switch to ${nextTheme} theme`}
       disabled={disabled}
       onClick={() => {
         saveTheme(nextTheme);

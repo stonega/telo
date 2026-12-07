@@ -732,13 +732,6 @@ nav a.active:hover {
 .sidebar-link-icon {
   flex: none;
 }
-.nav-label {
-  font-size: 11px;
-  letter-spacing: 1px;
-  font-weight: 650;
-  color: var(--ui-muted);
-  margin: 8px 9px 3px;
-}
 .sidebar-account {
   position: sticky;
   bottom: 0;
@@ -819,22 +812,23 @@ nav a.active:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 2px;
   margin-top: 5px;
   padding-top: 3px;
   border-top: 1px solid var(--ui-border);
+}
+.sidebar-account-actions button.icon-button {
+  color: var(--ui-text);
 }
 .sidebar-account-actions .icon-button.with-label {
   gap: 5px;
   padding: 6px;
   border: 0;
   background: transparent;
-  color: var(--ui-text);
   box-shadow: none;
   font-size: 12px;
 }
-.sidebar-account-actions .icon-button.with-label:hover:not(:disabled) {
+.sidebar-account-actions button.icon-button:hover:not(:disabled) {
   background: var(--ui-surface-muted);
   box-shadow: none;
 }

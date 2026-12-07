@@ -656,7 +656,6 @@ function Shell() {
                   className="sidebar-navigation account-global-links"
                   aria-label="Global"
                 >
-                  <p className="nav-label">GLOBAL</p>
                   <SidebarItem to={adminPath("model", chosen)} icon={Sliders}>
                     Model settings
                   </SidebarItem>

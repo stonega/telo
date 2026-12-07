@@ -59,7 +59,7 @@ accessible to the authorizing user through that installation. Successful model
 setup activates the bot automatically once the Telegram receiver and an enabled
 published skill are ready. If Telegram connects later, activation finishes
 automatically; there is no activation step in **Model settings**.
-The account popup's **GLOBAL** section hides **Setup** once the server reports
+The account popup hides **Setup** once the server reports
 the deployment as active, including while paused. Inactive deployments retain
 the entry to resume setup. It stays absent while the activation state is
 unknown. The panel rechecks this state when entering or leaving the wizard.

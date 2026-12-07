@@ -406,9 +406,9 @@ operator-only New workspace action, which opens the setup wizard with a blank
 workspace form.
 Operators find Operations and Runtime logs immediately above Settings. The
 bottom account row opens a popup with a profile summary and, for operators,
-the **GLOBAL** links to Model settings, Site domain and incomplete Setup.
-Each sidebar and Global destination pairs its text label with a distinct outline
-icon on desktop and mobile.
+links to Model settings, Site domain and incomplete Setup without a visible
+section heading. Each sidebar and account destination pairs its text label with
+a distinct outline icon on desktop and mobile.
 Review Bot, Codex, Code Truth, plugin and site settings request failures use a
 floating error toast with the existing reload/retry control. These toasts use
 alert semantics and remain until dismissed or recovered, without shifting the
@@ -420,7 +420,8 @@ and toasts stay clear of the version/update control in the desktop footer or
 mobile admin header. Browser connection
 failures read “Couldn’t connect to Telo.” Form validation and errors in open
 dialogs remain beside their controls.
-The account popup puts the theme control at the left and Sign out at the right.
+The account popup puts Sign out on the left and the icon-only theme toggle on
+the right of the same action row.
 Themes apply across the panel, sign-in and setup pages.
 The browser remembers explicit choices; otherwise the initial theme follows the
 system preference. The saved theme is applied before rendering the page.
@@ -520,13 +521,13 @@ for tenant routing, retention, authorization and API behavior.
 
 ### Custom admin domain (implemented)
 
-Deployment operators can open **Account menu → GLOBAL → Site domain** to add,
-edit or remove
-an HTTPS hostname for the admin panel. The setting applies to all workspaces;
-workspace administrators cannot read or change it. Edits use a dialog with preserved
-error drafts, an independent optimistic revision and atomic operator audit. The
-hostname accepts IDNs, normalizes to ASCII, and rejects URLs, paths, ports, IP
-addresses, wildcards and local hostnames. No additional dependency is required.
+Deployment operators can open **Account menu → Site domain** to add, edit or
+remove an HTTPS hostname for the admin panel. The setting applies to all
+workspaces. Workspace administrators cannot read or change it. Edits use a
+dialog with preserved error drafts, an independent optimistic revision and
+atomic operator audit. The hostname accepts IDNs, normalizes to ASCII, and
+rejects URLs, paths, ports, IP addresses, wildcards and local hostnames. No
+additional dependency is required.
 
 `GET/PUT /api/admin/operator/site` returns the effective address and callback URLs;
 PUT takes `{ revision, domain }`, with `domain: null` restoring `PUBLIC_ORIGIN`.

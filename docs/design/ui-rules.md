@@ -974,7 +974,7 @@ when implementing or reviewing a change.
   column, and let them inherit the link color in default, hover and active states.
   The label remains the accessible name and the entire row remains one link.
 - **Scope:** Signed-in admin sidebar links, including the mobile navigation sheet
-  and the operator-only Global links in the account popup, in both themes.
+  and the operator-only links in the account popup, in both themes.
 - **Source:** 2026-12-07 — user asked to choose icons for the sidebar menu items.
 - **Exceptions:** Section headings, the workspace selector and account controls
   keep their own treatment. This does not apply to navigation inside a page.
@@ -1015,8 +1015,9 @@ when implementing or reviewing a change.
   and renaming the Deployment section to **GLOBAL**. Later that day, the user
   asked to relocate Global to the sidebar account popup.
 - **Exceptions:** Model capacity remains available in deployment Model settings.
-  Operations, Runtime logs and **GLOBAL** remain operator-only. When those links
-  and Plugins are unavailable, Settings follows the remaining workspace links.
+  Operations, Runtime logs and the deployment links in the account popup remain
+  operator-only. When Operations, Runtime logs and Plugins are unavailable,
+  Settings follows the remaining workspace links.
 
 ### Workspace deletion belongs in Settings with name confirmation
 
@@ -1469,7 +1470,7 @@ when implementing or reviewing a change.
 
 - **Preference:** Hide the Setup navigation entry once deployment setup is
   complete. Show it for an inactive deployment so the operator can resume setup.
-- **Scope:** The Global section of the account popup on desktop and mobile.
+- **Scope:** The operator links in the account popup on desktop and mobile.
   Use the server's activation state; administrator creation alone does
   not complete setup. Keep the entry absent until that state is known.
 - **Source:** 2026-10-14 — user showed the Deployment sidebar and requested
@@ -1783,7 +1784,10 @@ when implementing or reviewing a change.
 
 - **Preference:** Keep a compact footer row with a monogram, the account name
   and an overflow icon. Open a popup above the row with an identity header,
-  operator-only Global links, then theme on the left and Sign out on the right.
+  operator-only links without a visible section heading, then a single action
+  row with Sign out at the left edge and the icon-only theme toggle at the right
+  edge. Keep that order for keyboard navigation and give the toggle an accessible
+  name describing the theme it switches to.
   Keep long names readable in the popup and retain 44px touch targets. Dismiss
   the popup without closing the mobile sheet on Escape, return focus to the
   trigger, and keep sign-out errors recoverable without leaving the popup.
@@ -1791,6 +1795,11 @@ when implementing or reviewing a change.
 - **Source:** 2026-12-07 — user supplied an account popup reference and asked
   to follow its layout principle and move Global settings there. This replaces
   the 2026-10-06 arrangement that put sign-out and theme directly in the footer.
+- **Source update:** The user requested removing the visible “Global” label
+  from this popup. Keep the accessible navigation name and omit extra space for
+  the removed heading.
+- **Source update:** The user requested moving Sign out to the left, removing
+  the visible theme button label, and justifying the two actions across the row.
 - **Exceptions:** Guided setup keeps its existing account controls. The workspace
   selector stays above the main sidebar links. The reference's unrelated items
   are not added.

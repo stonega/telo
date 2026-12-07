@@ -34,9 +34,13 @@ test("mobile sign-out locks the sheet while pending and keeps failures recoverab
   const sheet = page.getByRole("dialog", { name: "Navigation", exact: true });
   await sheet.getByRole("button", { name: /Account menu for/ }).click();
   const signOut = sheet.getByRole("button", { name: "Sign out" });
+  const theme = sheet.getByRole("button", {
+    name: /Switch to (?:dark|light) theme/,
+  });
   await signOut.click();
   await expect(sheet).toHaveAttribute("aria-busy", "true");
   await expect(signOut).toBeDisabled();
+  await expect(theme).toBeDisabled();
   await expect(
     sheet.getByRole("button", { name: "Close Navigation" }),
   ).toBeDisabled();
@@ -53,6 +57,7 @@ test("mobile sign-out locks the sheet while pending and keeps failures recoverab
   });
   await expect(sheet.getByRole("alert")).toContainText("Sign-out unavailable");
   await expect(signOut).toBeEnabled();
+  await expect(theme).toBeEnabled();
   await sheet.getByRole("alert").scrollIntoViewIfNeeded();
   expect((await signOut.boundingBox())?.height).toBeLessThanOrEqual(48);
   await page.screenshot({
