@@ -517,7 +517,11 @@ const url = process.env.TEST_DATABASE_URL;
 
       const sends: string[] = [];
       let transcriptions = 0;
-      const voices = ["How does repository access work?", "看起来是不太行啊。"];
+      const voices = [
+        "How does repository access work?",
+        "天气怎么样？",
+        "چه زمانی؟",
+      ];
       const execSetup = new SetupService(
         store,
         key,
@@ -543,15 +547,28 @@ const url = process.env.TEST_DATABASE_URL;
           expect(new Headers(init.headers).get("content-type")).toBe(
             "audio/ogg",
           );
-          const next = voices[transcriptions++] ?? "unexpected repeat";
+          const index = transcriptions++;
+          const next = voices[index] ?? "unexpected repeat";
           // The live comparison reproduced an empty transcript when automatic
           // single-language detection chose the wrong language for Mandarin.
           const multilingual =
             url.searchParams.get("language") === "multi" &&
             !url.searchParams.has("detect_language");
-          const transcript = next === voices[1] && !multilingual ? "" : next;
+          const hint = index ? "zh" : "en";
+          expect(url.searchParams.getAll("language_hint")).toEqual(
+            multilingual ? [hint] : [],
+          );
+          const transcript = index === 1 && !multilingual ? "" : next;
           return Response.json({
-            results: { channels: [{ alternatives: [{ transcript }] }] },
+            results: {
+              channels: [
+                {
+                  alternatives: [
+                    { transcript, confidence: index === 2 ? 0.38 : 0.97 },
+                  ],
+                },
+              ],
+            },
           });
         },
       );
@@ -563,7 +580,11 @@ const url = process.env.TEST_DATABASE_URL;
           message: {
             message_id: 82000 + index,
             date: Math.floor(Date.now() / 1000),
-            from: { id: 101, is_bot: false },
+            from: {
+              id: 101,
+              is_bot: false,
+              language_code: index ? "zh-TW" : "en-US",
+            },
             chat: { id: 101, type: "private" },
             message_thread_id: 7,
             voice: { file_id: `voice-${index}`, duration: 5 },
@@ -578,6 +599,23 @@ const url = process.env.TEST_DATABASE_URL;
         const run = queued.runs.at(-1);
         if (!run) throw new Error("Missing audio run");
         expect(run.task).toBe(audioMessageRequest);
+        if (index === 2) {
+          await new Executor(store, execSetup, {
+            async run() {
+              throw Error("Uncertain audio must stop before Pi");
+            },
+          }).execute(w.id, run.id);
+          const rejected = await store.read(w.id);
+          expect(rejected.runs.at(-1)).toMatchObject({
+            status: "failed",
+            error: "audio_low_confidence",
+            attempts: [],
+          });
+          expect(rejected.deliveries.at(-1)?.text).toMatch(
+            /couldn't reliably understand/,
+          );
+          continue;
+        }
         const runner: AgentRunner = {
           async run(input) {
             const [prompt, media] = input.prompt.split(
@@ -609,14 +647,14 @@ const url = process.env.TEST_DATABASE_URL;
         expect(final.text).not.toMatch(/transcript|queued|recording/i);
         await new DeliveryWorker(store, execSetup).send(w.id, final.id);
       }
-      expect(transcriptions).toBe(2);
+      expect(transcriptions).toBe(3);
       expect(
         sends.filter((method) => method === "sendRichMessage"),
       ).toHaveLength(2);
-      expect((await store.read(w.id)).deliveries).toHaveLength(2);
+      expect((await store.read(w.id)).deliveries).toHaveLength(3);
     });
 
-    test("bare retry after a failed voice note gives same-Topic guidance without recalling or starting other work", async () => {
+    test("bare retry after a failed voice note gives guidance, while a clear spoken request can recall another Topic", async () => {
       const w = await fresh();
       const deployment = await store.deployment();
       Object.assign(deployment, {
@@ -654,7 +692,21 @@ const url = process.env.TEST_DATABASE_URL;
         fetch,
         async () => {
           transcriptions++;
-          return Response.json({ text: "old audio" });
+          return Response.json({
+            results: {
+              channels: [
+                {
+                  alternatives: [
+                    {
+                      transcript:
+                        "Look up the shader task from the other Topic.",
+                      confidence: 0.97,
+                    },
+                  ],
+                },
+              ],
+            },
+          });
         },
       );
       const ingress = new Ingress(store, execSetup);
@@ -762,6 +814,41 @@ const url = process.env.TEST_DATABASE_URL;
       expect(modelCalls).toBe(0);
       expect(downloads).toBe(0);
       expect(transcriptions).toBe(0);
+
+      const earlierThread = saved.runs[0]?.threadId;
+      if (!earlierThread) throw Error("Missing earlier thread");
+      await ingress.accept(
+        input(83004, 72, { voice: { file_id: "new-voice", duration: 4 } }),
+      );
+      const spoken = (await store.read(w.id)).runs.at(-1);
+      if (!spoken) throw Error("Missing new voice run");
+      await new Executor(store, execSetup, {
+        async run(input) {
+          modelCalls++;
+          expect(input.prompt).toContain(
+            "Look up the shader task from the other Topic.",
+          );
+          const history = input.tools.find(
+            (tool) => tool.name === "query_chat_history",
+          );
+          if (!history) throw Error("Missing history tool");
+          const result = await history.execute("voice-history", {
+            threadId: earlierThread,
+          });
+          expect(JSON.stringify(result.content)).toContain(unrelated);
+          return {
+            text: "Found the requested task.",
+            status: "succeeded",
+            turns: 1,
+            tools: 1,
+            transcript: [],
+          };
+        },
+      }).execute(w.id, spoken.id);
+      expect((await store.read(w.id)).runs.at(-1)?.status).toBe("succeeded");
+      expect(modelCalls).toBe(1);
+      expect(downloads).toBe(1);
+      expect(transcriptions).toBe(1);
     });
   },
 );

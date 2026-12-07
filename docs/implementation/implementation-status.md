@@ -39,6 +39,29 @@ verification. No live Telegram message was sent. Google rejected the test
 environment's API key, so live Gemini transcription of the original recording
 remains unverified.
 
+## Nova-3 voice language hints and uncertain transcripts (2026-12-06)
+
+Private Telegram audio can carry supported language hints to multilingual
+Nova-3. The hint uses the member's Telegram language and, when supported by
+recent retained messages, a Mandarin signal. No message text is sent as a hint.
+Cached transcriptions include the hint set in their identity. Very low
+confidence Deepgram transcripts fail with `audio_low_confidence` before normal
+chat processing. The reply invites the member to resend or type their request.
+History and memory behavior remain unchanged. See the
+[incident analysis](../../postmortem/2026-12-06-misheard-telegram-voice.md).
+
+Local integration tests cover English and Mandarin hints, the nonempty
+low-confidence response, scoped bare text retry and normal authorized history
+from a successfully transcribed voice note. The full suite passed 1,959 tests
+with nine optional sandbox cases skipped. Lint, type checks, build and the Node
+runtime contract passed. Deepgram acknowledged the language hints on synthetic
+speech, but the four-second synthetic sample remained unrecognized. An
+operator-authorized test later retrieved the original recording. Auto and
+hinted multilingual requests both still recognized it as Persian at 0.7725
+confidence. Fixed Mandarin (`language=zh`) recognized the weather question at
+0.9854. The hinted change is not deployed and is insufficient for the reported
+recording. No live configuration or conversation state was changed by the test.
+
 ## Private Telegram retry guidance stays in scope (2026-12-06)
 
 A bare retry in private chat is handled before queuing a model run, after

@@ -63,6 +63,7 @@ import { privateRetryReply } from "./retry-context.ts";
 import { command, forwardedRequest, type Update } from "./router.ts";
 import { selectTaskControl, taskControl } from "./task-controls.ts";
 import { groupVisibility } from "./visibility.ts";
+import { voiceLanguageHints } from "./voice-language.ts";
 import { handleWidgetQuery } from "./widgets.ts";
 
 export interface ApprovalCardEdit {
@@ -1418,6 +1419,25 @@ export class Ingress {
     const topic = msg.message_thread_id ?? 0;
     let cmd = command(msg, d.bot);
     const attachments = messageAttachments(msg, d.bot.id);
+    if (
+      msg.chat.type === "private" &&
+      chatId === actor &&
+      !msg.forward_origin &&
+      !msg.is_automatic_forward &&
+      !msg.reply_to_message?.forward_origin &&
+      attachments.some(isAudioAttachment) &&
+      eligible(w, actor)
+    ) {
+      const hints = voiceLanguageHints(
+        w,
+        actor,
+        d.bot.id,
+        msg.from.language_code,
+      );
+      if (hints.length)
+        for (const attachment of attachments)
+          if (isAudioAttachment(attachment)) attachment.languageHints = hints;
+    }
     const text = messageText(msg, d.bot.id);
     const chat = w.chats.find((c) => c.id === chatId && c.active);
     if (msg.chat.type !== "private" && !chat) return;

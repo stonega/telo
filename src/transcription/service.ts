@@ -187,7 +187,7 @@ export class TranscriptionProviders {
     const provider = await this.current(pin);
     requireThat(provider.credential, "audio_provider_auth_failed", 502);
 
-    const cacheKey = `${workspaceId}:${pin.id}:${pin.version}:${pin.chatRevision}:${createHash("sha256").update(bytes).digest("hex")}`;
+    const cacheKey = `${workspaceId}:${pin.id}:${pin.version}:${pin.chatRevision}:${meta?.languageHints?.join(",") ?? ""}:${createHash("sha256").update(bytes).digest("hex")}`;
     const cached = this.cache.get(cacheKey);
     const apiKey = decrypt(this.key, this.aad(provider), provider.credential);
     const text =

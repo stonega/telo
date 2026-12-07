@@ -384,12 +384,15 @@ test.each([
       model,
       Buffer.from("OggS"),
       signal,
-      undefined,
+      { languageHints: ["zh-TW", "en-GB", "xx", "ZH-cn", "de"] },
       async (url) => {
         const { searchParams } = new URL(url);
         expect(searchParams.get("model")).toBe(model);
         expect(searchParams.get("language")).toBe(language);
         expect(searchParams.get("detect_language")).toBe(detection);
+        expect(searchParams.getAll("language_hint")).toEqual(
+          language === "multi" ? ["zh", "en"] : [],
+        );
         return Response.json({
           results: { channels: [{ alternatives: [{ transcript: "你好" }] }] },
         });
@@ -397,3 +400,25 @@ test.each([
     );
   },
 );
+
+test("Deepgram rejects a nonempty but low-confidence guess", async () => {
+  const transport = async () =>
+    Response.json({
+      results: {
+        channels: [
+          { alternatives: [{ transcript: "چه زمانی؟", confidence: 0.38 }] },
+        ],
+      },
+    });
+  await expect(
+    transcribeAudio(
+      "deepgram",
+      "fixture",
+      undefined,
+      Buffer.from("OggS"),
+      signal,
+      { languageHints: ["zh"] },
+      transport,
+    ),
+  ).rejects.toThrow("audio_low_confidence");
+});

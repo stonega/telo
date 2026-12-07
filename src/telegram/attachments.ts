@@ -138,7 +138,7 @@ function contentAttachments(
 export type AudioTranscriber = (
   bytes: Uint8Array,
   signal: AbortSignal,
-  meta?: { name?: string; mimeType?: string },
+  meta?: { name?: string; mimeType?: string; languageHints?: string[] },
 ) => Promise<string>;
 export function isAudioAttachment(attachment: Attachment) {
   return (
@@ -166,6 +166,8 @@ export const attachmentErrors: Record<string, string> = {
   audio_too_long: "This recording is too long. Send audio up to two minutes.",
   audio_no_speech:
     "I couldn't detect speech in this recording. Send a fresh voice note or type your request.",
+  audio_low_confidence:
+    "I couldn't reliably understand this recording. Send a fresh voice note or type your request.",
   attachment_too_large:
     "This attachment is too large. Send images or PDFs up to 5 MiB, or text/code files up to 256 KiB.",
   attachment_context_limit:
@@ -216,6 +218,7 @@ export async function decodeAttachment(
       text: await transcribe(bytes, signal, {
         name: attachment.name,
         mimeType: attachment.mimeType,
+        languageHints: attachment.languageHints,
       }),
     };
   }

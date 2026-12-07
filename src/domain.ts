@@ -384,6 +384,7 @@ export interface Attachment {
   kind: "photo" | "document" | "audio" | "video" | "voice" | "animation";
   name?: string;
   mimeType?: string;
+  languageHints?: string[];
   size?: number;
 }
 export interface Source {

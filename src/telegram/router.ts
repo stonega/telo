@@ -7,6 +7,7 @@ const user = z.object({
   username: z.string().optional(),
   first_name: z.string().max(256).optional(),
   last_name: z.string().max(256).optional(),
+  language_code: z.string().max(64).optional(),
 });
 const chat = z.object({
   id: z.number().int().safe(),

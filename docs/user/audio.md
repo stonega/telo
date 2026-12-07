@@ -19,6 +19,11 @@ recording or type your request. A standalone “try again” does not resend the
 recording. If a technical term or repository name is
 misheard, send the corrected text in the same conversation.
 
+For Deepgram Nova-3, the bot can use your Telegram language and a Mandarin hint
+from recent direct messages you wrote. These hints help recognition without locking the
+recording to one language. A low-confidence result prompts you to resend or type
+the request instead of producing an answer from an uncertain transcript.
+
 Supported providers:
 
 - **OpenAI** — defaults to `gpt-4o-mini-transcribe` (can be overridden with `whisper-1` or `gpt-4o-transcribe`).

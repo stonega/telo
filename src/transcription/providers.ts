@@ -9,6 +9,7 @@ import {
   geminiTranscriptionRequest,
   geminiTranscriptionUrl,
 } from "./gemini.ts";
+import { deepgramLanguageHint } from "./language.ts";
 
 export type TranscriptionTransport = (
   url: string,
@@ -18,6 +19,7 @@ export type TranscriptionTransport = (
 export interface AudioMeta {
   name?: string;
   mimeType?: string;
+  languageHints?: string[];
 }
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -153,6 +155,11 @@ export async function transcribeAudio(
       // Deepgram's single-language detector overrides an explicit language.
       ...(multilingual ? { language: "multi" } : { detect_language: "true" }),
     });
+    if (multilingual) {
+      const hints = new Set(meta?.languageHints?.map(deepgramLanguageHint));
+      for (const hint of [...hints].filter(Boolean).slice(0, 2))
+        if (hint) params.append("language_hint", hint);
+    }
     url = `https://api.deepgram.com/v1/listen?${params}`;
     init = {
       method: "POST",
@@ -234,21 +241,33 @@ export async function transcribeAudio(
       throw new Fault("audio_transcription_failed", 502);
     }
     let text: unknown;
+    let confidence: unknown;
     if (type === "gemini") {
       text = geminiTranscript(data);
     } else if (type === "deepgram") {
       const dg = data as {
         results?: {
-          channels?: { alternatives?: { transcript?: unknown }[] }[];
+          channels?: {
+            alternatives?: { transcript?: unknown; confidence?: unknown }[];
+          }[];
         };
       };
-      text = dg?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+      const alternative = dg?.results?.channels?.[0]?.alternatives?.[0];
+      text = alternative?.transcript;
+      confidence = alternative?.confidence;
     } else {
       text = (data as { text?: unknown })?.text;
     }
     requireThat(typeof text === "string", "audio_transcription_failed", 502);
     const trimmed = text.trim();
     requireThat(trimmed.length > 0, "audio_no_speech", 400);
+    requireThat(
+      typeof confidence !== "number" ||
+        !Number.isFinite(confidence) ||
+        confidence >= 0.65,
+      "audio_low_confidence",
+      400,
+    );
     return trimmed;
   } catch (error) {
     signal?.throwIfAborted();
