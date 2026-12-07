@@ -3,7 +3,7 @@
 Status: implemented locally; live GitHub and Codex acceptance remains a release gate.
 
 Review Bot is built into Telo's GitHub App connection (**Settings → GitHub** per-repository
-rules, `/admin/plugins/review-bot` workspace defaults and activity, and the
+rules, **Settings → GitHub → Review Bot** for workspace defaults and activity, and the
 `manage_github_repository_rules` Telegram chat tool). It automatically reviews PRs,
 optionally auto-closes non-compliant PRs, automatically replies to and fixes GitHub
 Issues, and accepts directly addressed `@bot` comments on both PRs and Issues in the
@@ -23,12 +23,12 @@ custom runner images must include this JSON-capable OCR version.
 1. Connect the GitHub App to the workspace and enable Codex with model credentials.
    Repository access comes from the GitHub connection; neither plugin has a separate
    repository allowlist or maintainer grant.
-2. Open Review Bot. New Apps created through Telo retain GitHub's generated
-   webhook secret automatically. If **Webhook secret** shows **Not configured**,
-   configure an existing secret or generate one; generated secrets appear once in
-   that dialog. The encrypted secret belongs to the operator's App and is shared
-   across that operator's workspaces. Replacing a secret also requires updating it
-   in GitHub.
+2. Open **Settings → GitHub → Review Bot**. New Apps created through Telo retain
+   GitHub's generated webhook secret automatically. If **Webhook secret** shows
+   **Not configured**, configure an existing secret or generate one. Generated
+   secrets appear once in that dialog. The encrypted secret belongs to the
+   operator's App and is shared across that operator's workspaces. Replacing a
+   secret also requires updating it in GitHub.
 3. New Apps created through Telo with a public HTTPS domain already have the
    webhook URL, delivery and required event subscriptions configured. For an
    existing or manually registered App, set the displayed webhook URL, paste the

@@ -16,7 +16,7 @@ this tool; reviews fail explicitly when it is missing.
 
 ## Enable reviews as an administrator
 
-1. Open **Plugins → Review Bot**.
+1. Open **Settings → GitHub → Review Bot**.
 2. Check **Webhook secret**. Apps created through current Telo versions usually
    have it saved. If an older App has no secret, configure or generate one and set
    the same value in GitHub.

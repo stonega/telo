@@ -5,7 +5,6 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
-
 ## Full-width sidebar account divider (2026-12-07)
 
 The divider above the account row reaches both sidebar edges on desktop and in
@@ -25,6 +24,27 @@ Lint, type checking, build and the offline runtime contract passed. The full
 Bun run with disposable PostgreSQL recorded 1,982 passes, nine optional skips
 and five connection teardown errors. All 92 tests across the four affected
 integration files passed on rerun.
+
+## Built-in GitHub features outside the Plugins catalog (2026-12-07)
+
+Plugins no longer lists GitHub notifications or Review Bot. Deployment operators
+can open both from **Settings → GitHub → GitHub automation**. Existing direct
+links, enablement defaults and permissions are unchanged.
+
+The local candidate was compared with `701f92b`, which records deployment of
+`e65aa47`. The working tree also contained separate sidebar work. The catalog
+assertions failed before the change and passed afterward at 1280px and 390px.
+The 47 selected browser cases covered the catalog and package registration,
+Settings navigation and operator access, GitHub App and repository flows,
+notification settings, Review Bot, and the shared Codex and repository details.
+Catalog loading, error and saved layouts were inspected in both themes, and
+the new Settings links were inspected at both widths. No previous passes were
+counted. The remaining browser suite and live deployment were not run.
+
+Lint, type checking, build and the offline runtime contract passed. The full
+Bun run with disposable PostgreSQL recorded 1,980 passes, nine optional skips,
+two Review Bot timeouts and three connection teardown errors. All 68 focused
+GitHub member, notification and Review Bot integration cases passed on rerun.
 
 ## Account popup action layout (2026-12-07)
 

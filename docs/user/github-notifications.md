@@ -14,10 +14,10 @@ natural-language subscription request uses the normal chat assistant.
 
 ## Automatic maintainer notifications
 
-When **Plugins → GitHub notifications → Repository maintainers** is enabled (the
-default), Telo automatically alerts active workspace members whose verified
-GitHub account currently has **Maintain** or **Admin** permission on that
-connected repository:
+When **Repository maintainers** is enabled in **Settings → GitHub → GitHub
+notifications** (the default), Telo automatically alerts active workspace
+members whose verified GitHub account currently has **Maintain** or **Admin**
+permission on that connected repository.
 
 - Alerts go only to each maintainer's private main Telegram chat.
 - PRs and issues opened by that same maintainer are skipped.
@@ -27,16 +27,17 @@ connected repository:
   repository, that personal rule takes precedence so no duplicate alerts are
   sent. Explicit personal subscriptions notify on all selected events, including
   PRs and issues opened by the subscriber themselves.
-- Workspace administrators can disable or re-enable automatic maintainer alerts
-  from **Plugins → GitHub notifications → Repository maintainers → Edit**.
+- Deployment operators can disable or re-enable automatic maintainer alerts
+  with **Edit** on the **Repository maintainers** card.
   Disabling stops queued automatic alerts; re-enabling covers only new events
   opened afterward.
 
 ## Set up GitHub delivery
 
 Connect the [GitHub App and repositories](github.md). Give Telo a public HTTPS
-address. In **Plugins → GitHub notifications**, the owning deployment operator can
-inspect the Webhook URL and edit or generate its shared secret under **Delivery**.
+address. The owning deployment operator can open **Settings → GitHub → GitHub
+notifications** to inspect the Webhook URL and edit or generate its shared secret
+under **Delivery**.
 Save the same URL and secret in the GitHub App settings, enable webhook delivery,
 and subscribe to `issues` and `pull_request`. The App needs at least read access to
 Issues and Pull requests for these events.
@@ -64,10 +65,11 @@ are not supported. Other members have their own subscriptions.
 
 ## Manage subscriptions in the panel
 
-Open **Plugins → GitHub notifications**. Link your Telegram identity from
-**Account** first. Only your own subscriptions appear. Choose **New**, select a
-repository and the events to receive, then save. **Edit** changes events and
-enables the subscription; **Pause**, **Resume** and **Delete** control it.
+Deployment operators can open **Settings → GitHub → GitHub notifications**.
+Link your Telegram identity from **Account** first. Only your own subscriptions
+appear. Choose **New**, select a repository and the events to receive, then save.
+**Edit** changes events and enables the subscription. Use **Pause**, **Resume**
+or **Delete** to manage it afterward.
 The saved list also shows the latest retained delivery state.
 
 An active workspace membership and current repository access are required. Linked

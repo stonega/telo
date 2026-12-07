@@ -4,9 +4,9 @@ Use an isolated test bot/repository for live checks. Local deterministic tests d
 not connect accounts, change GitHub App settings or send Telegram messages.
 
 1. Connect the GitHub App and select `example/app`.
-2. Configure the public Webhook URL and shared secret from
-   **Plugins → GitHub notifications → Delivery** in GitHub. Subscribe to
-   `pull_request` and `issues`, then enable delivery.
+2. Open **Settings → GitHub → GitHub notifications → Delivery** in Telo to find
+   the webhook URL and configure the shared secret. Use the same values in the
+   GitHub App settings, subscribe to `pull_request` and `issues`, and enable delivery.
 3. Privately ask the bot: “Notify me when example/app receives a new PR or issue.”
    Verify the saved repository, event types and private destination.
 4. Open an issue and a draft PR in the test repository. Each should produce one

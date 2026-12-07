@@ -21,7 +21,7 @@ Telo 的聊天、Codex 开发和 Review Bot 审查可以选择不同模型。供
 | Telegram 聊天 | Settings → Bot → Bot chat model | 流式 Chat Completions、工具调用、`max_completion_tokens`、`store:false` |
 | 图片理解 | 同一聊天模型 | 在聊天能力之外支持图片输入 |
 | Codex 开发 | Plugins → Codex → Configuration → Edit | Responses 兼容模型，或独立的 ChatGPT device code 登录 |
-| Review Bot | Plugins → Review Bot → Configuration → Edit | 继承 Codex 或选择独立 Responses 模型；修复使用 Codex 模型 |
+| Review Bot | Settings → GitHub → Review Bot → Configuration → Edit | 继承 Codex 或选择独立 Responses 模型；修复使用 Codex 模型 |
 
 首次配置后用小请求验证。ChatGPT 登录与模型 API Key 是两种独立认证方式，不会授予 GitHub 权限。
 

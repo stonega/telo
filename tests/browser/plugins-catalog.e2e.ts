@@ -4,7 +4,7 @@ const workspaceId = "d2ce2eab-3b09-4e8e-858e-75c20d832517";
 const endpoint = `/api/admin/workspaces/${workspaceId}/plugins`;
 
 for (const width of [1280, 390]) {
-  test(`Plugins hides Markets without leaving space at ${width}px`, async ({
+  test(`Plugins hides Markets and built-in GitHub features at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -59,6 +59,12 @@ for (const width of [1280, 390]) {
       await expect(
         catalog.getByRole("link", { name: "Open Browser" }),
       ).toBeVisible();
+      await expect(
+        catalog.getByRole("link", { name: "Open GitHub notifications" }),
+      ).toHaveCount(0);
+      await expect(
+        catalog.getByRole("link", { name: "Open Review Bot" }),
+      ).toHaveCount(0);
       await expect(catalog).toHaveCSS("margin-bottom", "0px");
       await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
       for (const theme of ["light", "dark"]) {
@@ -90,10 +96,7 @@ for (const width of [1280, 390]) {
     await expect(
       page.getByRole("button", { name: "Add plugin" }),
     ).toBeEnabled();
-    await expect(catalog.getByRole("link")).toHaveCount(10);
-    await expect(
-      catalog.getByRole("link", { name: "Open GitHub notifications" }),
-    ).toBeVisible();
+    await expect(catalog.getByRole("link")).toHaveCount(8);
     await expect(
       catalog.getByRole("link", { name: "Open Qwen3-ASR" }),
     ).toHaveCount(0);

@@ -52,10 +52,12 @@ export function PluginToggle({
 export function PluginDetailHeading({
   title,
   backTo,
+  backLabel = "Plugins",
   children,
 }: {
   title: string;
   backTo: string;
+  backLabel?: string;
   children?: ReactNode;
 }) {
   return (
@@ -68,7 +70,7 @@ export function PluginDetailHeading({
             color="currentColor"
             aria-hidden="true"
           />
-          <span>Plugins</span>
+          <span>{backLabel}</span>
         </Link>
       </p>
       <div className="plugin-detail-title">

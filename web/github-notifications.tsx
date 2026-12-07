@@ -129,7 +129,11 @@ export function GitHubNotificationSettings({
   const dialog = settingsDraft || editing || removing || hookOpen;
   return (
     <>
-      <PluginDetailHeading title="GitHub notifications" backTo={backTo} />
+      <PluginDetailHeading
+        title="GitHub notifications"
+        backTo={backTo}
+        backLabel="GitHub settings"
+      />
       <section
         className="card notification-card"
         aria-label="Automatic maintainer notifications"

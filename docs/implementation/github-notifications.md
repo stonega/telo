@@ -81,6 +81,9 @@ Panel API:
 
 ## UI acceptance criteria
 
+The deployment operator opens the notification page from **Settings → GitHub →
+GitHub notifications**. Existing direct URLs remain valid.
+
 Applicable preferences: **Add and create flows use modals**, **Content layout owns
 card spacing**, **Routine action confirmations and request errors use toasts**,
 **Loading keeps the layout visible**, shared dropdowns and shared checkbox styles.

@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { workspacePath } from "../src/admin/paths.ts";
+import { workspacePath, workspaceSettingsPaths } from "../src/admin/paths.ts";
 import type { PluginPage, PluginSpec } from "../src/agent/plugin-config.ts";
 import type { BrowserPluginPage } from "../src/browser/config.ts";
 import type { CloudflarePage } from "../src/cloudflare/config.ts";
@@ -16,7 +16,6 @@ import type { AntigravityPage, CodingPage } from "../src/coding/config.ts";
 import { type GooglePage, googlePlugins } from "../src/google/config.ts";
 import type { NowledgePage } from "../src/nowledge-mem/config.ts";
 import type { ObsidianPage } from "../src/obsidian/config.ts";
-import type { ReviewPage } from "../src/review-bot/config.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Modal, ModalActions } from "./modal.tsx";
 import { PluginDetailHeading, PluginToggle } from "./plugin-detail.tsx";
@@ -156,7 +155,6 @@ export function Plugins({
     codeTruth?: boolean;
     codex?: boolean;
     antigravity?: boolean;
-    reviewBot?: boolean;
     cloudflare?: boolean;
     google?: boolean;
     obsidian?: boolean;
@@ -231,7 +229,6 @@ export function Plugins({
       request<CodeTruthPage>(`${endpoint}/code-truth`),
       request<CodingPage>(`${endpoint}/coding`),
       request<AntigravityPage>(`${endpoint}/antigravity`),
-      request<ReviewPage>(`${endpoint}/review-bot`),
       request<CloudflarePage>(`${endpoint}/cloudflare`),
       request<ObsidianPage>(`${endpoint}/obsidian`),
       request<BrowserPluginPage>(`${endpoint}/browser`),
@@ -242,7 +239,6 @@ export function Plugins({
         truth,
         coding,
         antigravity,
-        review,
         cloudflare,
         obsidian,
         browser,
@@ -269,10 +265,6 @@ export function Plugins({
           cloudflare:
             cloudflare.status === "fulfilled"
               ? cloudflare.value.settings?.enabled
-              : undefined,
-          reviewBot:
-            review.status === "fulfilled"
-              ? review.value.settings?.enabled
               : undefined,
           codeTruth:
             truth.status === "fulfilled"
@@ -389,7 +381,7 @@ export function Plugins({
           key={workspaceId}
           request={request}
           workspaceId={workspaceId}
-          backTo={path()}
+          backTo={workspacePath(workspaceId, workspaceSettingsPaths.github)}
         />
       )}
       {view === "catalog" && (
@@ -507,24 +499,6 @@ export function Plugins({
               }
             />
             <PluginCard
-              to={path("/github-notifications")}
-              name="GitHub notifications"
-              summary="Automatic maintainer and personal Telegram alerts for new PRs and issues."
-              status="Built in"
-            />
-            <PluginCard
-              to={path("/review-bot")}
-              name="Review Bot"
-              summary="Automatic PR reviews and tagged fixes."
-              status={
-                builtIns.reviewBot === undefined
-                  ? "Built in"
-                  : builtIns.reviewBot
-                    ? "Enabled"
-                    : "Disabled"
-              }
-            />
-            <PluginCard
               to={path("/cloudflare")}
               name="Cloudflare"
               summary="DNS, Pages queries and approved cache purges"
@@ -621,7 +595,7 @@ export function Plugins({
           key={workspaceId}
           request={request}
           workspaceId={workspaceId}
-          backTo={path()}
+          backTo={workspacePath(workspaceId, workspaceSettingsPaths.github)}
         />
       )}
       {view === "installed" && pluginId === "codex" && (

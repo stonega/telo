@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { workspacePath } from "../src/admin/paths.ts";
 import type { GitHubRepository } from "../src/github/app.ts";
 import type { GitHubPage } from "../src/github/config.ts";
@@ -758,6 +758,26 @@ export function GitHubSettings({
             still be queried.
           </p>
         )}
+      </section>
+      <section
+        className="card github-details"
+        aria-labelledby="github-automation-heading"
+      >
+        <h2 id="github-automation-heading">GitHub automation</h2>
+        <div className="row">
+          <Link
+            className="button-link secondary"
+            to={workspacePath(workspaceId, "plugins/github-notifications")}
+          >
+            GitHub notifications
+          </Link>
+          <Link
+            className="button-link secondary"
+            to={workspacePath(workspaceId, "plugins/review-bot")}
+          >
+            Review Bot
+          </Link>
+        </div>
       </section>
       {choosing && data?.pending && (
         <Modal

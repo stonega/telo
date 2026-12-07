@@ -151,7 +151,11 @@ export function ReviewBot({
   };
   return (
     <>
-      <PluginDetailHeading title="Review Bot" backTo={backTo}>
+      <PluginDetailHeading
+        title="Review Bot"
+        backTo={backTo}
+        backLabel="GitHub settings"
+      >
         <PluginToggle
           name="Review Bot"
           enabled={page?.settings.enabled}

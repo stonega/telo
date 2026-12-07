@@ -1183,6 +1183,8 @@ when implementing or reviewing a change.
 - **Preference:** Show an Installed section with Code Truth, Codex and registered
   local extensions. Keep the Markets discovery section hidden, including its
   heading, package cards, catalog links and source footnote.
+  Omit the built-in GitHub notifications and Review Bot cards. Link to their
+  controls from **Settings → GitHub** instead.
   Keep each card to a name, short purpose and status. Open a dedicated detail
   page from the whole card for settings, actions, file information and source
   links.
@@ -1194,6 +1196,9 @@ when implementing or reviewing a change.
   2026-10-23 — user requested hiding the Markets section shown on Plugins.
   This supersedes the earlier request to display market cards; existing direct
   market detail routes remain available.
+  2026-12-07 — user requested removing GitHub notifications and Review Bot from
+  the list because both ship with Telo. This does not change their enablement
+  defaults or apply to other built-in cards.
 - **Exceptions:** New remains a labeled action in the Installed heading.
   The Installed grid has no trailing skeleton after the built-in cards while
   registered extensions load. Source: 2026-10-07 — user requested “remove this
@@ -1328,7 +1333,8 @@ when implementing or reviewing a change.
 - **Scope:** Back links on plugin detail pages.
 - **Source:** 2026-09-29 — user requested an SVG icon for the Back to Plugins
   control.
-- **Exceptions:** None recorded.
+- **Exceptions:** GitHub notifications and Review Bot use the same icon but
+  link back to GitHub settings, their entry point outside the catalog.
 
 ### Selected checkmarks use SVG icons
 

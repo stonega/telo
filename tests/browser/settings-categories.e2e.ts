@@ -4,12 +4,29 @@ import {
   workspaceSettingsPaths,
 } from "../../src/admin/paths.ts";
 import { settingsSchema } from "../../src/domain.ts";
+import type { NotificationPage } from "../../src/github/notifications.ts";
+import { emptyReview, type ReviewPage } from "../../src/review-bot/config.ts";
 
 const id = "11443077-8cb9-4976-9fdb-bdea287790cd";
 const overview = workspacePath(id);
 const settings = (category: keyof typeof workspaceSettingsPaths) =>
   workspacePath(id, workspaceSettingsPaths[category]);
 const githubEndpoint = `/api/admin/workspaces/${id}/github`;
+const notifications: NotificationPage = {
+  settings: { autoNotifyMaintainers: true, revision: 0 },
+  canManage: false,
+  webhookConfigured: false,
+  autoRepositories: [],
+  subscriptions: [],
+  repositories: [],
+};
+const review: ReviewPage = {
+  revision: 0,
+  settings: emptyReview,
+  webhookUrl: "https://example.com/github/webhook/fixture",
+  webhookConfigured: false,
+  tasks: [],
+};
 
 async function fixture(page: Page, operator = true) {
   const requests: string[] = [];
@@ -18,6 +35,14 @@ async function fixture(page: Page, operator = true) {
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     requests.push(path);
+    if (path === `${githubEndpoint}/notifications`) {
+      await route.fulfill({ json: notifications });
+      return;
+    }
+    if (path === `/api/admin/workspaces/${id}/plugins/review-bot`) {
+      await route.fulfill({ json: review });
+      return;
+    }
     if (path === githubEndpoint && failGitHub) {
       await route.fulfill({
         status: 503,
@@ -106,9 +131,14 @@ for (const width of [1280, 390]) {
       .click();
     await expect(page).toHaveURL(settings("github"));
     const github = page.getByRole("region", { name: "GitHub connection" });
+    const automation = page.getByRole("region", { name: "GitHub automation" });
     await expect(page.getByRole("alert")).toHaveText(
       "GitHub is unavailable. Try again shortly.",
     );
+    await expect(automation.getByRole("link")).toHaveText([
+      "GitHub notifications",
+      "Review Bot",
+    ]);
     await expect(
       github.getByText("Not connected", { exact: true }),
     ).toHaveCount(0);
@@ -129,6 +159,24 @@ for (const width of [1280, 390]) {
       path: info.outputPath("github-category.png"),
       fullPage: true,
     });
+
+    for (const [name, slug, editor] of [
+      [
+        "GitHub notifications",
+        "github-notifications",
+        "Edit maintainer notifications",
+      ],
+      ["Review Bot", "review-bot", "Edit Review Bot configuration"],
+    ]) {
+      await automation.getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(workspacePath(id, `plugins/${slug}`));
+      await expect(
+        page.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: editor })).toBeEnabled();
+      await page.getByRole("link", { name: "GitHub settings" }).click();
+      await expect(page).toHaveURL(settings("github"));
+    }
 
     await categories
       .getByRole("link", { name: "Workspace", exact: true })
@@ -169,6 +217,9 @@ test("workspace admins cannot open the operator categories by URL", async ({
       name: "Settings categories",
     });
     await expect(categories.getByRole("link")).toHaveText(["Workspace"]);
+    await expect(
+      page.getByRole("region", { name: "GitHub automation" }),
+    ).toHaveCount(0);
   }
   expect(requests).not.toContain(githubEndpoint);
   expect(requests).not.toContain("/api/setup/progress");
