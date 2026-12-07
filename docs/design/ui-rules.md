@@ -1783,7 +1783,9 @@ when implementing or reviewing a change.
 ### The sidebar account row opens an anchored popup
 
 - **Preference:** Keep a compact footer row with a monogram, the account name
-  and an overflow icon. Open a popup above the row with an identity header,
+  and an overflow icon. Run the divider above the row edge to edge across the
+  sidebar, with the row and its popup still aligned to the inset navigation.
+  Open a popup above the row with an identity header,
   operator-only links without a visible section heading, then a single action
   row with Sign out at the left edge and the icon-only theme toggle at the right
   edge. Keep that order for keyboard navigation and give the toggle an accessible
@@ -1800,6 +1802,8 @@ when implementing or reviewing a change.
   the removed heading.
 - **Source update:** The user requested moving Sign out to the left, removing
   the visible theme button label, and justifying the two actions across the row.
+- **Source update:** 2026-12-07 — the user requested a full-width divider above
+  the sidebar account row. This does not change the divider inside the popup.
 - **Exceptions:** Guided setup keeps its existing account controls. The workspace
   selector stays above the main sidebar links. The reference's unrelated items
   are not added.

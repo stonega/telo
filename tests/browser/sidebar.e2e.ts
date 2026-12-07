@@ -270,6 +270,49 @@ for (const width of [1280, 390]) {
   });
 
   for (const colorScheme of ["light", "dark"] as const) {
+    test(`account divider spans the sidebar at ${width}px in ${colorScheme} mode`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await fixture(page);
+      await page.goto("/admin/workspaces/one/operations");
+      const sidebar = page.locator("aside");
+      const sheet = page.getByRole("dialog", {
+        name: "Navigation",
+        exact: true,
+      });
+      if (width === 390)
+        await page.getByRole("button", { name: "Open navigation" }).click();
+
+      const trigger = sidebar.getByRole("button", { name: /Account menu for/ });
+      await expect(trigger).toBeInViewport();
+      const surface = width === 390 ? sheet : sidebar;
+      const edges = await surface.evaluate((node) => ({
+        x: node.getBoundingClientRect().left + node.clientLeft,
+        width: node.clientWidth,
+      }));
+      const footer = sidebar.locator(".sidebar-account");
+      await expect(footer).toHaveCSS("border-top-width", "1px");
+      expect(await footer.boundingBox()).toMatchObject(edges);
+
+      const row = await sidebar
+        .getByRole("link", { name: "Overview" })
+        .boundingBox();
+      const rowEdges = { x: row?.x, width: row?.width };
+      expect(await trigger.boundingBox()).toMatchObject(rowEdges);
+      expect(row?.width).toBeLessThan(edges.width);
+      await surface.screenshot({
+        path: info.outputPath("account-divider.png"),
+      });
+
+      await trigger.click();
+      const popup = sidebar.getByRole("region", { name: "Account menu" });
+      await expect(popup).toBeInViewport();
+      expect(await popup.boundingBox()).toMatchObject(rowEdges);
+      await surface.screenshot({ path: info.outputPath("account-popup.png") });
+    });
+
     test(`workspace selector aligns with sidebar links at ${width}px in ${colorScheme} mode`, async ({
       page,
     }, info) => {

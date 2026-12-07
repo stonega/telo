@@ -405,7 +405,8 @@ trigger text aligns with their icons. The menu shows a selected state and an
 operator-only New workspace action, which opens the setup wizard with a blank
 workspace form.
 Operators find Operations and Runtime logs immediately above Settings. The
-bottom account row opens a popup with a profile summary and, for operators,
+bottom account row sits below a full-width sidebar divider and opens an
+inset popup with a profile summary and, for operators,
 links to Model settings, Site domain and incomplete Setup without a visible
 section heading. Each sidebar and account destination pairs its text label with
 a distinct outline icon on desktop and mobile.

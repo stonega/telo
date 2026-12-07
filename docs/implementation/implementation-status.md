@@ -6,6 +6,26 @@ Historical verification logs are archived by month to keep this active status le
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
 
+## Full-width sidebar account divider (2026-12-07)
+
+The divider above the account row reaches both sidebar edges on desktop and in
+the mobile navigation sheet. The button and popup still align with the inset
+navigation links. The divider inside the popup is unchanged.
+
+Compared the local candidate on `fe70dce` with `701f92b`, which records the
+verified `e65aa47` deployment. The four divider assertions failed before the
+CSS change and passed after it at 1280px and 390px in both themes. All 34
+selected cases in the sidebar, account and mobile sign-out suites passed.
+Inspected the closed and open account row at both widths and in both themes,
+as well as the short mobile sheet and pending and failed sign-out states.
+No earlier browser results were counted. The rest of the browser suite was
+not run, and this change was not deployed.
+
+Lint, type checking, build and the offline runtime contract passed. The full
+Bun run with disposable PostgreSQL recorded 1,982 passes, nine optional skips
+and five connection teardown errors. All 92 tests across the four affected
+integration files passed on rerun.
+
 ## Account popup action layout (2026-12-07)
 
 The account popup puts Sign out on the left and the icon-only theme toggle on
