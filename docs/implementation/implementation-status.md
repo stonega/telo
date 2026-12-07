@@ -5,6 +5,27 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Sidebar icons and account popup (2026-12-07)
+
+Sidebar links use distinct outline icons beside their labels. The compact
+account row opens a popup upward with the account identity, operator-only
+**GLOBAL** destinations and theme/sign-out controls. Operations, Runtime logs
+and Settings stay in the main sidebar. The routes and permissions are unchanged.
+
+Coverage compared the working tree with `901539e` and the Settings/sidebar
+verification below. The sidebar, account, mobile sign-out, setup navigation,
+Site domain and self-check suites passed 41 cases. A final focus-only code
+adjustment reran nine of those and also passed the admin setup-to-model journey.
+Screenshots were inspected at 1280px and 390px in light and dark mode. The run
+covered keyboard dismissal, outside clicks, long names, theme persistence,
+pending and failed sign-out, and Global visibility for operators and members.
+Two existing setup progress retry cases also failed in the initial run, as
+on the earlier clean baseline. No unrelated browser suites were rerun.
+
+Lint, type checking, build and the offline runtime contract passed. Bun tests
+with disposable PostgreSQL passed 1,948 cases with nine optional skips. This
+is a local candidate, not a full browser run or a deployment.
+
 ## Workspace Settings categories (2026-12-07)
 
 Settings has workspace-scoped Workspace, Bot and GitHub destinations. Workspace
@@ -40,6 +61,29 @@ PostgreSQL teardown errors. The pinned Bun 1.3.14 snapshot run encountered a
 Review Bot timeout and lacked nested test dependencies. The Review Bot case,
 Code Truth and template tests, and all 29 focused GitHub and self-check
 integration tests passed separately. No clean full Bun pass is claimed.
+
+## Admin sidebar navigation (2026-12-07)
+
+Operations and Runtime logs now sit directly above Settings. The section below
+Settings is labeled **GLOBAL**. The workspace selector keeps its accessible
+name and displays the selected workspace without a separate visible label.
+Operator permissions, destinations and setup visibility are unchanged.
+
+Browser coverage used an isolated working-tree snapshot based on `a59b5db`,
+which records the verified `6668690` deployment. All 15 sidebar cases passed,
+including screenshot inspection at 1280px and 390px, workspace switching,
+empty and short-screen layouts, and permissions. Both new order-and-label
+tests failed on the unchanged baseline. Ten adjacent account and setup
+visibility cases also passed. Wider checks included Operations, logs, session
+expiry and Site domain. The unchanged baseline reproduced the log timing,
+session expiry, setup progress and Site domain failures. The snapshot's
+separate Bot settings changes did not pass the four switch-editor journeys.
+No earlier results were reused and no full browser run or deployment is claimed.
+
+Lint, type checking, build and the offline runtime contract passed. The full
+Bun run recorded 1,964 passes, nine skips and eight failures, including database
+connection and timeout errors and a Code Truth contract mismatch. The native
+runner case that failed in that run passed on an isolated rerun.
 
 ## Overview layout while the page loads (2026-12-07)
 

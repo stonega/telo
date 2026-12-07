@@ -59,11 +59,11 @@ accessible to the authorizing user through that installation. Successful model
 setup activates the bot automatically once the Telegram receiver and an enabled
 published skill are ready. If Telegram connects later, activation finishes
 automatically; there is no activation step in **Model settings**.
-The Deployment sidebar hides **Setup** once the server reports the deployment
-as active, including while paused. Inactive deployments retain the entry to resume
-setup; it stays absent while the activation state is unknown. Navigation rechecks
-that state, including when leaving the wizard. **New** in the workspace dropdown
-and direct `/setup` links remain available.
+The account popup's **GLOBAL** section hides **Setup** once the server reports
+the deployment as active, including while paused. Inactive deployments retain
+the entry to resume setup. It stays absent while the activation state is
+unknown. The panel rechecks this state when entering or leaving the wizard.
+**New** in the workspace dropdown and direct `/setup` links remain available.
 Each additional workspace requires its own bot from BotFather. The Telegram step
 verifies the token with `getMe`, rejects identities already assigned elsewhere
 and shows the saved username when setup resumes. **Settings → Bot → Telegram connection → Edit** rotates
@@ -440,7 +440,8 @@ key rotation and staging release checks.
 
 ## Runtime logs
 
-Open **Deployment → Runtime logs** at `/admin/logs` (deployment operators only).
+Deployment operators can open **Runtime logs** above **Settings** in the sidebar
+or go directly to `/admin/logs`.
 Filter by severity or service, search event/error codes or run IDs, and browse with
 the arrows inside the entries card. The Auto-refresh menu offers 10 seconds,
 30 seconds, one minute (default), five minutes or Off. Refresh now reloads the

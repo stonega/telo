@@ -10,16 +10,35 @@ import {
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
-  Link,
   Navigate,
-  NavLink,
   Route,
   Routes,
   useLocation,
   useNavigate,
   useSearchParams,
 } from "react-router";
-import { Check } from "reicon-react";
+import {
+  BookOpen,
+  ChartBar,
+  ChatRoundDots,
+  Check,
+  ClipboardCheck,
+  Cpu,
+  DocumentText,
+  Globe,
+  Hierarchy2,
+  type IconComponent,
+  Plug,
+  Pulse,
+  Rocket,
+  Settings,
+  ShieldLock,
+  Sliders,
+  Sparkles,
+  Target,
+  Users,
+  Widget,
+} from "reicon-react";
 import {
   adminPath,
   isDeploymentSubpath,
@@ -43,7 +62,8 @@ import { ApplicationUpdate } from "./application-update.tsx";
 import { OverviewLayout } from "./overview-layout.tsx";
 import { Auth } from "./pages/auth-setup.tsx";
 import { SettingsLayout } from "./settings-layout.tsx";
-import { Sidebar } from "./sidebar.tsx";
+import { Sidebar, SidebarItem } from "./sidebar.tsx";
+import { SidebarAccount } from "./sidebar-account.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import { ToastProvider } from "./toast.tsx";
@@ -212,7 +232,6 @@ function WorkspacePicker({
   };
   return (
     <div className="workspace-picker">
-      <span className="workspace-picker-label">Workspace</span>
       <div className="workspace-picker-control" ref={root}>
         <button
           ref={trigger}
@@ -490,19 +509,18 @@ function Shell() {
     navigate(workspacePath(id, nextSubpath, { query: params }));
   };
   const setupLayout = !!current && location.pathname === "/setup";
-  const navigation: [string, string][] = [
-    ["overview", "Overview"],
-    ["members", "Groups & Members"],
-    ["missions", "Missions"],
-    ["workflows", "Workflows"],
-    ["skills", "Skills"],
-    ["instructions", "Instructions"],
-    ["threads", "Threads"],
-    ["usage", "Usage"],
-    ["model-usage", "Model usage"],
-    ["audit", "Audit"],
-    ["deletion", "Privacy"],
-    ["settings", "Settings"],
+  const navigation: [string, string, IconComponent][] = [
+    ["overview", "Overview", Widget],
+    ["members", "Groups & Members", Users],
+    ["missions", "Missions", Target],
+    ["workflows", "Workflows", Hierarchy2],
+    ["skills", "Skills", Sparkles],
+    ["instructions", "Instructions", BookOpen],
+    ["threads", "Threads", ChatRoundDots],
+    ["usage", "Usage", ChartBar],
+    ["model-usage", "Model usage", Cpu],
+    ["audit", "Audit", ClipboardCheck],
+    ["deletion", "Privacy", ShieldLock],
   ];
   const operatorOnly = !!current?.admin.operator && !current.admin.telegramId;
   const visibleNavigation = operatorOnly
@@ -515,10 +533,17 @@ function Shell() {
           "skills",
           "threads",
           "model-usage",
-          "settings",
         ].includes(path),
       )
     : navigation;
+  const signOut = async () => {
+    await api("/api/admin/auth/logout", "POST", {});
+    setCsrf("");
+    setCurrent(undefined);
+    setWorkspace("");
+    setWorkspaces([]);
+    navigate("/admin", { replace: true });
+  };
   if (loading || error)
     return (
       <main className="app-loading">
@@ -576,77 +601,76 @@ function Shell() {
               onSelect={selectWorkspace}
               onCreate={() => navigate("/setup?new=1&step=workspace")}
             />
-            <nav>
+            <nav className="sidebar-navigation" aria-label="Sidebar">
               {chosen &&
-                visibleNavigation
-                  .filter(([path]) => path !== "settings")
-                  .map(([path, label]) =>
-                    path === "threads" &&
-                    parsedPath?.subpath.startsWith("runs/") ? (
-                      <Link
-                        key={path}
-                        to={workspacePath(chosen, "threads")}
-                        className="active"
-                        aria-current="page"
-                      >
-                        {label}
-                      </Link>
-                    ) : (
-                      <NavLink key={path} to={workspacePath(chosen, path)}>
-                        {label}
-                      </NavLink>
-                    ),
-                  )}
+                visibleNavigation.map(([path, label, icon]) => (
+                  <SidebarItem
+                    key={path}
+                    to={workspacePath(chosen, path)}
+                    icon={icon}
+                    forceActive={
+                      path === "threads" &&
+                      parsedPath?.subpath.startsWith("runs/")
+                    }
+                  >
+                    {label}
+                  </SidebarItem>
+                ))}
               {chosen && current.admin.operator && (
-                <NavLink to={workspacePath(chosen, "plugins")}>Plugins</NavLink>
-              )}
-              {chosen && (
-                <NavLink
-                  to={workspacePath(chosen, workspaceSettingsPaths.workspace)}
-                >
-                  Settings
-                </NavLink>
+                <SidebarItem to={workspacePath(chosen, "plugins")} icon={Plug}>
+                  Plugins
+                </SidebarItem>
               )}
               {current.admin.operator && (
                 <>
-                  <p className="nav-label">DEPLOYMENT</p>
-                  <NavLink to={adminPath("model", chosen)}>
-                    Model settings
-                  </NavLink>
-                  <NavLink to={adminPath("site", chosen)}>Site domain</NavLink>
-                  {setupActive === false && (
-                    <NavLink to="/setup">Setup</NavLink>
-                  )}
-                  <NavLink to={adminPath("operations", chosen)}>
+                  <SidebarItem
+                    to={adminPath("operations", chosen)}
+                    icon={Pulse}
+                  >
                     Operations
-                  </NavLink>
-                  <NavLink to={adminPath("logs", chosen)}>Runtime logs</NavLink>
+                  </SidebarItem>
+                  <SidebarItem
+                    to={adminPath("logs", chosen)}
+                    icon={DocumentText}
+                  >
+                    Runtime logs
+                  </SidebarItem>
                 </>
               )}
+              {chosen && (
+                <SidebarItem
+                  to={workspacePath(chosen, workspaceSettingsPaths.workspace)}
+                  icon={Settings}
+                >
+                  Settings
+                </SidebarItem>
+              )}
             </nav>
-            <div className="account">
-              <Action
-                icon="logout"
-                iconPosition="end"
-                visibleLabel={
-                  current.admin.telegramId
-                    ? `${current.admin.username} · ${current.admin.telegramId}`
-                    : current.admin.username
-                }
-                className="account-logout"
-                onClick={async () => {
-                  await api("/api/admin/auth/logout", "POST", {});
-                  setCsrf("");
-                  setCurrent(undefined);
-                  setWorkspace("");
-                  setWorkspaces([]);
-                  navigate("/admin", { replace: true });
-                }}
-              >
-                Sign out
-              </Action>
-              <ThemeSwitch />
-            </div>
+            <SidebarAccount
+              username={current.admin.username}
+              telegramId={current.admin.telegramId}
+              onSignOut={signOut}
+            >
+              {current.admin.operator && (
+                <nav
+                  className="sidebar-navigation account-global-links"
+                  aria-label="Global"
+                >
+                  <p className="nav-label">GLOBAL</p>
+                  <SidebarItem to={adminPath("model", chosen)} icon={Sliders}>
+                    Model settings
+                  </SidebarItem>
+                  <SidebarItem to={adminPath("site", chosen)} icon={Globe}>
+                    Site domain
+                  </SidebarItem>
+                  {setupActive === false && (
+                    <SidebarItem to="/setup" icon={Rocket}>
+                      Setup
+                    </SidebarItem>
+                  )}
+                </nav>
+              )}
+            </SidebarAccount>
           </>
         ) : (
           <>
@@ -671,14 +695,7 @@ function Shell() {
                       : current.admin.username
                   }
                   className="account-logout"
-                  onClick={async () => {
-                    await api("/api/admin/auth/logout", "POST", {});
-                    setCsrf("");
-                    setCurrent(undefined);
-                    setWorkspace("");
-                    setWorkspaces([]);
-                    navigate("/admin", { replace: true });
-                  }}
+                  onClick={signOut}
                 >
                   Sign out
                 </Action>
@@ -995,35 +1012,33 @@ function Shell() {
                       }
                     />
                   ))}
-                  {visibleNavigation
-                    .filter(([path]) => path !== "settings")
-                    .map(([path]) => (
-                      <Route
-                        key={path}
-                        path={path}
-                        element={
-                          chosen ? (
-                            path === "overview" ? (
-                              <WorkspaceOverview
-                                key={chosen}
-                                id={chosen}
-                                admin={current.admin}
-                              />
-                            ) : (
-                              <WorkspacePage
-                                key={`${chosen}:${path}`}
-                                id={chosen}
-                                resource={path}
-                                admin={current.admin}
-                                onWorkspaceDeleted={handleWorkspaceDeleted}
-                              />
-                            )
+                  {visibleNavigation.map(([path]) => (
+                    <Route
+                      key={path}
+                      path={path}
+                      element={
+                        chosen ? (
+                          path === "overview" ? (
+                            <WorkspaceOverview
+                              key={chosen}
+                              id={chosen}
+                              admin={current.admin}
+                            />
                           ) : (
-                            <Setup />
+                            <WorkspacePage
+                              key={`${chosen}:${path}`}
+                              id={chosen}
+                              resource={path}
+                              admin={current.admin}
+                              onWorkspaceDeleted={handleWorkspaceDeleted}
+                            />
                           )
-                        }
-                      />
-                    ))}
+                        ) : (
+                          <Setup />
+                        )
+                      }
+                    />
+                  ))}
                 </Route>
               ))}
               <Route

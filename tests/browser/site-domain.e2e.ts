@@ -32,6 +32,7 @@ test("custom domain setup preserves failed edits and fits desktop/mobile", async
     await page.getByLabel("Username").fill(username);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: /Account menu for/ }).click();
     await page.getByRole("link", { name: "Site domain", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Site domain", exact: true }),

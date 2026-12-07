@@ -119,7 +119,7 @@ for (const width of [320, 390, 800]) {
     await expect(close).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(
-      sheet.getByRole("button", { name: /Switch to .* theme/ }),
+      sheet.getByRole("button", { name: /Account menu for/ }),
     ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
@@ -192,6 +192,13 @@ test("short-screen navigation scrolls to account controls and respects workspace
     sheet.getByRole("link", { name: "Operations", exact: true }),
   ).toHaveCount(0);
   await expect(
+    sheet.getByRole("link", { name: "Runtime logs", exact: true }),
+  ).toHaveCount(0);
+  await expect(sheet.getByText("GLOBAL", { exact: true })).toHaveCount(0);
+  await expect(
+    sheet.getByRole("link", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  await expect(
     sheet.getByRole("link", { name: "Plugins", exact: true }),
   ).toHaveCount(0);
   await sheet.getByRole("button", { name: "Workspace", exact: true }).click();
@@ -203,20 +210,136 @@ test("short-screen navigation scrolls to account controls and respects workspace
   ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeVisible();
-  await sheet
-    .getByRole("button", { name: "Sign out" })
-    .scrollIntoViewIfNeeded();
+  const account = sheet.getByRole("button", { name: /Account menu for/ });
+  await expect(account).toBeInViewport();
+  await account.click();
+  const popup = sheet.getByRole("region", { name: "Account menu" });
   await expect(
-    sheet.getByRole("button", { name: "Sign out" }),
+    popup.getByRole("button", { name: "Sign out" }),
   ).toBeInViewport();
   await expect(
-    sheet.getByRole("button", { name: "Switch to light theme" }),
+    popup.getByRole("button", { name: "Light theme" }),
   ).toBeInViewport();
+  await expect(popup.getByRole("navigation", { name: "Global" })).toHaveCount(
+    0,
+  );
   await page.screenshot({ path: info.outputPath("mobile-short-dark.png") });
 });
 
 for (const width of [1280, 390]) {
+  test(`operator navigation shows Operations and Runtime logs before Settings at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixture(page);
+    await page.goto("/admin/workspaces/one/operations");
+    if (width === 390)
+      await page.getByRole("button", { name: "Open navigation" }).click();
+
+    const sidebar = page.locator("aside");
+    const picker = sidebar.getByRole("button", {
+      name: "Workspace",
+      exact: true,
+    });
+    await expect(picker).toHaveText("Main workspace");
+    await expect(picker).toHaveAccessibleDescription("Main workspace");
+    await expect(sidebar.getByText("Workspace", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(sidebar.locator("nav > :nth-last-child(-n + 4)")).toHaveText([
+      "Plugins",
+      "Operations",
+      "Runtime logs",
+      "Settings",
+    ]);
+    const account = sidebar.getByRole("button", { name: /Account menu for/ });
+    await expect(sidebar.getByText("GLOBAL", { exact: true })).toHaveCount(0);
+    await sidebar.screenshot({ path: info.outputPath("sidebar.png") });
+    await account.click();
+    const global = sidebar.getByRole("navigation", { name: "Global" });
+    await expect(global.getByRole("link")).toHaveText([
+      "Model settings",
+      "Site domain",
+    ]);
+    await expect(global.getByText("GLOBAL", { exact: true })).toBeInViewport();
+    await sidebar.screenshot({ path: info.outputPath("sidebar-global.png") });
+    await page.keyboard.press("Escape");
+    await expect(global).toHaveCount(0);
+    await expect(account).toBeFocused();
+  });
+
   for (const colorScheme of ["light", "dark"] as const) {
+    test(`sidebar icons stay aligned with readable links at ${width}px in ${colorScheme} mode`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await fixture(page);
+      await page.route("**/api/setup/progress", (route) =>
+        route.fulfill({ json: { active: false, workspaces: [], version: 1 } }),
+      );
+      await page.goto("/admin/workspaces/one/operations");
+      if (width === 390)
+        await page.getByRole("button", { name: "Open navigation" }).click();
+
+      const sidebar = page.locator("aside");
+      const nav = sidebar.getByRole("navigation", { name: "Sidebar" });
+      await page.screenshot({ path: info.outputPath("sidebar-icons-top.png") });
+      await sidebar.getByRole("button", { name: /Account menu for/ }).click();
+      const setup = sidebar.getByRole("link", { name: "Setup", exact: true });
+      await expect(setup).toBeVisible();
+      const links = sidebar.getByRole("link");
+      const icons = sidebar.locator(
+        'a > svg[aria-hidden="true"][focusable="false"]',
+      );
+      await expect(icons).toHaveCount(await links.count());
+      const layout = await icons.evaluateAll((nodes) =>
+        nodes.map((icon) => {
+          const bounds = icon.getBoundingClientRect();
+          const link = icon.closest("a");
+          return {
+            x: bounds.x,
+            navigation: link?.closest("nav")?.getAttribute("aria-label"),
+            size: [bounds.width, bounds.height],
+            linkHeight: link?.getBoundingClientRect().height ?? 0,
+            inheritsColor:
+              link &&
+              getComputedStyle(icon).color === getComputedStyle(link).color,
+            glyph: icon.innerHTML,
+          };
+        }),
+      );
+      for (const group of ["Sidebar", "Global"]) {
+        expect(
+          new Set(
+            layout
+              .filter(({ navigation }) => navigation === group)
+              .map(({ x }) => x),
+          ).size,
+        ).toBe(1);
+      }
+      expect(new Set(layout.map(({ glyph }) => glyph)).size).toBe(
+        layout.length,
+      );
+      for (const { size, linkHeight, inheritsColor } of layout) {
+        expect(size).toEqual([18, 18]);
+        expect(linkHeight).toBeGreaterThanOrEqual(width === 390 ? 44 : 40);
+        expect(inheritsColor).toBe(true);
+      }
+
+      const operations = nav.getByRole("link", {
+        name: "Operations",
+        exact: true,
+      });
+      await expect(operations).toHaveAttribute("aria-current", "page");
+      await expect(operations).toHaveClass("active");
+      await setup.scrollIntoViewIfNeeded();
+      await expect(setup).toBeInViewport();
+      await page.screenshot({
+        path: info.outputPath("sidebar-icons-bottom.png"),
+      });
+    });
+
     test(`New workspace hover preserves the divider at ${width}px in ${colorScheme} mode`, async ({
       page,
     }, info) => {
@@ -275,6 +398,11 @@ test("empty workspaces retain deployment navigation and New opens setup", async 
   await expect(
     sheet.getByRole("link", { name: "Operations", exact: true }),
   ).toBeVisible();
+  await expect(
+    sheet.getByRole("link", { name: "Runtime logs", exact: true }),
+  ).toHaveAttribute("href", "/admin/logs");
+  await sheet.getByRole("button", { name: /Account menu for/ }).click();
+  await expect(sheet.getByText("GLOBAL", { exact: true })).toBeVisible();
   await sheet.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(
     sheet.getByRole("menu", { name: "Workspaces" }).getByRole("separator"),

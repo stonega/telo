@@ -14,6 +14,7 @@ when implementing or reviewing a change.
 | Decision | Relevant preferences |
 | --- | --- |
 | Settings navigation | [Workspace, Bot, and GitHub categories](#workspace-settings-groups-configuration-by-purpose) |
+| Sidebar navigation icons | [Outline icons beside link labels](#sidebar-links-pair-labels-with-outline-icons) |
 | Saved display versus editing | [Modal editors](#add-and-create-flows-use-modals), [workspace values](#workspace-settings-show-saved-values-before-editing), [team summary](#team-configuration-uses-one-settings-editor), [model summary](#model-configuration-uses-a-summary-card-and-one-editor) |
 | Plugin detail layout | [Shared plugin layout](#plugin-details-share-card-layouts-and-a-title-switch), [Codex sections](#codex-details-show-configuration-and-tasks-separately) |
 | Integration setup input | [Discover resource identifiers](#connections-discover-resource-identifiers) |
@@ -966,6 +967,18 @@ when implementing or reviewing a change.
   setup retain their existing layouts. The sheet is navigation, not a record
   editor, and has no Save/Cancel action row.
 
+### Sidebar links pair labels with outline icons
+
+- **Preference:** Give each sidebar destination a distinct Reicon outline icon
+  to the left of its visible label. Keep icons the same size, align them in one
+  column, and let them inherit the link color in default, hover and active states.
+  The label remains the accessible name and the entire row remains one link.
+- **Scope:** Signed-in admin sidebar links, including the mobile navigation sheet
+  and the operator-only Global links in the account popup, in both themes.
+- **Source:** 2026-12-07 — user asked to choose icons for the sidebar menu items.
+- **Exceptions:** Section headings, the workspace selector and account controls
+  keep their own treatment. This does not apply to navigation inside a page.
+
 ### Available updates open release notes from the version indicator
 
 - **Preference:** When GitHub has a newer stable release, show an indicator
@@ -990,17 +1003,20 @@ when implementing or reviewing a change.
   and saved activity status. Place the Active/Paused badge immediately after the
   Pause workspace card title in the same row. Open a confirmation dialog before
   pausing, with explicit consequences and Cancel. Provide Resume workspace when paused. Keep
-  pause out of the team configuration editor and place Settings directly
-  below Plugins in the sidebar.
+  pause out of the team configuration editor. Keep Settings after Plugins,
+  Operations and Runtime logs in the sidebar.
 - **Scope:** Workspace administration on desktop and mobile.
 - **Source:** 2026-10-06 — user requested replacing the model-capacity content with
   pause controls, removing pause from the workspace edit modal, confirming pause
   in a modal, and moving Settings below Plugins.
   2026-10-06 — user requested moving the Active badge after the Pause workspace
   title.
+  2026-12-07 — user requested moving Operations and Runtime logs above Settings
+  and renaming the Deployment section to **GLOBAL**. Later that day, the user
+  asked to relocate Global to the sidebar account popup.
 - **Exceptions:** Model capacity remains available in deployment Model settings.
-  When Plugins is unavailable to an administrator, Settings follows the remaining
-  workspace navigation.
+  Operations, Runtime logs and **GLOBAL** remain operator-only. When those links
+  and Plugins are unavailable, Settings follows the remaining workspace links.
 
 ### Workspace deletion belongs in Settings with name confirmation
 
@@ -1453,8 +1469,8 @@ when implementing or reviewing a change.
 
 - **Preference:** Hide the Setup navigation entry once deployment setup is
   complete. Show it for an inactive deployment so the operator can resume setup.
-- **Scope:** Deployment navigation in the desktop sidebar and mobile navigation
-  sheet. Use the server's activation state; administrator creation alone does
+- **Scope:** The Global section of the account popup on desktop and mobile.
+  Use the server's activation state; administrator creation alone does
   not complete setup. Keep the entry absent until that state is known.
 - **Source:** 2026-10-14 — user showed the Deployment sidebar and requested
   hiding Setup when setup is completed.
@@ -1763,22 +1779,25 @@ when implementing or reviewing a change.
   retain the saved list with an update notice. Workspaces configured for
   specific selected repositories still do not auto-add unselected repositories.
 
-### Sidebar account controls stay compact and grouped
+### The sidebar account row opens an anchored popup
 
-- **Preference:** Keep the account footer short, with minimal space above and
-  below its controls. Group the sign-out icon directly beside the signed-in
-  identity, and put the theme switch at the row's right edge. Allow long identity
-  text to wrap while keeping both controls accessible with 44px touch targets.
+- **Preference:** Keep a compact footer row with a monogram, the account name
+  and an overflow icon. Open a popup above the row with an identity header,
+  operator-only Global links, then theme on the left and Sign out on the right.
+  Keep long names readable in the popup and retain 44px touch targets. Dismiss
+  the popup without closing the mobile sheet on Escape, return focus to the
+  trigger, and keep sign-out errors recoverable without leaving the popup.
 - **Scope:** Signed-in account area of the admin sidebar, including narrow screens.
-- **Source:** 2026-09-26 — user requested moving the logout button to the right side
-  of the account area shown in the sidebar. 2026-10-06 — user requested reducing
-  its height, grouping username and logout together, and adding a theme switch
-  on the right. This supersedes placing logout at the row's far right.
-- **Exceptions:** None recorded.
+- **Source:** 2026-12-07 — user supplied an account popup reference and asked
+  to follow its layout principle and move Global settings there. This replaces
+  the 2026-10-06 arrangement that put sign-out and theme directly in the footer.
+- **Exceptions:** Guided setup keeps its existing account controls. The workspace
+  selector stays above the main sidebar links. The reference's unrelated items
+  are not added.
 
 ### Theme choice applies throughout the panel
 
-- **Preference:** Provide a light/dark icon button in the account footer. Remember
+- **Preference:** Provide a light/dark control in the account popup. Remember
   the selected theme in this browser and apply it before the page paints. Start
   with the system preference when there is no saved choice. Use the shared UI
   tokens for surfaces, text, controls and status colors in both themes.
@@ -1787,7 +1806,7 @@ when implementing or reviewing a change.
 - **Source:** 2026-10-06 — user requested a theme switch on the right of the
   sidebar account area. Persistence and the initial system default are
   implementation choices supporting that control.
-- **Exceptions:** None recorded.
+- **Exceptions:** Guided setup keeps the icon button in its account footer.
 
 ### New workspaces start from the workspace dropdown
 
@@ -1802,9 +1821,10 @@ when implementing or reviewing a change.
 ### Workspace switching uses the panel's own dropdown
 
 - **Preference:** Use a styled, accessible dropdown in the admin sidebar for
-  switching workspaces. Show the selected workspace and a clear selected state in
-  the menu, keep New as its final action, and support keyboard and
-  outside-click dismissal.
+  switching workspaces. Show the selected workspace in the trigger without a
+  separate visible Workspace label, retain the trigger's accessible name, and
+  show a clear selected state in the menu. Keep New as its final action and
+  support keyboard and outside-click dismissal.
 - **Scope:** Signed-in admin sidebar workspace selector, on desktop and mobile.
 - **Source:** 2026-09-28 — user shared the native workspace select menu and asked
   to use Telo's own dropdown.
@@ -1812,6 +1832,8 @@ when implementing or reviewing a change.
   its original style on hover. Keep the divider neutral in both themes while
   the row retains its hover highlight and keyboard focus outline. Omit the
   divider when there are no workspace rows to separate from New.
+- **Source update:** 2026-12-07 — user requested removing the Workspace label
+  above the sidebar selector. This does not affect labels in setup or editors.
 - **Exceptions:** The earlier allowance for native form selectors is superseded
   by the 2026-10-06 shared dropdown preference above.
 

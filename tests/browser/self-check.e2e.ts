@@ -254,6 +254,7 @@ test("self-check stays inside a compact viewport and never appears on sign-in", 
     .getByRole("button", { name: "Close Self-check assistant" })
     .click();
   await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: /Account menu for/ }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(
     page.getByRole("heading", { name: "Welcome back" }),

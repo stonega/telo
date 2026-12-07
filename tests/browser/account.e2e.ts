@@ -36,14 +36,37 @@ for (const width of [1280, 390]) {
     await page.goto("/admin");
     if (width <= 800)
       await page.getByRole("button", { name: "Open navigation" }).click();
-    const account = page.locator(".account");
+    const trigger = page.getByRole("button", {
+      name: "Account menu for stone",
+    });
+    const account = page.getByRole("region", { name: "Account menu" });
+    await expect(account).toHaveCount(0);
+    await expect(trigger).toBeInViewport();
+    await expect(trigger).toContainText("stone");
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toBeInViewport();
+    const triggerBounds = await trigger.boundingBox();
+    const popupBounds = await account.boundingBox();
+    expect(triggerBounds).not.toBeNull();
+    expect(popupBounds).not.toBeNull();
+    if (!triggerBounds || !popupBounds) throw Error("Missing popup geometry");
+    expect(popupBounds.y + popupBounds.height).toBeLessThan(triggerBounds.y);
+    await page.keyboard.press("Tab");
+    await expect(
+      account.getByRole("link", { name: "Model settings" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(account).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.locator("aside .brand").click();
+    await expect(account).toHaveCount(0);
+    await trigger.click();
     const logoutButton = account.getByRole("button", { name: "Sign out" });
-    await expect(logoutButton).toContainText("stone");
-    await expect(account.locator("small")).toHaveCount(0);
-    await expect(logoutButton).toHaveCSS("border-top-style", "solid");
-    await expect(logoutButton).toHaveCSS("border-top-width", "1px");
     const darkSwitch = account.getByRole("button", {
-      name: "Switch to dark theme",
+      name: "Dark theme",
     });
     await expect(darkSwitch).toBeVisible();
     await darkSwitch.focus();
@@ -61,8 +84,9 @@ for (const width of [1280, 390]) {
     if (width <= 800)
       await page.getByRole("button", { name: "Open navigation" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await trigger.click();
     const lightSwitch = account.getByRole("button", {
-      name: "Switch to light theme",
+      name: "Light theme",
     });
     await lightSwitch.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -79,10 +103,11 @@ for (const width of [1280, 390]) {
     expect(logout).not.toBeNull();
     expect(theme).not.toBeNull();
     if (!logout || !theme) throw Error("Missing account controls");
-    expect(theme.x).toBeGreaterThan(logout.x + logout.width);
+    expect(logout.x).toBeGreaterThanOrEqual(theme.x + theme.width);
+    expect(logout.y).toBe(theme.y);
     expect(logout.height).toBeGreaterThanOrEqual(44);
     expect(theme.height).toBeGreaterThanOrEqual(44);
-    expect((await account.boundingBox())?.height).toBeLessThanOrEqual(52);
+    expect((await trigger.boundingBox())?.height).toBeLessThanOrEqual(48);
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
     await logoutButton.click();
     await expect.poll(signedOut).toBe(true);
@@ -123,9 +148,10 @@ test("theme defaults to the system preference and works without browser storage"
   await fixture(page);
   await page.goto("/admin");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await page.getByRole("button", { name: /Account menu for/ }).click();
+  await page.getByRole("button", { name: "Light theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await page.getByRole("button", { name: "Dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
@@ -136,9 +162,13 @@ test("long account identities wrap without hiding either control", async ({
   await fixture(page, "a-long-account-name-that-needs-to-wrap-in-the-sidebar");
   await page.goto("/admin");
   await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: /Account menu for/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Account menu" }),
+  ).toContainText("a-long-account-name-that-needs-to-wrap-in-the-sidebar");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Switch to .* theme/ }),
+    page.getByRole("button", { name: /(?:Dark|Light) theme/ }),
   ).toBeVisible();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 320);
 });

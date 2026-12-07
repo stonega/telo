@@ -44,6 +44,7 @@ async function fixture(
 async function openNavigation(page: Page, width: number) {
   if (width <= 800)
     await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: /Account menu for/ }).click();
   await expect(page.getByRole("link", { name: "Site domain" })).toBeVisible();
 }
 
@@ -148,6 +149,7 @@ test("ordinary members do not request operator setup progress", async ({
     await route.fulfill({ status: 403, json: { error: "access_denied" } });
   });
   await page.goto("/admin/logs");
+  await page.getByRole("button", { name: /Account menu for/ }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Setup", exact: true }),

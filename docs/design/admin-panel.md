@@ -399,9 +399,14 @@ Price overrides support USD, CNY, TWD, HKD, EUR, GBP, JPY and SGD. Non-USD price
 require an operator-entered USD exchange rate (USD per one currency unit). Saved
 prices show their currency code and rate; switching currency retains entered prices
 and clears the prior rate. Catalog prices and budget/usage accounting stay in USD.
-The sidebar workspace selector uses a panel-styled menu with a selected state and
-the operator-only New workspace action, which opens the setup wizard with a blank
-workspace form.
+The sidebar selector shows the selected workspace without a separate visible
+label. It uses a panel-styled menu with a selected state and the operator-only
+New workspace action, which opens the setup wizard with a blank workspace form.
+Operators find Operations and Runtime logs immediately above Settings. The
+bottom account row opens a popup with a profile summary and, for operators,
+the **GLOBAL** links to Model settings, Site domain and incomplete Setup.
+Each sidebar and Global destination pairs its text label with a distinct outline
+icon on desktop and mobile.
 Review Bot, Codex, Code Truth, plugin and site settings request failures use a
 floating error toast with the existing reload/retry control. These toasts use
 alert semantics and remain until dismissed or recovered, without shifting the
@@ -413,8 +418,8 @@ and toasts stay clear of the version/update control in the desktop footer or
 mobile admin header. Browser connection
 failures read “Couldn’t connect to Telo.” Form validation and errors in open
 dialogs remain beside their controls.
-The compact account footer groups the username and sign-out icon, with a light/dark
-theme button at the right. Themes apply across the panel, sign-in and setup pages.
+The account popup puts the theme control at the left and Sign out at the right.
+Themes apply across the panel, sign-in and setup pages.
 The browser remembers explicit choices; otherwise the initial theme follows the
 system preference. The saved theme is applied before rendering the page.
 
@@ -513,7 +518,8 @@ for tenant routing, retention, authorization and API behavior.
 
 ### Custom admin domain (implemented)
 
-Deployment operators can open **Deployment → Site domain** to add, edit or remove
+Deployment operators can open **Account menu → GLOBAL → Site domain** to add,
+edit or remove
 an HTTPS hostname for the admin panel. The setting applies to all workspaces;
 workspace administrators cannot read or change it. Edits use a dialog with preserved
 error drafts, an independent optimistic revision and atomic operator audit. The

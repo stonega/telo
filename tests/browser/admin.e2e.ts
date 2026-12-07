@@ -364,6 +364,7 @@ test.describe
       await expect(
         page.getByRole("heading", { name: "Installed" }),
       ).toBeVisible();
+      await page.getByRole("button", { name: /Account menu for/ }).click();
       await expect(
         page.getByRole("link", { name: "Model settings" }),
       ).toBeVisible();

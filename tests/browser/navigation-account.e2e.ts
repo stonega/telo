@@ -32,6 +32,7 @@ test("mobile sign-out locks the sheet while pending and keeps failures recoverab
   await page.goto("/admin/operations");
   await page.getByRole("button", { name: "Open navigation" }).click();
   const sheet = page.getByRole("dialog", { name: "Navigation", exact: true });
+  await sheet.getByRole("button", { name: /Account menu for/ }).click();
   const signOut = sheet.getByRole("button", { name: "Sign out" });
   await signOut.click();
   await expect(sheet).toHaveAttribute("aria-busy", "true");

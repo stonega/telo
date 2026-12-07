@@ -238,6 +238,7 @@ export function Action({
   children,
   icon,
   visibleLabel,
+  showLabel,
   iconPosition,
   className = "",
   type = "button",
@@ -252,6 +253,7 @@ export function Action({
   children: string;
   icon?: ActionIcon;
   visibleLabel?: string;
+  showLabel?: boolean;
   iconPosition?: "start" | "end";
   className?: string;
   type?: "button" | "submit";
@@ -294,6 +296,7 @@ export function Action({
           icon={icon}
           label={children}
           visibleLabel={visibleLabel}
+          showLabel={showLabel}
           iconPosition={iconPosition}
           className={buttonClass}
           disabled={disabled}
