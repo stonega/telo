@@ -8,7 +8,18 @@ const runId = "b1e473d5-9569-4a01-b1ca-02e2469bd0b5";
 const healthPath = "/api/admin/operator/health";
 const progressPath = "/api/setup/progress";
 
-async function fixture(page: Page, empty = false) {
+async function fixture(page: Page, empty = false, withBot = false) {
+  const telegram = {
+    version: 7,
+    bot: {
+      username: "fixture_bot",
+      canJoinGroups: true,
+      visibleAll: false,
+      hasTopicsEnabled: false,
+      allowsUsersToCreateTopics: false,
+      hasTopicSidebar: false,
+    },
+  };
   const workspace = {
     id: workspaceId,
     settings: settingsSchema.parse({
@@ -18,6 +29,7 @@ async function fixture(page: Page, empty = false) {
     ownerVerified: true,
     skills: [],
     deleted: false,
+    telegram: withBot ? telegram : undefined,
   };
   const progress = {
     version: 3,
@@ -86,7 +98,7 @@ async function fixture(page: Page, empty = false) {
     }
     await route.fulfill({ json: response });
   });
-  return { progress, health, writes };
+  return { progress, health, writes, telegram };
 }
 
 async function open(page: Page) {
@@ -515,6 +527,161 @@ for (const width of [1280, 390]) {
 }
 
 for (const width of [1280, 390]) {
+  for (const theme of ["light", "dark"]) {
+    test(`Telegram bot settings use right-aligned switches in ${theme} at ${width}px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript(
+        (value) => localStorage.setItem("telo.theme", value),
+        theme,
+      );
+      const { telegram } = await fixture(page, false, true);
+      const requests: Route[] = [];
+      const savePath = `/api/admin/operator/bot-settings?workspace=${workspaceId}`;
+      await page.route(
+        (url) => url.pathname + url.search === savePath,
+        (route) => {
+          requests.push(route);
+        },
+      );
+      await open(page);
+
+      const summary = page.getByRole("region", {
+        name: "Telegram bot settings",
+      });
+      const edit = summary.getByRole("button", { name: "Edit bot settings" });
+      const dialog = page.getByRole("dialog", {
+        name: "Telegram bot settings",
+      });
+      await expect(summary).toContainText("@fixture_bot");
+      await expect(summary).toContainText("Enabled (directed messages only)");
+      await expect(summary.locator("input, form")).toHaveCount(0);
+      await summary.screenshot({ path: info.outputPath("bot-summary.png") });
+      await edit.click();
+
+      const labels = [
+        "Allow adding bot to groups",
+        "Disable group privacy mode (see all group messages)",
+        "Enable topics in private chats",
+        "Allow users to create and delete private topics",
+        "Show private topics in a sidebar",
+      ] as const;
+      const switches = dialog.getByRole("switch");
+      const groups = dialog.getByRole("switch", { name: labels[0] });
+      const privacy = dialog.getByRole("switch", { name: labels[1] });
+      const topics = dialog.getByRole("switch", { name: labels[2] });
+      const create = dialog.getByRole("switch", { name: labels[3] });
+      const sidebar = dialog.getByRole("switch", { name: labels[4] });
+      await expect(switches).toHaveCount(labels.length);
+      const rightEdges = new Set<number>();
+      const leftEdges = new Set<number>();
+      for (const name of labels) {
+        const toggle = await dialog.getByRole("switch", { name }).boundingBox();
+        const label = await dialog
+          .getByText(name, { exact: true })
+          .boundingBox();
+        if (!toggle || !label) throw Error(`Missing switch row for ${name}`);
+        expect(label.x + label.width).toBeLessThan(toggle.x);
+        expect(toggle.width).toBeGreaterThan(toggle.height);
+        leftEdges.add(label.x);
+        rightEdges.add(toggle.x + toggle.width);
+      }
+      expect(leftEdges.size).toBe(1);
+      expect(rightEdges.size).toBe(1);
+      expect(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      await expect(groups).toBeFocused();
+      await expect(groups).toBeChecked();
+      await expect(privacy).not.toBeChecked();
+      await expect(create).toBeDisabled();
+      await expect(sidebar).toBeDisabled();
+      await dialog.screenshot({ path: info.outputPath("bot-editor.png") });
+
+      await groups.press("Space");
+      await expect(groups).not.toBeChecked();
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(edit).toBeFocused();
+      expect(requests).toHaveLength(0);
+      await edit.click();
+      await expect(groups).toBeChecked();
+      await dialog.getByText(labels[1], { exact: true }).click();
+      await expect(privacy).toBeChecked();
+      await topics.check();
+      await create.check();
+      await sidebar.check();
+      await topics.uncheck();
+      for (const child of [create, sidebar]) {
+        await expect(child).toBeDisabled();
+        await expect(child).not.toBeChecked();
+      }
+      await topics.check();
+      await sidebar.check();
+      expect(requests).toHaveLength(0);
+
+      const save = dialog.getByRole("button", { name: "Save settings" });
+      await expect(dialog.locator(".modal-actions button")).toHaveText([
+        "Save settings",
+        "Cancel",
+      ]);
+      await save.click();
+      await expect.poll(() => requests.length).toBe(1);
+      await expect(
+        dialog.getByRole("button", { name: "Working…" }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeDisabled();
+      await expect(groups).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+      await dialog.screenshot({ path: info.outputPath("bot-pending.png") });
+
+      const saved = {
+        canJoinGroups: true,
+        visibleAll: true,
+        hasTopicsEnabled: true,
+        allowsUsersToCreateTopics: false,
+        hasTopicSidebar: true,
+      };
+      expect(requests[0]?.request().method()).toBe("PUT");
+      expect(requests[0]?.request().postDataJSON()).toEqual({
+        version: 7,
+        ...saved,
+      });
+      await requests[0]?.fulfill({
+        status: 502,
+        json: { error: "telegram_unavailable" },
+      });
+      await expect(dialog.getByRole("alert")).toContainText(
+        "telegram_unavailable",
+      );
+      await expect(privacy).toBeChecked();
+      await expect(sidebar).toBeChecked();
+      await dialog.screenshot({ path: info.outputPath("bot-error.png") });
+
+      await save.click();
+      await expect.poll(() => requests.length).toBe(2);
+      expect(requests[1]?.request().postDataJSON()).toEqual({
+        version: 7,
+        ...saved,
+      });
+      Object.assign(telegram.bot, saved);
+      telegram.version++;
+      await requests[1]?.fulfill({ json: { ok: true } });
+      await expect(dialog).toHaveCount(0);
+      await expect(summary).toContainText("Disabled (sees all group messages)");
+      await expect(summary).toContainText("Shown");
+      await expect(summary.getByRole("switch")).toHaveCount(0);
+      await expect(page.getByRole("status")).toContainText(
+        "Telegram bot settings updated.",
+      );
+    });
+  }
+
   test(`loading, failed loads and empty workspaces remain truthful at ${width}px`, async ({
     page,
   }) => {
@@ -538,6 +705,10 @@ for (const width of [1280, 390]) {
     await open(page);
     const service = page.getByRole("region", { name: "Service health" });
     const activity = page.getByRole("region", { name: "Deployment activity" });
+    const bot = page.getByRole("region", { name: "Telegram bot settings" });
+    const editBot = bot.getByRole("button", { name: "Edit bot settings" });
+    await expect(bot.locator(".skeleton")).toBeVisible();
+    await expect(editBot).toBeDisabled();
     await expect(service).toContainText("Oldest pending");
     await expect(service.locator(".skeleton").first()).toBeVisible();
     await expect(service).not.toContainText("0 seconds");
@@ -575,6 +746,8 @@ for (const width of [1280, 390]) {
       .click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(activity).toContainText("Active");
+    await expect(bot).toContainText("Connect a Telegram bot in Setup");
+    await expect(editBot).toBeDisabled();
     await expect(
       page.getByText("No workspaces.", { exact: true }),
     ).toBeVisible();

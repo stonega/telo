@@ -21,6 +21,7 @@ import { MemberGitHub } from "../member-github.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
 import { Select } from "../select.tsx";
 import { SkeletonRows } from "../skeleton.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 import { ErrorToast, ErrorToastGroup, useToast } from "../toast.tsx";
 
 interface MembersData {
@@ -256,19 +257,11 @@ function MembersSection({ id }: { id: string }) {
               <option value="admin">Admin</option>
             </Select>
           </Field>
-          <label className="member-toggle-row">
-            <span>Active membership</span>
-            <input
-              className="member-toggle-input"
-              type="checkbox"
-              role="switch"
-              aria-checked={member.active}
-              checked={member.active}
-              onChange={(e) =>
-                setMember({ ...member, active: e.target.checked })
-              }
-            />
-          </label>
+          <SwitchRow
+            label="Active membership"
+            checked={member.active}
+            onChange={(active) => setMember({ ...member, active })}
+          />
           {memberError && (
             <p className="notice" role="alert">
               {memberError}

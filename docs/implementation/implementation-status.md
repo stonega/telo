@@ -5,6 +5,31 @@ Historical verification logs are archived by month to keep this active status le
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)
 - [September 2026 baseline archive](archive/implementation-status-2026-09.md) (32 entries)
 
+## Telegram bot settings switches (2026-12-07)
+
+Operations shows the five Telegram bot options as labeled switches in the Edit
+dialog. Labels align left and switches align right, including when labels wrap.
+The saved summary, explicit save, private-topic dependencies and Telegram API
+contract are unchanged. The member editor shares the switch row.
+
+Browser selection compared the working tree based on `5c57bb3` with the scoped
+verification recorded in `218553b`, accounting for the intervening admin
+bootstrap, bundle and member changes. The Operations and Telegram bot suites
+exercise the editor and adjacent bot management. Groups and Members, GitHub
+members, the plugin catalog and the general admin suite cover the shared switch
+and changed admin entry paths. All 74 selected tests passed. No earlier browser
+result was counted. The new regression found zero switches on the unmodified
+editor. Local Chromium checks
+covered 1280px and 390px in both themes, including draft cancel, pending locks,
+save failure and retry. A separate mobile run checked forced colors with reduced
+motion. Other browser suites and live Telegram were not reverified.
+
+Biome, type checks, the build and the offline Node runtime contract passed. Bun
+on disposable PostgreSQL 17 reported 1,980 passes, nine optional sandbox-image
+skips and two failures. The legacy preset skill count and team currency default
+failures reproduced on clean `5c57bb3` and were left unchanged. No deployment
+was performed.
+
 ## Gemini 3.5 Transcribe as an optional provider (2026-12-06)
 
 Gemini can be configured in the deployment transcription catalog and selected

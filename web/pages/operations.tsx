@@ -15,6 +15,7 @@ import { IconButton } from "../icon-button.tsx";
 import { Modal, ModalActions } from "../modal.tsx";
 import { RecordForm } from "../record-form.tsx";
 import { Skeleton } from "../skeleton.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 import { ErrorToast, useToast } from "../toast.tsx";
 
 export function Operations({ workspaceId }: { workspaceId: string }) {
@@ -527,73 +528,51 @@ export function Operations({ workspaceId }: { workspaceId: string }) {
             Updates are applied directly through Telegram&apos;s Bot API
             (setMySettings) without changing callback query mode.
           </p>
-          <label className="member-toggle-row">
-            <input
-              type="checkbox"
+          <div className="telegram-setting-options">
+            <SwitchRow
+              label="Allow adding bot to groups"
               checked={botDraft.canJoinGroups}
-              onChange={(e) =>
-                setBotDraft({ ...botDraft, canJoinGroups: e.target.checked })
+              onChange={(canJoinGroups) =>
+                setBotDraft({ ...botDraft, canJoinGroups })
               }
             />
-            <span>Allow adding bot to groups</span>
-          </label>
-          <label className="member-toggle-row">
-            <input
-              type="checkbox"
+            <SwitchRow
+              label="Disable group privacy mode (see all group messages)"
               checked={botDraft.visibleAll}
-              onChange={(e) =>
-                setBotDraft({ ...botDraft, visibleAll: e.target.checked })
+              onChange={(visibleAll) =>
+                setBotDraft({ ...botDraft, visibleAll })
               }
             />
-            <span>Disable group privacy mode (see all group messages)</span>
-          </label>
-          <label className="member-toggle-row">
-            <input
-              type="checkbox"
+            <SwitchRow
+              label="Enable topics in private chats"
               checked={botDraft.hasTopicsEnabled}
-              onChange={(e) =>
+              onChange={(hasTopicsEnabled) =>
                 setBotDraft({
                   ...botDraft,
-                  hasTopicsEnabled: e.target.checked,
-                  allowsUsersToCreateTopics: e.target.checked
-                    ? botDraft.allowsUsersToCreateTopics
-                    : false,
-                  hasTopicSidebar: e.target.checked
-                    ? botDraft.hasTopicSidebar
-                    : false,
+                  hasTopicsEnabled,
+                  allowsUsersToCreateTopics:
+                    hasTopicsEnabled && botDraft.allowsUsersToCreateTopics,
+                  hasTopicSidebar: hasTopicsEnabled && botDraft.hasTopicSidebar,
                 })
               }
             />
-            <span>Enable topics in private chats</span>
-          </label>
-          <label className="member-toggle-row">
-            <input
-              type="checkbox"
+            <SwitchRow
+              label="Allow users to create and delete private topics"
               disabled={!botDraft.hasTopicsEnabled}
               checked={botDraft.allowsUsersToCreateTopics}
-              onChange={(e) =>
-                setBotDraft({
-                  ...botDraft,
-                  allowsUsersToCreateTopics: e.target.checked,
-                })
+              onChange={(allowsUsersToCreateTopics) =>
+                setBotDraft({ ...botDraft, allowsUsersToCreateTopics })
               }
             />
-            <span>Allow users to create and delete private topics</span>
-          </label>
-          <label className="member-toggle-row">
-            <input
-              type="checkbox"
+            <SwitchRow
+              label="Show private topics in a sidebar"
               disabled={!botDraft.hasTopicsEnabled}
               checked={botDraft.hasTopicSidebar}
-              onChange={(e) =>
-                setBotDraft({
-                  ...botDraft,
-                  hasTopicSidebar: e.target.checked,
-                })
+              onChange={(hasTopicSidebar) =>
+                setBotDraft({ ...botDraft, hasTopicSidebar })
               }
             />
-            <span>Show private topics in a sidebar</span>
-          </label>
+          </div>
           {botError && <Notice error>{botError}</Notice>}
           <ModalActions>
             <Action

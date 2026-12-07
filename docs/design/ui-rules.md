@@ -26,6 +26,7 @@ when implementing or reviewing a change.
 | Active & hover highlights | [Avoid decorative accent bars and gradient edge stripes](#avoid-decorative-accent-bars-and-gradient-edge-stripes) |
 | Repository display | [Shared repository cards](#repository-cards-share-one-style), [member GitHub details](#member-github-columns-show-only-a-view-button), [connected repositories](#connected-github-repositories-stay-compact-and-directly-accessible) |
 | Action labels and controls | [One action for opposite settings](#opposite-setting-actions-share-one-button), [card action placement](#card-actions-stay-at-the-top-right), [Edit/New labels](#edit-and-add-buttons-use-short-labels), [shared icons](#common-action-buttons-use-reicon), [dropdown styling](#dropdown-inputs-share-the-workspace-selector-style), [checkbox styling](#admin-checkboxes-share-a-clear-comfortable-style) |
+| Binary settings in editors | [Labels left and switches right](#settings-switches-align-to-the-right-of-their-labels), [member switches](#member-switches-sit-beside-their-labels) |
 | Dialog actions | [Cancel order](#modal-cancel-follows-the-primary-action), [close controls](#modal-close-controls-use-a-plain-x), [secondary actions](#dialog-support-actions-use-secondary-buttons) |
 | Feedback and loading | [Toasts and error placement](#routine-action-confirmations-and-request-errors-use-toasts), [visible loading layout](#loading-keeps-the-layout-visible) |
 | Log pagination and density | [Shared pagination and compact log text](#logs-reuse-run-pagination-with-compact-text), [refresh menu](#logs-use-an-auto-refresh-menu) |
@@ -393,9 +394,29 @@ when implementing or reviewing a change.
   focus remains visible, disabled choices cannot change, and pending forms retain
   their locks. Check wrapped labels, checked/unchecked/mixed states, desktop/mobile
   layouts and both themes. Honor reduced motion and forced-color settings.
-- **Exceptions:** Existing member and plugin enable switches retain their switch
-  appearance and placement. Checkboxes stay inside existing editors; saved records
-  continue to use readable summaries under the modal-editor rule.
+- **Exceptions:** Member and plugin enable switches and the
+  [Telegram bot options](#settings-switches-align-to-the-right-of-their-labels)
+  use switches. Checkboxes stay inside existing editors; saved records continue
+  to use readable summaries under the modal-editor rule.
+
+### Settings switches align to the right of their labels
+
+- **Preference:** For on/off settings in the Telegram bot editor, put the
+  left-aligned label first and the switch at the right edge of the row. Give
+  each row a comfortable click/tap target and let long labels wrap without
+  shifting or shrinking the switch.
+- **Scope:** Operations → Telegram bot settings and comparable binary settings
+  in admin editors. The saved summary remains read-only. Switches in this dialog
+  change the draft only; **Save settings** applies them together.
+- **Source:** 2026-12-07 — user asked to replace the bot option checkboxes with
+  toggles and place the labels on the left.
+- **Acceptance:** Verify label and Space activation, visible focus, right-aligned
+  tracks at desktop and mobile widths, and a distinct disabled appearance for
+  private-topic options while private topics are off. Preserve draft cancel,
+  pending locks and save-error recovery.
+- **Exceptions:** Checklists, multi-select choices and per-record selection keep
+  checkboxes. Independently saved plugin-title switches keep their own layout and
+  save behavior.
 
 ### Web search providers live in Model settings
 

@@ -168,6 +168,11 @@ until active workspace choices load. Successful actions refresh the affected
 summaries and show a toast; account/link and diagnostic results remain readable
 on the page.
 
+The Operations Telegram bot settings card shows saved values. Its Edit dialog
+uses right-aligned switches beside left-aligned labels; changes take effect only
+on **Save settings**. Turning off private-chat topics clears and disables the
+two dependent options in the draft.
+
 The first-run wizard accepts bot credentials; Model settings accepts provider
 credentials as write-only inputs in P0, encrypting them with a Docker-injected
 application key. Environment-provided
