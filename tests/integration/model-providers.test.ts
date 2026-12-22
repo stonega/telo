@@ -619,4 +619,232 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       ).status,
     ).toBe(400);
   });
+  async function refreshFixture() {
+    let respond: ModelTransport = async () =>
+      Response.json({
+        data: [{ id: "refresh/original", context_length: 8192 }],
+      });
+    const calls: { url: string; authorization: string | null }[] = [];
+    const refreshSetup = new SetupService(
+      store,
+      key,
+      origin,
+      undefined,
+      "webhook",
+      async (url, init) => {
+        calls.push({
+          url,
+          authorization: new Headers(init?.headers).get("authorization"),
+        });
+        return respond(url, init);
+      },
+    );
+    const catalog = await refreshSetup.models.save(admin, {
+      version: (await refreshSetup.models.catalog(admin)).version,
+      name: `Refresh ${randomUUID()}`,
+      baseUrl: "https://refresh.example.test/v1",
+      type: "newapi",
+      pricingGroup: "vip",
+      apiKey: "refresh-fixture-secret",
+    });
+    const provider = catalog.providers.at(-1);
+    if (!provider) throw new Error("Missing refresh fixture provider");
+    const refreshApp = createApp(
+      store,
+      refreshSetup,
+      origin,
+      undefined,
+      undefined,
+      key,
+    );
+    const send = (version: number, headers = {}, extra = {}) =>
+      refreshApp.request(`${endpoint}/${provider.id}/refresh`, {
+        method: "POST",
+        headers: {
+          cookie: `telo_session=${auth.raw}`,
+          origin,
+          "x-csrf-token": auth.csrf,
+          "content-type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify({ version, ...extra }),
+      });
+    return {
+      provider,
+      catalog,
+      calls,
+      send,
+      service: refreshSetup.models,
+      respondWith(transport: ModelTransport) {
+        respond = transport;
+      },
+    };
+  }
+
+  test("refresh persists models and metadata with saved credentials without changing selections", async () => {
+    const fixture = await refreshFixture();
+    await setup.models.saveChat(admin, w.id, {
+      revision: (await store.read(w.id)).chatModel?.revision ?? 0,
+      selection: { providerId: fixture.provider.id, model: "refresh/original" },
+    });
+    const savedWorkspace = await store.read(w.id);
+    const savedProvider = (await store.deployment()).modelProviders?.find(
+      (provider) => provider.id === fixture.provider.id,
+    );
+    expect(fixture.provider.metadataWarning).toBe("newapi_pricing_unavailable");
+    fixture.respondWith(async (url) =>
+      Response.json(
+        url.endsWith("/api/pricing")
+          ? {
+              success: true,
+              group_ratio: { vip: 0.5 },
+              data: [
+                {
+                  model_name: "refresh/new",
+                  quota_type: 0,
+                  model_ratio: 0.2,
+                  completion_ratio: 1.5,
+                  enable_group: ["vip"],
+                },
+              ],
+            }
+          : { data: [{ id: "refresh/new", context_length: 65536 }] },
+      ),
+    );
+    const response = await fixture.send(fixture.catalog.version);
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as ProviderCatalog;
+    const refreshed = result.providers.find(
+      (provider) => provider.id === fixture.provider.id,
+    );
+    expect(result.version).toBe(fixture.catalog.version + 1);
+    expect(refreshed).toMatchObject({
+      id: fixture.provider.id,
+      name: fixture.provider.name,
+      baseUrl: fixture.provider.baseUrl,
+      type: fixture.provider.type,
+      pricingGroup: "vip",
+      apiKeyConfigured: true,
+      version: fixture.provider.version + 1,
+      models: ["refresh/new"],
+      fetchedAt: expect.any(String),
+      modelMetadata: [
+        expect.objectContaining({
+          id: "refresh/new",
+          contextWindow: 65536,
+          pricing: expect.objectContaining({ input: 0.2 }),
+        }),
+      ],
+    });
+    expect(refreshed?.metadataWarning).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("refresh-fixture-secret");
+    const stored = (await store.deployment()).modelProviders?.find(
+      (provider) => provider.id === fixture.provider.id,
+    );
+    expect(stored?.credential).toBe(savedProvider?.credential);
+    expect(fixture.calls.slice(-2)).toEqual([
+      {
+        url: "https://refresh.example.test/v1/models",
+        authorization: "Bearer refresh-fixture-secret",
+      },
+      { url: "https://refresh.example.test/api/pricing", authorization: null },
+    ]);
+    expect((await store.read(w.id)).chatModel).toEqual(
+      savedWorkspace.chatModel,
+    );
+    expect(
+      (await store.read(sibling.id)).chatModel?.selection?.providerId,
+    ).not.toBe(fixture.provider.id);
+    const audit = await store.pool.query(
+      "SELECT action FROM operator_audit WHERE target=$1 AND action='model_provider.refreshed'",
+      [fixture.provider.id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect((await fixture.send(fixture.catalog.version)).status).toBe(409);
+    expect((await fixture.service.catalog(admin)).version).toBe(result.version);
+  });
+
+  test("refresh enforces authentication, CSRF, ownership and strict input before upstream calls", async () => {
+    const fixture = await refreshFixture();
+    const count = fixture.calls.length;
+    expect(
+      (await fixture.send(fixture.catalog.version, { cookie: "" })).status,
+    ).toBe(401);
+    expect(
+      (
+        await fixture.send(fixture.catalog.version, {
+          cookie: `telo_session=${member.raw}`,
+          "x-csrf-token": member.csrf,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await fixture.send(fixture.catalog.version, { "x-csrf-token": "wrong" }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await fixture.send(
+          fixture.catalog.version,
+          {},
+          { baseUrl: "https://other.example.test/v1" },
+        )
+      ).status,
+    ).toBe(400);
+    await expect(
+      fixture.service.refresh(
+        another,
+        fixture.provider.id,
+        fixture.catalog.version,
+      ),
+    ).rejects.toThrow("model_provider_not_found");
+    await expect(
+      fixture.service.refresh(admin, randomUUID(), fixture.catalog.version),
+    ).rejects.toThrow("model_provider_not_found");
+    expect((await fixture.send(fixture.catalog.version - 1)).status).toBe(409);
+    expect(fixture.calls).toHaveLength(count);
+  });
+
+  test("failed refreshes preserve the catalog and sanitize upstream failures", async () => {
+    const fixture = await refreshFixture();
+    const before = await store.deployment();
+    for (const response of [
+      () => Response.json({ error: "private upstream body" }, { status: 401 }),
+      () => new Response("private upstream body", { status: 503 }),
+      () => new Response("private upstream body"),
+      () => {
+        throw new Error("private upstream exception");
+      },
+    ]) {
+      fixture.respondWith(async () => response());
+      const result = await fixture.send(fixture.catalog.version);
+      expect([400, 502]).toContain(result.status);
+      expect(await result.text()).not.toContain("private upstream");
+      expect(await store.deployment()).toEqual(before);
+    }
+    fixture.respondWith(async () =>
+      Response.json({ data: [{ id: "refresh/recovered" }] }),
+    );
+    expect((await fixture.send(fixture.catalog.version)).status).toBe(200);
+  });
+
+  test("a concurrent settings change during discovery cannot be overwritten by refresh", async () => {
+    const fixture = await refreshFixture();
+    fixture.respondWith(async () => {
+      await store.pool.query(
+        "UPDATE deployment SET data=jsonb_set(data, '{version}', to_jsonb((data->>'version')::int + 1)) WHERE id=true",
+      );
+      return Response.json({ data: [{ id: "refresh/stale" }] });
+    });
+    const before = await store.deployment();
+    expect((await fixture.send(fixture.catalog.version)).status).toBe(409);
+    expect((await store.deployment()).modelProviders).toEqual(
+      before.modelProviders,
+    );
+    const audit = await store.pool.query(
+      "SELECT action FROM operator_audit WHERE target=$1 AND action='model_provider.refreshed'",
+      [fixture.provider.id],
+    );
+    expect(audit.rows).toHaveLength(0);
+  });
 });

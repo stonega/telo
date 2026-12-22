@@ -18,6 +18,20 @@ const data: CodingPage = {
   deviceAuth: { state: "connected" },
 };
 
+async function takeRoute(held: Route[], path: string) {
+  await expect
+    .poll(() =>
+      held.some((route) => new URL(route.request().url()).pathname === path),
+    )
+    .toBe(true);
+  const index = held.findIndex(
+    (route) => new URL(route.request().url()).pathname === path,
+  );
+  const route = held.splice(index, 1)[0];
+  if (!route) throw new Error(`Missing held request for ${path}`);
+  return route;
+}
+
 async function fixture(
   page: Page,
   heldPath: string | string[] = endpoint,
@@ -91,21 +105,20 @@ for (const width of [1280, 390]) {
       path: test.info().outputPath("startup.png"),
       fullPage: true,
     });
-    await held.shift()?.fulfill({ json: { initialized: true } });
-    await expect.poll(() => held.length).toBe(1);
+    await (await takeRoute(held, "/api/setup/status")).fulfill({
+      json: { initialized: true },
+    });
     await expectNeutralStartup();
-    await held.shift()?.fulfill({
+    await (await takeRoute(held, "/api/admin/auth/session")).fulfill({
       json: {
         admin: { id: "operator", username: "fixture", operator: true },
         csrf: "test",
       },
     });
-    await expect.poll(() => held.length).toBeGreaterThan(0);
     await expectNeutralStartup();
-    for (const route of held.splice(0))
-      await route.fulfill({
-        json: [{ id: workspaceId, name: "Loading fixture" }],
-      });
+    await (await takeRoute(held, "/api/admin/workspaces")).fulfill({
+      json: [{ id: workspaceId, name: "Loading fixture" }],
+    });
     await expect(startup).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Codex", exact: true }),
@@ -180,7 +193,7 @@ for (const width of [1280, 390]) {
     });
     await page.reload();
     for (const [path, json] of responses) {
-      await expect.poll(() => held.length).toBe(1);
+      const route = await takeRoute(held, path);
       await expect(
         page.getByRole("status", { name: "Opening Telo" }),
       ).toBeVisible();
@@ -190,10 +203,9 @@ for (const width of [1280, 390]) {
       await expect(
         page.getByRole("button", { name: "Workspace", exact: true }),
       ).toHaveCount(0);
-      const route = held.shift();
-      expect(new URL(route?.request().url() ?? "").pathname).toBe(path);
+      expect(new URL(route.request().url()).pathname).toBe(path);
       pending.delete(path);
-      await route?.fulfill({ json });
+      await route.fulfill({ json });
     }
     await expect(
       page.getByRole("heading", { name: "Codex", exact: true }),
@@ -211,10 +223,23 @@ for (const path of [
     page,
   }) => {
     const held = await fixture(page, path);
+    let failures = 1;
+    await page.route("**/api/**", async (route) => {
+      if (new URL(route.request().url()).pathname !== path) {
+        await route.fallback();
+        return;
+      }
+      failures++;
+      await route.fulfill({
+        status: 503,
+        json: { error: "Service unavailable" },
+      });
+    });
     await held
       .shift()
       ?.fulfill({ status: 503, json: { error: "Service unavailable" } });
     await expect(page.getByRole("alert")).toHaveText("Service unavailable");
+    expect(failures).toBe(path === "/api/admin/workspaces" ? 2 : 1);
     await expect(page.getByRole("status", { name: "Telo" })).toHaveText("Telo");
     await expect(
       page.locator(".layout-auth, .auth-hero, .auth-form"),

@@ -36,6 +36,7 @@ await writeFile(browserDbPath, JSON.stringify({ url: parsed.toString() }), {
 const log = new RuntimeLogger(pool, "app", () => {});
 const store = new Store(pool, log);
 log.write("app_started");
+const modelRefreshCounts = new Map<string, number>();
 const setup = new SetupService(
   store,
   "ab".repeat(32),
@@ -63,6 +64,20 @@ const setup = new SetupService(
     const key = new Headers(init?.headers).get("authorization");
     if (key === "Bearer fixture-bad-key")
       return Response.json({ error: "fixture auth error" }, { status: 401 });
+    if (key?.startsWith("Bearer fixture-refresh-")) {
+      const count = (modelRefreshCounts.get(key) ?? 0) + 1;
+      modelRefreshCounts.set(key, count);
+      return Response.json({
+        data: [
+          { id: "gpt-4.1-mini" },
+          { id: "gpt-4.1" },
+          { id: "team/custom-model" },
+          ...(count > 1
+            ? [{ id: "team/refreshed-model", context_length: 65536 }]
+            : []),
+        ],
+      });
+    }
     if (input.endsWith("/api/pricing")) {
       if (input.includes("pricing-disabled.example"))
         return Response.json({ success: false }, { status: 403 });

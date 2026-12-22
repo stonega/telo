@@ -61,14 +61,14 @@ async function fixture(page: Page) {
   ).toBeVisible();
   return { w, sibling };
 }
-async function addProvider(page: Page) {
+async function addProvider(page: Page, apiKey = "fixture-model-key") {
   await page.getByRole("button", { name: "New model provider" }).click();
   const dialog = page.getByRole("dialog", { name: "New model provider" });
   await dialog.getByLabel("Provider name").fill("Shared API");
   await dialog
     .getByLabel("API base URL")
     .fill("https://models.example.test/v1");
-  await dialog.getByLabel("API key", { exact: true }).fill("fixture-model-key");
+  await dialog.getByLabel("API key", { exact: true }).fill(apiKey);
   await dialog.getByRole("button", { name: "Save provider" }).click();
   await expect(dialog).toHaveCount(0);
   const catalog = await (
@@ -76,6 +76,151 @@ async function addProvider(page: Page) {
   ).json();
   return catalog.providers[0].id as string;
 }
+
+for (const width of [1280, 390]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`saved providers refresh models with recovery at ${width}px in ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme });
+      const { w } = await fixture(page);
+      const providers = page.getByRole("region", { name: "Model providers" });
+      await expect(providers).toContainText("No providers yet.");
+      await expect(
+        providers.getByRole("button", { name: /Refresh models/ }),
+      ).toHaveCount(0);
+      await page.screenshot({
+        path: test.info().outputPath("refresh-empty.png"),
+        fullPage: true,
+      });
+      const providerId = await addProvider(
+        page,
+        `fixture-refresh-${randomUUID()}`,
+      );
+      const saved = providers.getByRole("listitem");
+      const refresh = saved.getByRole("button", {
+        name: "Refresh models for Shared API",
+        exact: true,
+      });
+      await expect(saved).toContainText("3 models");
+      await expect(saved.locator("input, select")).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      const bounds = await refresh.boundingBox();
+      expect(bounds?.width).toBeGreaterThanOrEqual(44);
+      expect(bounds?.height).toBeGreaterThanOrEqual(44);
+      const catalogBefore = await (
+        await page.request.get("/api/admin/operator/model-providers")
+      ).json();
+      const selectionBefore = await (
+        await page.request.get(`/api/admin/workspaces/${w.id}/models`)
+      ).json();
+      let held: Route | undefined;
+      let refreshCalls = 0;
+      const refreshPath = `**/api/admin/operator/model-providers/${providerId}/refresh`;
+      await page.route(refreshPath, async (route) => {
+        refreshCalls++;
+        held = route;
+      });
+      await refresh.click();
+      await expect.poll(() => held).toBeTruthy();
+      await expect(refresh).toBeDisabled();
+      await expect(refresh).toHaveAttribute("aria-busy", "true");
+      await expect(refresh.locator(".icon-spinning")).toHaveCount(1);
+      await expect(
+        saved.getByRole("button", { name: "Edit Shared API", exact: true }),
+      ).toBeDisabled();
+      await expect(saved).toContainText("3 models");
+      await page.screenshot({
+        path: test.info().outputPath("refresh-pending.png"),
+        fullPage: true,
+      });
+      expect(refreshCalls).toBe(1);
+      await held?.fulfill({
+        status: 502,
+        json: { error: "model_discovery_failed" },
+      });
+      await expect(page.getByRole("alert")).toContainText(
+        "Could not fetch models",
+      );
+      await expect(refresh).toBeEnabled();
+      await expect(saved).toContainText("3 models");
+      expect(
+        await (
+          await page.request.get("/api/admin/operator/model-providers")
+        ).json(),
+      ).toEqual(catalogBefore);
+      await page.screenshot({
+        path: test.info().outputPath("refresh-error.png"),
+        fullPage: true,
+      });
+      await page.unroute(refreshPath);
+      await page
+        .getByRole("button", { name: "Retry refreshing models", exact: true })
+        .click();
+      await expect(saved).toContainText("4 models");
+      await expect(page.getByRole("status")).toContainText(
+        "Model list refreshed.",
+      );
+      await expect(refresh).toHaveAttribute("aria-busy", "false");
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      const catalogAfter = await (
+        await page.request.get("/api/admin/operator/model-providers")
+      ).json();
+      expect(catalogAfter.providers[0].modelMetadata).toContainEqual(
+        expect.objectContaining({
+          id: "team/refreshed-model",
+          contextWindow: 65536,
+        }),
+      );
+      expect(JSON.stringify(catalogAfter)).not.toContain("fixture-refresh-");
+      const selectionAfter = await (
+        await page.request.get(`/api/admin/workspaces/${w.id}/models`)
+      ).json();
+      expect(selectionAfter.selection).toEqual(selectionBefore.selection);
+      await page.screenshot({
+        path: test.info().outputPath("refresh-success.png"),
+        fullPage: true,
+      });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+
+      await page.route(refreshPath, (route) =>
+        route.fulfill({ status: 409, json: { error: "version_conflict" } }),
+      );
+      await refresh.click();
+      await expect(page.getByRole("alert")).toContainText("Settings changed.");
+      await page
+        .getByRole("button", {
+          name: "Reload saved model providers",
+          exact: true,
+        })
+        .click();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(saved).toContainText("4 models");
+      await page.unroute(refreshPath);
+
+      await page.goto(workspacePath(w.id, "settings/bot"));
+      await page
+        .getByRole("button", { name: "Edit chat model", exact: true })
+        .click();
+      const editor = page.getByRole("dialog", { name: "Edit chat model" });
+      await chooseOption(
+        editor.getByLabel("Model provider", { exact: true }),
+        providerId,
+      );
+      await chooseOption(
+        editor.getByLabel("Model", { exact: true }),
+        "team/refreshed-model",
+      );
+      await expect(editor).toContainText("65,536");
+    });
+  }
+}
+
 for (const width of [1280, 390]) {
   test(`missing token prices allow saving and show zero usage at ${width}px`, async ({
     page,

@@ -154,6 +154,43 @@ export class ModelProviders {
     });
     return this.catalog(admin);
   }
+  async refresh(admin: Admin, id: string, version: number) {
+    operator(admin);
+    const deployment = await this.store.deployment();
+    requireThat(deployment.version === version, "version_conflict", 409);
+    const provider = deployment.modelProviders?.find(
+      (item) => item.id === id && item.operatorId === admin.id,
+    );
+    requireThat(provider, "model_provider_not_found", 404);
+    const discovered = await this.discover(admin, {
+      version,
+      id,
+      baseUrl: provider.baseUrl,
+      type: provider.type,
+      pricingGroup: provider.pricingGroup,
+    });
+    await transaction(this.store.pool, async (sql) => {
+      const current = await this.store.deployment(sql, true);
+      requireThat(current.version === version, "version_conflict", 409);
+      current.modelProviders = current.modelProviders?.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...discovered,
+              metadataWarning: discovered.metadataWarning,
+              version: item.version + 1,
+            }
+          : item,
+      );
+      current.version++;
+      await this.store.saveDeployment(sql, current);
+      await sql.query(
+        "INSERT INTO operator_audit(actor,action,target) VALUES($1,'model_provider.refreshed',$2)",
+        [admin.id, id],
+      );
+    });
+    return this.catalog(admin);
+  }
   async remove(admin: Admin, id: string, version: number) {
     operator(admin);
     await transaction(this.store.pool, async (sql) => {

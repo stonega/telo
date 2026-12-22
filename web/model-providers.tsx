@@ -449,6 +449,13 @@ export function ModelConfiguration(props: ModelConfigurationProps) {
     if (formError) modelFeedback.current?.scrollIntoView({ block: "nearest" });
   }, [formError]);
   const [busy, setBusy] = useState(false);
+  const refreshInFlight = useRef(false);
+  const [refreshing, setRefreshing] = useState<string>();
+  const [refreshFailure, setRefreshFailure] = useState<{
+    providerId: string;
+    message: string;
+    conflict: boolean;
+  }>();
   const [providerDraft, setProviderDraft] = useState<{
     original?: ProviderView;
     version: number;
@@ -536,6 +543,35 @@ export function ModelConfiguration(props: ModelConfigurationProps) {
     } catch (error) {
       setFormError(modelError(error));
     } finally {
+      pending(false);
+    }
+  };
+  const refreshProvider = async (providerId: string) => {
+    if (!providerCatalog || busy || refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setRefreshing(providerId);
+    setRefreshFailure(undefined);
+    pending(true);
+    try {
+      const catalog = await request<ProviderCatalog>(
+        `${catalogPath}/${providerId}/refresh`,
+        "POST",
+        { version: providerCatalog.version },
+      );
+      updateCatalogVersion(catalog.version);
+      setProviderCatalog(catalog);
+      notify("Model list refreshed.");
+    } catch (error) {
+      setRefreshFailure({
+        providerId,
+        message: modelError(error),
+        conflict:
+          error instanceof Error &&
+          error.message.split(".")[0] === "version_conflict",
+      });
+    } finally {
+      refreshInFlight.current = false;
+      setRefreshing(undefined);
       pending(false);
     }
   };
@@ -741,6 +777,13 @@ export function ModelConfiguration(props: ModelConfigurationProps) {
                   )}
                 </div>
                 <div className="row">
+                  <IconButton
+                    icon="refresh"
+                    label={`Refresh models for ${provider.name}`}
+                    busy={refreshing === provider.id}
+                    disabled={busy}
+                    onClick={() => void refreshProvider(provider.id)}
+                  />
                   <IconButton
                     icon="edit"
                     label={`Edit ${provider.name}`}
@@ -988,6 +1031,29 @@ export function ModelConfiguration(props: ModelConfigurationProps) {
   );
   return (
     <>
+      {refreshFailure && (
+        <ErrorToast message={refreshFailure.message}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={
+              refreshFailure.conflict
+                ? "Reload saved model providers"
+                : "Retry refreshing models"
+            }
+            onClick={() => {
+              if (refreshFailure.conflict) {
+                setRefreshFailure(undefined);
+                setRetry((value) => value + 1);
+              } else {
+                void refreshProvider(refreshFailure.providerId);
+              }
+            }}
+          >
+            {refreshFailure.conflict ? "Reload saved settings" : "Retry"}
+          </button>
+        </ErrorToast>
+      )}
       {error && (
         <ErrorToast message={error}>
           <button type="button" onClick={() => setRetry((v) => v + 1)}>

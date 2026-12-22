@@ -41,6 +41,20 @@ Content-Type: application/json
   "apiKey": "REPLACE_WITH_API_KEY"
 }
 
+### Refresh a saved provider without resending its URL or API key
+### Replace the provider UUID and version with values from the current catalog.
+### Success returns the updated catalog; failure preserves saved models.
+### A 409 requires rereading the catalog before retrying; selections are never changed.
+POST {{baseUrl}}/api/admin/operator/model-providers/REPLACE_WITH_PROVIDER_UUID/refresh
+Origin: {{baseUrl}}
+Cookie: telo_session={{session}}
+X-CSRF-Token: {{csrf}}
+Content-Type: application/json
+
+{
+  "version": 3
+}
+
 ### Select a chat model; blank overrides use saved metadata and provider context handling
 PUT {{baseUrl}}/api/admin/workspaces/REPLACE_WORKSPACE_ID/models
 Origin: {{baseUrl}}

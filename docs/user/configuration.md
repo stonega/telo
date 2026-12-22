@@ -2,6 +2,24 @@
 
 Telo 的聊天、Codex 开发和 Review Bot 审查可以选择不同模型。供应商由部署管理员统一添加，各工作区保存自己的选择。
 
+## Refresh a saved model provider
+
+In **Model settings → Model providers**, use the refresh icon on the saved
+provider row (hover label: **Refresh models for …**). Telo fetches and saves the
+current model list and available capacity and price metadata using the saved URL
+and encrypted API key; you do not need to open Edit or enter the key again.
+
+The action stays disabled and shows a busy indicator until the request finishes.
+Success updates the model count and the options in model editors. Existing chat,
+coding and review model selections are not replaced, even if the provider removes
+a selected model; choose another available model explicitly in that service's
+editor if needed. Runs already created keep their pinned metadata.
+
+If discovery fails, the saved list remains unchanged and an error toast offers
+**Retry**. If settings changed concurrently, use **Reload saved settings** before
+retrying. A pricing-only warning can still accompany a successful model-list
+refresh when an optional pricing endpoint is unavailable.
+
 ## 添加模型供应商
 
 在 **Model settings → Model providers → New** 填写名称、供应商类型、Base URL 和 API Key。

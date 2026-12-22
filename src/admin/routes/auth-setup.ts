@@ -192,6 +192,22 @@ export function authSetupRoutes(deps: AdminRouteDeps) {
   app.put("/api/admin/operator/model-providers", async (c) =>
     c.json(await setup.models.save(c.get("session").admin, await c.req.json())),
   );
+  app.post(
+    "/api/admin/operator/model-providers/:provider/refresh",
+    async (c) => {
+      const input = z
+        .object({ version })
+        .strict()
+        .parse(await c.req.json());
+      return c.json(
+        await setup.models.refresh(
+          c.get("session").admin,
+          validId(c.req.param("provider")),
+          input.version,
+        ),
+      );
+    },
+  );
   app.delete("/api/admin/operator/model-providers/:provider", async (c) => {
     const input = z
       .object({ version })

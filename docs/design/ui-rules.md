@@ -2228,6 +2228,12 @@ when implementing or reviewing a change.
   failed. Active coding tasks offer a labeled Check progress action. Rechecking
   Telegram bot visibility is a specific operation and uses a text label. Setup
   verification status updates automatically in both Telegram transport modes.
+  Saved model providers offer a provider-specific Refresh models action to fetch
+  and persist their upstream model catalog and metadata using saved credentials.
+  This is a data synchronization operation, not a page-level reload.
+- **Source update:** 2026-12-22 — user requested refreshing the model list after
+  adding a model provider. Applies only to saved model provider records; other
+  pages and provider types retain the routine-refresh restriction.
 
 ### Guided GitHub App creation
 
