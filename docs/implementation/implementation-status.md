@@ -1,5 +1,87 @@
 # Implementation evidence
 
+## Refresh saved model provider catalogs (2026-12-22)
+
+Model settings now offers a provider-specific Refresh models icon on each saved
+model provider. `POST /api/admin/operator/model-providers/:provider/refresh`
+accepts only the deployment `version`, uses the owned provider's stored endpoint,
+type, billing group and encrypted credential, and atomically updates its model
+IDs, metadata and discovery timestamp. It clears recovered pricing warnings,
+records `model_provider.refreshed`, and returns only the safe catalog view.
+Operator ownership, CSRF and pre-discovery/transaction version checks apply.
+Failed discovery or concurrent edits leave the saved provider unchanged; no
+workspace/service model selection is changed, including removed upstream models.
+
+UI acceptance criteria derive from **Model providers are reused across services**,
+**Model configuration uses a summary card and one editor**, **Common action buttons
+use Reicon**, **Refresh icons rotate during loading**, **Routine action confirmations
+and request errors use toasts**, **Content layout owns card spacing**, and the
+provider-specific exception to **Do not add routine refresh buttons**. Saved rows
+remain summaries, New/Edit remain modal, refresh uses a named 44px shared icon,
+pending actions cannot duplicate or edit the record, and success/error feedback
+does not replace the summary. Error retry preserves data; a version conflict
+offers an explicit reload. Check the complete card for overflow and spacing at
+1280px and 390px in both themes, including empty, pending, error and saved states.
+
+`bash scripts/verify-model-provider-refresh.sh` prepares the pinned Bun dependencies,
+portable plugin fixtures, Python and a temporary loopback-only PostgreSQL cluster
+when no `TEST_DATABASE_URL` is supplied. Its Linux x64/Debian fallback installs
+`@embedded-postgres/linux-x64@18.1.0-beta.16` and browser system libraries under
+`/env`, not as runtime dependencies or system-wide packages. Temporary executable
+fixtures use `/env` because the runner's `/tmp` is small and mounted `noexec`.
+It runs the four mandatory checks, the offline runtime contract and selected
+Playwright journeys against both the pinned source and the changed checkout.
+
+Browser comparison source: `2782d4d2239d08e625bd60ccbd9b2ca4b5f627f5`;
+candidate: the local patch on that source, with no dependency or shared-component
+changes. Selected files are `model-providers.e2e.ts` (saved rows, editors, metadata,
+model consumers and new refresh recovery), `loading.e2e.ts` (shared model setup
+loading/error states), `transcription.e2e.ts` (the sibling provider panel's shared
+busy/version lifecycle), and `setup-navigation.e2e.ts` (setup readiness/navigation).
+No historical browser results are reused. The original-source comparison completed
+locally before the final candidate run, with unchanged dependencies and browser
+configuration. The selected startup fixtures were then repaired to match the
+existing parallel bootstrap and setup-boundary recheck behavior introduced in
+`5c57bb3`; runtime startup code is unchanged. Other browser flows, live provider calls,
+Telegram, Docker images and deployment are outside this bounded local check.
+
+Local results on Bun 1.3.14, Node 24.21.0, temporary PostgreSQL 18.1 and Chromium
+headless shell:
+
+- `bun run check` passed with nine existing deployment-diagnostic warnings;
+  `bun run typecheck`, `bun run build` and `bun run test:runtime` passed. The
+  contract checked 16 configured startup cases with zero external startup calls.
+- `bun test --timeout 60000`: **1,986 passed, 9 skipped, 0 failures** across
+  212 files. The skips are the opt-in Docker/exact-runner-image tests. All four
+  new API regressions passed, covering ownership/CSRF, credential reuse and safe
+  failures, metadata/pricing warning recovery, preserved selections, duplicates
+  and a settings change during upstream discovery.
+- Original-source selected Playwright run: **59 passed, 7 failed** out of 66.
+  Before fixture repair the candidate reproduced the same seven failures.
+  Final candidate selected run: **70 passed, 0 failed** out of 70. All four
+  new refresh journeys passed at 1280px/390px in
+  light/dark themes. They cover pending exclusion, retained data after failure,
+  retry, decorated version-conflict errors/reload, persisted models/metadata,
+  unchanged selections and updated model-picker options.
+- The seven original-source failures came from stale fixture assumptions:
+  startup-wait and session-restore fixtures assumed serial requests, workspace
+  failure did not fail the automatic retry, and setup navigation reselected the
+  current workspace rather than leaving setup. Fixtures now release held
+  requests by endpoint, fail both workspace attempts before checking recovery,
+  and enter/cancel New workspace to verify setup-status rechecks. Neutral startup,
+  hidden authentication layout, error/retry and setup-entry assertions remain;
+  no tests were skipped. This is a selected run, not a full browser-suite pass.
+- Desktop/mobile screenshots were inspected for saved, empty, pending and error
+  states across both themes, including card-edge spacing and visible controls.
+  New/Edit remain modal and the saved provider display contains no form inputs.
+
+The verification script's `core` phase repeats all mandatory non-browser checks.
+`browser-current` repeats the selected candidate browser tests with environment
+preparation; both phases now exit successfully. The final dependency install,
+shell syntax, diff whitespace and Biome command also passed. The
+default/all or `browser` phase also recreates and tests the pinned comparison
+source. Work remains a local patch; no push, PR, release or deployment occurred.
+
 Historical verification logs are archived by month to keep this active status ledger concise:
 
 - [October 2026 archive](archive/implementation-status-2026-10.md) (125 entries)

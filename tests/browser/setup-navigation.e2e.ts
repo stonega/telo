@@ -102,16 +102,24 @@ for (const width of [1280, 390]) {
     }
   }
 
-  test(`setup stays hidden during unknown or failed status and updates after navigation at ${width}px`, async ({
+  test(`setup stays hidden during unknown or failed status and updates after leaving setup at ${width}px`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 900 });
     const held: Route[] = [];
     await fixture(page, { active: true }, async (route) => {
-      held.push(route);
+      if (new URL(page.url()).pathname === "/setup") {
+        await route.fulfill({
+          json: {
+            version: 1,
+            active: true,
+            paused: true,
+            credentials: { bot: true, model: true },
+            workspaces: [],
+          },
+        });
+      } else held.push(route);
     });
-    // Start from the canonical URL so this test holds only the status request
-    // for each navigation. The cases above also cover the legacy redirect.
     await page.goto("/admin/workspaces/workspace/logs");
     await expect.poll(() => held.length).toBe(1);
     await openNavigation(page, width);
@@ -124,15 +132,24 @@ for (const width of [1280, 390]) {
     await expect(setup).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("status-failed.png") });
 
-    await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await page.getByRole("menuitemradio", { name: "Main workspace" }).click();
+    const leaveSetup = async () => {
+      await page
+        .getByRole("button", { name: "Workspace", exact: true })
+        .click();
+      await page.getByRole("menuitem", { name: "New workspace" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Set up a new workspace" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page).toHaveURL(/\/admin\/workspaces\/workspace\/overview$/);
+    };
+    await leaveSetup();
     await expect.poll(() => held.length).toBe(1);
     await held.shift()?.fulfill({ json: { active: false } });
     await openNavigation(page, width);
     await expect(setup).toBeVisible();
 
-    await page.getByRole("button", { name: "Workspace", exact: true }).click();
-    await page.getByRole("menuitemradio", { name: "Main workspace" }).click();
+    await leaveSetup();
     await expect.poll(() => held.length).toBe(1);
     await held.shift()?.fulfill({ json: { active: true } });
     await openNavigation(page, width);
