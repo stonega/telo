@@ -71,8 +71,8 @@ In groups, mention the bot in the caption or reply to it. Do not send credential
 
 The bot may occasionally react to the current message with a native emoji while
 also answering normally. Ask it to skip reactions if you prefer. A reaction does
-not approve an action or indicate completion. For charts, comparisons and local
-calculators, see [interactive widgets](widgets.md).
+not approve an action or indicate completion. For weather, agendas, reports and local
+calculators, see [cards and interactive widgets](widgets.md).
 
 ## Progress and stopping
 

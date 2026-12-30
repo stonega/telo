@@ -982,7 +982,6 @@ export class Executor {
                 }
               }
             }
-            if (!missionSilent) publishWidget(w, r, deployment.bot?.id);
             let watcherSilent = false;
             if (r.workflowId && r.watcherResult) {
               const wf = w.workflows.find((f) => f.id === r.workflowId);
@@ -1014,7 +1013,12 @@ export class Executor {
                 }
               }
             }
+            const widgetIsAnswer =
+              !watcherSilent &&
+              !missionSilent &&
+              publishWidget(w, r, deployment.bot?.id);
             if (
+              !widgetIsAnswer &&
               !watcherSilent &&
               !missionSilent &&
               !browserWaiting &&

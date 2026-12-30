@@ -563,7 +563,7 @@ export function applicationTools(
       : []),
     bind(
       "send_telegram_widget",
-      "Stage one self-contained interactive HTML widget for this private conversation or scheduled private answer, including private Topics. Load the Telegram widgets skill rendering guide first. Requires a useful plain-text caption. Inline CSS/JS only, max 32 KiB HTML and 4 KiB zlib; no network, inputs, bot callbacks, sharing or wallet. Publishes with a successful answer; staging does not confirm delivery. Destination is fixed by the application. Local policy errors are Telo refusals, not Telegram API rejections.",
+      "Stage one private Telegram card for this conversation or scheduled answer, including private Topics. Supply caption and exactly one of card (default, for weather, agendas, reports, metrics and comparisons, no guide required) or html (load the guide for custom static visuals). Show all key facts immediately. Only add controls or scripts for explicitly requested interaction. HTML only accepts inline CSS/JS, max 32 KiB and 4 KiB zlib. No network, inputs, bot callbacks or sharing. Destination is fixed. Staging does not confirm delivery.",
       widgetParameters,
       async (w, r, a, sql) => {
         const deployment = await store.deployment(sql, { workspaceId: w.id });

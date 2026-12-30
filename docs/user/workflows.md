@@ -102,9 +102,9 @@ instructions are also managed in the panel.
 
 ## 时间、失败和恢复
 
-Private scheduled answers, including private Topics, can include [interactive
-widgets](widgets.md) when the Telegram widgets preset is enabled. Save the desired
-format in the task; group answers use text.
+With the Telegram widgets preset enabled, private schedules and Topics can
+automatically use [cards and interactive widgets](widgets.md). Save “text only”
+in the task to skip cards. Group reports use text.
 
 Each scheduled or **Run now** invocation carries out the saved task once. It does
 not treat earlier setup messages as a new request to create or edit a schedule.

@@ -1,6 +1,6 @@
 # Telegram widgets
 
-Telo supports Bot API 10.4's `sendWidget` for self-contained interactive
+Telo supports Bot API 10.4's `sendWidget` for self-contained static or interactive
 HTML in private assistant conversations and scheduled private answers, including
 private Topics. The default-enabled **Telegram widgets** preset supplies
 instructions and a rendering guide through `load_skill`. Existing workspaces
@@ -9,23 +9,22 @@ their next change. Existing slug collisions, disablement and full catalogs are
 preserved; existing run pins do not gain new grants. New workspaces include it
 with the other starter presets.
 
-The assistant proactively chooses a widget when a visual comparison, diagram,
-interactive calculation or scenario exploration materially helps the answer. A
-request does not need to mention widgets, interactivity or charts. Simple facts,
-brief explanations, acknowledgements, status updates and text-only requests use
-text. Selection is a model judgment from the conversation, without a keyword
-router or a separate presentation approval. The main prompt reinforces this only
-for an authorized run with a matching private bot thread or active saved private
-workflow destination, and a pinned widget skill granting the tool and its
-rendering guide. The guide is loaded after the assistant decides a widget helps;
-it is not included in every prompt.
+Interactive and scheduled prompts favor a snapshot for weather forecasts,
+agendas, daily digests, usage, project metrics and other related facts. The
+assistant decides from the conversation. Comparisons, trends and charts
+show the key values immediately. Only an explicit request for interaction
+should result in local controls. No keyword routing or additional
+approval is involved. Greetings, simple facts, acknowledgements, routine status
+updates and text-only requests use text. The main prompt includes this guidance
+only for an authorized run with a matching private bot thread or active saved
+private workflow destination and a pinned widget skill granting both the tool
+and its guide. The guide is loaded on demand for custom HTML.
 
-On workspace reads, unchanged application-owned November 10, November 11 and
-November 12 presets receive a new immutable published snapshot and a revision
-increment (including the November 24 visual design guideline update in
-`references/rendering.md`). Their IDs and enabled states are preserved,
-including when the catalog is full. Existing runs and workflows keep their exact
-pins; future runs use the latest enabled snapshot. Custom slug collisions,
+On workspace reads, unchanged application-owned November 10, 11, 12 and 24
+presets receive a new immutable published snapshot and a revision increment.
+Telo preserves IDs and enabled states even when the catalog is full. Existing
+run and workflow pins stay immutable. Future unpinned requests use the latest
+enabled snapshot. Custom slug collisions,
 changed instructions, imported/conversation-created skills, archived records
 and deleting workspaces are not upgraded. Repeated reads are idempotent, and the
 snapshot is persisted on the next workspace change.
@@ -38,19 +37,30 @@ integrations are unavailable.
 
 ## Execution and delivery
 
-`send_telegram_widget` accepts `html`, a required plain-text `caption`, and
-optional `width`/`height`. Application state binds the actor, bot, chat, private
-Topic and reply. A pinned enabled skill must grant the tool. Interactive runs
-require a matching private bot thread. Scheduled runs require the current active
-workflow version, owner and exact saved private chat/Topic; they do not create
-or join conversation threads. Their first staged widget binds the current
+`send_telegram_widget` requires a standalone plain-text `caption` and one of two
+payloads.
+
+- `card` accepts a short `title`, headline `value`, optional `context` and `detail`,
+  up to four `rows` of `label` and `value`, and an optional `weather` icon
+  (`sun`, `cloud`, `rain`, `snow` or `storm`). Telo escapes all text, selects
+  fixed inline artwork and renders responsive, theme-aware HTML without script
+  or external requests. The model can use this path directly.
+- `html` accepts custom visuals, comparisons or local controls and optional
+  `width` and `height`. The pinned guide leads with a static chart and covers
+  a calculator separately for explicitly requested interaction.
+
+Application state binds the actor, bot, chat, private Topic and reply. A
+pinned enabled skill must grant the tool. Interactive runs require a matching
+private bot thread. Scheduled runs require the current active workflow version,
+owner and exact saved private chat/Topic. They do not create or join conversation
+threads. Their first staged widget binds the current
 deployment bot, which is rechecked on replay, revision, publication and
 delivery. Groups cannot use widgets. Local audience, thread and workflow
 failures use distinct Telo policy codes; they are not evidence of a Telegram
 API rejection. The application validates UTF-8 HTML bytes (32,768), zlib level-9
 bytes (4,096), NUL exclusion, caption length (1,024) and dimensions. Telegram's
 compressor may differ at the boundary; a server rejection still follows the safe
-caption fallback path.
+text fallback path.
 
 New private workflow occurrences also pin the latest enabled built-in widget
 preset alongside their selected procedure, if any. Selecting the widget preset
@@ -66,17 +76,32 @@ One widget is staged per run. Identical calls are idempotent; changed arguments
 for the same call ID conflict. A new call can revise the staged presentation;
 replaying an older call never replaces the revision. New live input suppresses a
 stale presentation until revised for that message. Staging has no external
-effect. Only a successful answer publishes a durable `run:RUN_ID:widget`
-delivery beside the ordinary rich-text answer. Partial/failed/cancelled,
-approval-waiting and Codex handoff results do not publish widgets. The text
-remains useful independently.
+effect. Only successful answers publish. Partial, failed, cancelled,
+approval-waiting, silent mission, suppressed watcher, workflow confirmation and
+Codex handoff outcomes do not publish a widget. The watcher decision and
+cooldown check run before publication.
+
+For a short answer, a single `run:RUN_ID:result` delivery carries the staged
+widget and the final sanitized answer as its caption. This preserves the normal
+reply identity for Stop, history and follow-ups. The assistant is instructed to
+finish with its plain caption. If it rephrases the answer, Telo uses that final
+text, renders Markdown emphasis and links as Telegram entities and keeps any
+missing caption URLs and source IDs. The thread notice, if present, stays with
+the answer. If this would exceed 1,024 characters, a separate `run:RUN_ID:widget`
+carries the original caption alongside the complete rich answer. Older queued
+widget deliveries retain their original identity and payload checks.
 
 Delivery rechecks membership, retained sources, skill grants, source
 permissions, workspace/deployment pause, current bot and exact staged payload
 before sending. The bot sends `allow_queries:false`, `is_shared:false`,
 `protect_content:true`, with the caption below the widget. Rate limits honor
-retry hints, up to five attempts. A confirmed widget rejection queues its
-caption using `sendMessage`. Unknown outcomes and interrupted sends remain
+retry hints, up to five attempts. A confirmed widget rejection switches the
+same delivery to protected `sendMessage` in the same Topic. Plain answers use
+a native block quote. Formatted answers keep their entities. Runtime events
+`telegram_widget_sent` and `telegram_widget_rejected` distinguish API acceptance
+from fallback with workspace and run IDs, without logging content. Acceptance
+does not establish that the client drew the card.
+Unknown outcomes and interrupted sends remain
 `delivery_unknown`: no retry or fallback that could duplicate the message.
 Private Browser HTML is encrypted with run/delivery content; source erasure and
 retention remove staged HTML.
@@ -99,14 +124,15 @@ Prompt coverage checks private eligibility, current grants,
 text-only/simple-answer guidance and on-demand rendering instructions.
 Production Store coverage checks upgrade persistence and unchanged old pins;
 ingress/executor coverage uses an ordinary cost question without an explicit
-widget request. The fake model proves prompt/tool wiring and delivery, not
-real-model selection quality. Browser coverage exercises the guide's real HTML
-example at 320/430px in light/dark and the saved preset at desktop/mobile
-widths. A browser does not emulate Telegram's restricted rendering profile.
+widget request. Fake transports verify prompt wiring, tool execution and
+delivery decisions. Browser coverage exercises the static chart, calculator,
+forecast, build summary, maximum length rows and minimal card at 320/430px
+in light/dark, plus the saved preset at desktop/mobile widths. A browser does
+not emulate Telegram's restricted rendering profile.
 Native desktop/mobile Telegram behavior and real-model output quality remain
 staging checks. See the [runnable conversation
 examples](../../examples/telegram-widgets.md).
 
-Sources checked November 10, 2026: [Bot API 10.4 changelog](https://core.telegram.org/bots/api-changelog#november-9-2026),
+Sources checked December 30, 2026: [Bot API 10.4 changelog](https://core.telegram.org/bots/api-changelog#november-9-2026),
 [widget profile and design guide](https://core.telegram.org/bots/widgets),
 [sendWidget](https://core.telegram.org/bots/api#sendwidget).

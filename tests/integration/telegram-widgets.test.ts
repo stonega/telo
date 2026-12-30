@@ -23,9 +23,11 @@ import { publishWidget } from "../../src/telegram/widgets.ts";
 import { tick } from "../../src/workflows/service.ts";
 import { createRun } from "../../src/workspaces/service.ts";
 import {
+  forecast,
   originalTelegramWidgetSpec,
   proactiveTelegramWidgetSpec,
   scheduledTelegramWidgetSpec,
+  visualTelegramWidgetSpec,
 } from "../fixtures/telegram-widgets.ts";
 import { spec, workspace } from "../fixtures.ts";
 
@@ -112,13 +114,14 @@ const args = {
       if (!found) throw Error("widget tool missing");
       return found;
     }
-    const id = () => `run:${r.id}:widget`;
+    const id = () => `run:${r.id}:result`;
     async function ready() {
       await tool().execute("widget", args);
       await store.change(w.id, (w) => {
         const run = w.runs.find((run) => run.id === r.id);
         if (!run) throw Error("run missing");
         run.status = "succeeded";
+        run.result = args.caption;
         publishWidget(w, run, "999");
       });
     }
@@ -126,6 +129,7 @@ const args = {
       topicId = 7,
       skillId?: string,
       actor = "101",
+      silent = false,
     ) {
       const now = new Date();
       const workflowId = randomUUID();
@@ -142,6 +146,7 @@ const args = {
           status: "active",
           spec: {
             ...spec(current),
+            ...(silent ? { deliveryMode: "on_condition" as const } : {}),
             chatId: actor,
             topicId,
             skillId,
@@ -197,7 +202,18 @@ const args = {
           expect(JSON.stringify(loaded.content)).toContain(
             "Telegram widget rendering",
           );
+          expect(input.system).toContain("weather forecast");
           const staged = await widget.execute("widget", args);
+          if (silent) {
+            const watcher = input.tools.find(
+              (t) => t.name === "report_watcher_result",
+            );
+            if (!watcher) throw Error("missing watcher");
+            await watcher.execute("healthy", {
+              notify: false,
+              summary: "Clear skies",
+            });
+          }
           expect(await widget.execute("widget", args)).toEqual(staged);
           expect(
             (await currentStore.read(w.id)).deliveries.some((d) => d.widget),
@@ -216,7 +232,9 @@ const args = {
       await executor.execute(w.id, next.id);
       const saved = await currentStore.read(w.id);
       expect(saved.runs.at(-1)?.status).toBe("succeeded");
-      expect(saved.deliveries.filter((d) => d.widget)).toHaveLength(1);
+      expect(saved.deliveries.filter((d) => d.runId === next.id)).toHaveLength(
+        silent ? 0 : 1,
+      );
       r = next;
       return workflowId;
     }
@@ -246,6 +264,12 @@ const args = {
         ).toBe("sent");
       },
     );
+    test("a quiet watcher cannot publish even an already staged widget", async () => {
+      await scheduledAnswer(7, undefined, "101", true);
+      await new DeliveryWorker(store, setup).send(w.id, id());
+      expect(calls).toHaveLength(0);
+      expect((await store.read(w.id)).runs.at(-1)?.result).toBe("Clear skies");
+    });
     test("scheduled presentation works alongside a separately pinned procedure", async () => {
       await scheduledAnswer(7, w.skills[0]?.id);
       await new DeliveryWorker(store, setup).send(w.id, id());
@@ -353,6 +377,7 @@ const args = {
       originalTelegramWidgetSpec,
       proactiveTelegramWidgetSpec,
       scheduledTelegramWidgetSpec,
+      visualTelegramWidgetSpec,
     ])(
       "stored previous presets upgrade idempotently without changing existing run pins or enablement: %p",
       async (previousSpec) => {
@@ -431,7 +456,7 @@ const args = {
       });
       expect((await store.read(w.id)).deliveries[0]?.state).toBe("sent");
     });
-    test("ordinary ingress/executor stages a widget and commits it beside the text answer, while duplicate updates do nothing", async () => {
+    test("ordinary ingress/executor sends a single captioned widget even after duplicate updates", async () => {
       await store.change(w.id, (w) => {
         const prior = w.runs[0];
         if (prior) prior.status = "succeeded";
@@ -496,8 +521,113 @@ const args = {
       await worker.send(w.id, `run:${next.id}:widget`);
       await worker.send(w.id, `run:${next.id}:result`);
       expect(calls.filter((c) => c.method === "sendWidget")).toHaveLength(1);
-      expect(calls.some((c) => c.method === "sendRichMessage")).toBe(true);
+      expect(calls.some((c) => c.method === "sendRichMessage")).toBe(false);
+      expect(saved.deliveries.filter((d) => d.runId === next.id)).toHaveLength(
+        1,
+      );
     });
+    test.each(["native", "rejected", "unknown", "long"] as const)(
+      "forecast in a private Topic after worker restart (%s)",
+      async (outcome) => {
+        const answer =
+          outcome === "long"
+            ? `${forecast.caption}\n${"Extra analysis. ".repeat(80).trim()}`
+            : forecast.caption.replace("杭州今天", "**杭州** 今天");
+        await store.change(w.id, (current) => {
+          const run = current.runs[0];
+          if (!run) throw Error("missing run");
+          run.status = "queued";
+          run.task = "杭州今天天气怎么样？";
+        });
+        const runner: AgentRunner = {
+          async run(input) {
+            expect(input.system).toContain("weather forecast");
+            expect(input.system).toContain("Pass card and caption directly");
+            const widget = input.tools.find(
+              (t) => t.name === "send_telegram_widget",
+            );
+            if (!widget) throw Error("missing widget");
+            await widget.execute("forecast", forecast);
+            return {
+              text: answer,
+              status: "succeeded",
+              turns: 1,
+              tools: 1,
+              transcript: [],
+            };
+          },
+        };
+        await new Executor(store, setup, runner).execute(w.id, r.id);
+        const saved = await store.read(w.id);
+        expect(saved.runs[0]?.result).toBe(answer);
+        const deliveries = saved.deliveries.filter((d) => d.runId === r.id);
+        if (outcome === "long") {
+          expect(deliveries).toHaveLength(2);
+          expect(deliveries.find((d) => d.id === id())).toMatchObject({
+            text: answer,
+            format: "rich",
+          });
+          expect(deliveries.find((d) => d.widget)?.text).toBe(forecast.caption);
+          return;
+        }
+        expect(deliveries).toHaveLength(1);
+        expect(deliveries[0]?.id).toBe(id());
+        if (outcome === "rejected")
+          failure = new TelegramError(
+            "telegram_destination_rejected",
+            "permanent",
+          );
+        if (outcome === "unknown")
+          failure = new TelegramError("telegram_outcome_unknown", "unknown");
+        calls = [];
+        for (let i = 0; i < 3; i++)
+          await new DeliveryWorker(new Store(store.pool), setup).send(
+            w.id,
+            id(),
+          );
+        expect(calls.map((c) => c.method)).toEqual(
+          outcome === "rejected"
+            ? ["sendWidget", "sendMessage"]
+            : ["sendWidget"],
+        );
+        const text = answer.replaceAll("**", "");
+        const url = "https://www.weather.com.cn/weather/101210101.shtml";
+        const entities = [
+          { type: "bold", offset: 0, length: 2 },
+          {
+            type: "text_link",
+            url,
+            offset: text.indexOf(url),
+            length: url.length,
+          },
+        ];
+        expect(calls[0]?.params).toMatchObject({
+          caption: text,
+          caption_entities: entities,
+          chat_id: "101",
+          message_thread_id: 7,
+          reply_parameters: { message_id: 42 },
+          protect_content: true,
+        });
+        expect(calls[0]?.params.html).toContain("多云转小雨");
+        expect(calls[0]?.params.html).toContain("&lt;3 级");
+        if (outcome === "rejected")
+          expect(calls[1]?.params).toMatchObject({
+            text,
+            chat_id: "101",
+            message_thread_id: 7,
+            entities,
+            protect_content: true,
+          });
+        const sent = (await store.read(w.id)).deliveries.find(
+          (d) => d.id === id(),
+        );
+        expect(sent?.state).toBe(
+          outcome === "unknown" ? "delivery_unknown" : "sent",
+        );
+        if (outcome !== "unknown") expect(sent?.deliveredTopicId).toBe(7);
+      },
+    );
     test("confirmed rejection falls back once to caption, ambiguous sends never duplicate it", async () => {
       await ready();
       failure = new TelegramError("telegram_destination_rejected", "permanent");
@@ -509,7 +639,13 @@ const args = {
       });
       await worker.send(w.id, id());
       expect(calls.map((c) => c.method)).toEqual(["sendWidget", "sendMessage"]);
-      expect(calls[1]?.params.text).toBe(args.caption);
+      expect(calls[1]?.params).toMatchObject({
+        text: args.caption,
+        entities: [
+          { type: "blockquote", offset: 0, length: args.caption.length },
+        ],
+        protect_content: true,
+      });
       expect((await store.read(w.id)).deliveries[0]?.state).toBe("sent");
     });
     test("uncertainty and interrupted sends retain unknown outcomes without retry or fallback", async () => {

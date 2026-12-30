@@ -19,6 +19,22 @@ import {
   nextResultPartId,
 } from "./delivery-policies.ts";
 
+function widgetText(intent: Delivery, fallback: boolean) {
+  // Authored captions are plain text. A different, short final reply can contain
+  // Markdown links and emphasis, rendered the same way on both transports.
+  const { text, entities } =
+    intent.text === intent.widget?.caption
+      ? { text: intent.text, entities: [] }
+      : telegramMarkdown(intent.text);
+  // A quote visually groups a plain fallback. Avoid overlapping other entities.
+  if (fallback && !entities.length)
+    return {
+      text,
+      entities: [{ type: "blockquote", offset: 0, length: text.length }],
+    };
+  return { text, entities };
+}
+
 export class DeliveryWorker {
   constructor(
     private store: Store,
@@ -276,13 +292,16 @@ export class DeliveryWorker {
         return;
       }
       if (intent.widget && !intent.widgetFallback) {
+        const { text, entities } = widgetText(intent, false);
         const sent = await (await this.setup.client(deployment)).call<{
           message_id: number;
+          message_thread_id?: number;
         }>("sendWidget", {
           chat_id: intent.chatId,
           message_thread_id: intent.topicId || undefined,
           html: intent.widget.html,
-          caption: intent.widget.caption,
+          caption: text,
+          caption_entities: entities.length ? entities : undefined,
           width: intent.widget.width,
           height: intent.widget.height,
           allow_queries: !!intent.widget.allowQueries,
@@ -301,8 +320,9 @@ export class DeliveryWorker {
         await this.finish(workspaceId, intent, (d) => {
           d.state = "sent";
           d.remoteId = sent.message_id;
+          d.deliveredTopicId = sent.message_thread_id ?? intent.topicId;
         });
-        this.store.log.write("delivery_sent", {
+        this.store.log.write("telegram_widget_sent", {
           workspaceId,
           runId: intent.runId,
         });
@@ -364,9 +384,11 @@ export class DeliveryWorker {
               ...(intent.editOf ? { message_id: intent.remoteId } : {}),
               ...(intent.format === "rich"
                 ? { rich_message: telegramRichMessage(text) }
-                : intent.format === "markdown"
-                  ? telegramMarkdown(text)
-                  : { text }),
+                : intent.widgetFallback
+                  ? { ...widgetText(intent, true), protect_content: true }
+                  : intent.format === "markdown"
+                    ? telegramMarkdown(text)
+                    : { text }),
               message_thread_id:
                 intent.editOf || intent.privateTopicFallback
                   ? undefined
@@ -416,11 +438,24 @@ export class DeliveryWorker {
         (intent.editOf || intent.taskControlsCleanup) &&
         error instanceof TelegramError &&
         error.code === "telegram_message_not_modified";
-      this.store.log.write(unchanged ? "delivery_sent" : "delivery_failed", {
-        ...(unchanged ? {} : { error }),
-        workspaceId,
-        runId: intent.runId,
-      });
+      const widgetRejected =
+        intent.widget &&
+        !intent.widgetFallback &&
+        error instanceof TelegramError &&
+        error.code === "telegram_destination_rejected" &&
+        error.disposition === "permanent";
+      this.store.log.write(
+        unchanged
+          ? "delivery_sent"
+          : widgetRejected
+            ? "telegram_widget_rejected"
+            : "delivery_failed",
+        {
+          ...(unchanged ? {} : { error }),
+          workspaceId,
+          runId: intent.runId,
+        },
+      );
       await this.finish(workspaceId, intent, (d, w) => {
         if (
           error instanceof TelegramError &&
@@ -459,13 +494,7 @@ export class DeliveryWorker {
           d.remoteId = undefined;
           d.state = "pending";
           d.attempts = 0;
-        } else if (
-          intent.widget &&
-          !intent.widgetFallback &&
-          error instanceof TelegramError &&
-          error.code === "telegram_destination_rejected" &&
-          error.disposition === "permanent"
-        ) {
+        } else if (widgetRejected) {
           d.widgetFallback = true;
           d.state = "pending";
         } else if (

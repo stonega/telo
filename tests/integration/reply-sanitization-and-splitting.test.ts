@@ -284,12 +284,17 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       const after = await store.read(w.id);
       const savedRun = after.runs.find((r) => r.id === run.id);
       expect(savedRun?.status).toBe("succeeded");
+      const deliveries = after.deliveries.filter((d) => d.runId === run.id);
+      expect(deliveries).toHaveLength(1);
+      expect(deliveries[0]).toMatchObject({
+        id: `run:${run.id}:result`,
+        widget: { caption: "Q4 cost comparison summary" },
+        text: savedRun?.result,
+      });
+      await new DeliveryWorker(store, setup).send(w.id, `run:${run.id}:result`);
       expect(
-        after.deliveries.some((d) => d.id === `run:${run.id}:widget`),
-      ).toBe(true);
-      expect(
-        after.deliveries.some((d) => d.id === `run:${run.id}:result`),
-      ).toBe(true);
+        calls.find((c) => c.method === "sendWidget")?.params.caption,
+      ).toContain("[source:999:101:30]");
     });
   },
 );

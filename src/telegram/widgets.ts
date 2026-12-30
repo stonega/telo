@@ -12,17 +12,28 @@ import { fingerprint } from "../setup/credentials.ts";
 import { eligible, runAllowed } from "../workspaces/policy.ts";
 import { deliver } from "../workspaces/service.ts";
 import type { WidgetQuery } from "./router.ts";
+import { cardParameters, cardSchema, renderWidgetCard } from "./widget-card.ts";
 
-const argumentsSchema = z.strictObject({
-  html: z.string().min(1).max(32768),
-  caption: z.string().trim().min(1).max(1024),
-  width: z.number().int().min(200).max(430).optional(),
-  height: z.number().int().min(50).max(600).optional(),
-});
+const caption = z.string().trim().min(1).max(1024);
+const argumentsSchema = z.union([
+  z.strictObject({ card: cardSchema, caption }),
+  z.strictObject({
+    html: z.string().min(1).max(32768),
+    caption,
+    width: z.number().int().min(200).max(430).optional(),
+    height: z.number().int().min(50).max(600).optional(),
+  }),
+]);
 export const widgetParameters = Type.Object(
   {
-    html: Type.String({ minLength: 1, maxLength: 32768 }),
-    caption: Type.String({ minLength: 1, maxLength: 1024 }),
+    card: Type.Optional(cardParameters),
+    html: Type.Optional(Type.String({ minLength: 1, maxLength: 32768 })),
+    caption: Type.String({
+      minLength: 1,
+      maxLength: 1024,
+      description:
+        "Standalone plain answer with key facts and sources. Return this same text as the final answer for one message.",
+    }),
     width: Type.Optional(Type.Integer({ minimum: 200, maximum: 430 })),
     height: Type.Optional(Type.Integer({ minimum: 50, maximum: 600 })),
   },
@@ -88,13 +99,17 @@ export function authorizeWidget(
 ) {
   widgetBot(w, r);
   const parsed = argumentsSchema.parse(args);
-  requireThat(!parsed.html.includes("\0"), "widget_html_invalid");
+  const html = "card" in parsed ? renderWidgetCard(parsed.card) : parsed.html;
   requireThat(
-    Buffer.byteLength(parsed.html) <= 32768 &&
-      deflateSync(parsed.html, { level: 9 }).byteLength <= 4096,
+    !html.includes("\0") && !parsed.caption.includes("\0"),
+    "widget_html_invalid",
+  );
+  requireThat(
+    Buffer.byteLength(html) <= 32768 &&
+      deflateSync(html, { level: 9 }).byteLength <= 4096,
     "widget_too_large",
   );
-  validateSources(`${parsed.caption}\n${parsed.html}`, r, {
+  validateSources(`${parsed.caption}\n${html}`, r, {
     allowMissingRecapCitations: true,
   });
   return parsed;
@@ -107,11 +122,15 @@ export function stageWidget(
 ) {
   const value = authorizeWidget(w, r, args);
   const currentBot = authorizeWidgetBot(w, r, botId);
-  r.widget = { ...value, botId: currentBot, requestMessageId: r.replyTo };
+  const payload =
+    "card" in value
+      ? { html: renderWidgetCard(value.card), caption: value.caption }
+      : value;
+  r.widget = { ...payload, botId: currentBot, requestMessageId: r.replyTo };
   return {
     status: "staged",
     guidance:
-      "Publishes with a successful answer. Keep the final reply useful as text; do not claim delivery yet.",
+      "Staged only. Finish with the caption verbatim so the card and answer arrive together. Include essential facts and sources. Never announce card preparation or delivery. Use a longer response only for necessary additional analysis.",
   };
 }
 export function authorizeWidgetBot(w: Workspace, r: Run, botId?: string) {
@@ -123,11 +142,26 @@ export function authorizeWidgetBot(w: Workspace, r: Run, botId?: string) {
   );
   return botId;
 }
+// The final response can rephrase the caption. Keep the full answer, any
+// thread notice and the original evidence together if they fit in one message.
+function widgetAnswer(r: Run) {
+  const answer = r.result?.trim();
+  if (!answer || !r.widget || answer.length > 1024) return;
+  const references = new Set(
+    r.widget.caption.match(/https?:\/\/[^\s]+|\[source:[^\]]+\]/gi),
+  );
+  const missing = [...references].filter((ref) => !answer.includes(ref));
+  const text = [answer, ...missing].join("\n");
+  const full = r.threadNotice ? `${r.threadNotice}\n\n${text}` : text;
+  return full.length <= 1024 ? full : undefined;
+}
+
 export function publishWidget(w: Workspace, r: Run, botId?: string) {
   if (
     !r.widget ||
     r.status !== "succeeded" ||
     r.codingTaskId ||
+    r.workflowActivation ||
     r.pendingInputs?.length ||
     r.widget.requestMessageId !== r.replyTo
   )
@@ -137,8 +171,9 @@ export function publishWidget(w: Workspace, r: Run, botId?: string) {
     "widget_bot_changed",
     403,
   );
-  const id = deliver(w, r.actor, r.chatId, r.widget.caption, {
-    id: `run:${r.id}:widget`,
+  const answer = widgetAnswer(r);
+  const id = deliver(w, r.actor, r.chatId, answer ?? r.widget.caption, {
+    id: answer ? `run:${r.id}:result` : `run:${r.id}:widget`,
     runId: r.id,
     topicId: r.topicId,
     replyTo: r.replyTo,
@@ -147,6 +182,7 @@ export function publishWidget(w: Workspace, r: Run, botId?: string) {
   requireThat(d, "widget_intent_missing");
   d.botId = botId;
   d.widget = structuredClone(r.widget);
+  return !!answer;
 }
 export function widgetDeliveryAllowed(
   w: Workspace,
@@ -161,12 +197,12 @@ export function widgetDeliveryAllowed(
       widgetBot(w, r) === botId &&
       r.widget.botId === botId &&
       d.botId === botId &&
-      d.id === `run:${r.id}:widget` &&
+      ((d.id === `run:${r.id}:widget` && d.text === r.widget.caption) ||
+        (d.id === `run:${r.id}:result` && d.text === widgetAnswer(r))) &&
       d.actor === r.actor &&
       d.chatId === r.chatId &&
       d.topicId === r.topicId &&
       d.replyTo === r.replyTo &&
-      d.text === r.widget.caption &&
       fingerprint(d.widget) === fingerprint(r.widget)
     );
   } catch {

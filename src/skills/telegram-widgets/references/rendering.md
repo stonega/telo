@@ -4,7 +4,41 @@ Verified against Bot API 10.4, November 9, 2026:
 - https://core.telegram.org/bots/widgets
 - https://core.telegram.org/bots/api#sendwidget
 
-## Runtime and limits
+## Choose a card or custom HTML
+
+Default to static information cards. Put all important values in the first view,
+including totals, alternatives and changes over time. Skip controls, scripts,
+collapsible details and preview notices unless the user explicitly requests
+interaction. A request to compare two costs needs both totals on screen.
+
+For a snapshot or short comparison, send a card directly. The application handles layout,
+theme, text escaping and optional forecast artwork. Use short labels, up to
+four rows and verified facts. Omit missing data unless the user asked for it.
+Example using supplied sample data
+
+```json
+{
+  "card": {
+    "title": "Hangzhou",
+    "context": "Dec 30",
+    "value": "4–14 °C",
+    "detail": "Cloudy, light rain tonight",
+    "weather": "rain",
+    "rows": [
+      { "label": "Wind", "value": "Below force 3" },
+      { "label": "Going out", "value": "Bring an umbrella" }
+    ]
+  },
+  "caption": "Hangzhou, Dec 30 · 4–14 °C with light rain tonight and wind below force 3. Bring an umbrella."
+}
+```
+
+Use exactly one of card or html. For either option, put the essential facts,
+advice and source links in a short plain-text caption. Return that same text
+as the final answer. Leave out preparation and delivery commentary. Short
+answers travel with the widget. Use separate long-form text only when needed.
+
+## Runtime and limits for custom HTML
 
 Pass html and caption to send_telegram_widget; width and height are optional.
 Omit both dimensions for responsive width and content height. The application
@@ -30,28 +64,25 @@ zlib level-9 compression. Repeated markup compresses well; random data and
 embedded raster images do not. The tool validates sizes locally; Telegram's
 compressor can differ slightly near the limit. Simplify if widget_too_large.
 The caption is required, plain text, at most 1024 characters. A confirmed
-Telegram rejection falls back to the caption; an uncertain send is not retried.
+Telegram rejection falls back to text; an uncertain send is not retried.
 You may revise the staged widget with a new tool call before finishing. Only the
 latest presentation publishes. New user input makes the previous presentation
 stale: stage a revision for the latest message if it still needs a widget.
 
 ## Visual design guideline
 
-Widgets should look like purposeful, native Telegram micro-interfaces rather than
-bare unstyled HTML. Apply these rules to every widget:
+Keep cards easy to read in one glance. Apply these rules to custom visuals.
 
-1. **Clear visual hierarchy (3–4 compact bands):**
+1. **Clear visual hierarchy:**
    - **Header:** Pair a short muted eyebrow (`11px`, uppercase, `letter-spacing: .05em`,
      `--tg-theme-hint-color`) and concise title (`15px–16px`, `font-weight: 600`) with
      an optional right-aligned context pill (unit, timeframe, or snapshot label).
    - **Focal visual:** Lead with one clear centerpiece — a hero KPI panel (`24px–28px`,
      `font-weight: 700`), a clean inline SVG chart, proportional bar rows, or a compact
      comparison grid/table.
-   - **Interactive controls:** Place segmented mode tabs, preset chips, or `−` / `+`
-     stepper buttons directly beneath the visual they control.
-   - **Footnote:** End with a compact `12px` muted `--tg-theme-hint-color` line noting
-     assumptions and that local controls are previews only.
-2. **Bubble-native surfaces (no nested outer card or AI slop):**
+   - **Evidence and detail** Use short labeled rows, an as-of time, units
+     and any important qualification. Keep sources accessible in the caption.
+2. **Use the bubble as the outer surface**
    - Telegram's chat bubble is already the outer card. Leave `body` background
      transparent and default margins intact; never wrap the whole widget in an extra
      bordered/shadowed box.
@@ -76,18 +107,9 @@ bare unstyled HTML. Apply these rules to every widget:
      percentages, and table columns so numbers align and stay steady during updates.
    - Set `box-sizing: border-box` and `min-width: 0` on flex/grid children so labels
      never overflow at `320px`.
-5. **Polished, tactile controls:**
-   - Never leave `<button>` with raw browser borders. Style buttons explicitly with
-     `font: inherit`, `font-weight: 600`, `border-radius: 10px`, `min-height: 44px`,
-     and subtle `:active` feedback (disabled under `prefers-reduced-motion: reduce`).
-   - Differentiate control roles:
-     - **Primary / active:** `--tg-theme-button-color` background with `--tg-theme-button-text-color` text and `border: 0`.
-     - **Secondary / stepper:** `--tg-theme-secondary-bg-color` background with `--tg-theme-text-color` text and a `1px` hairline border.
-     - **Segmented tabs / preset chips:** Equal-width buttons inside a compact `3px`-padded `--tg-theme-secondary-bg-color` track (`min-height: 36px` inside a `44px` total row or `44px` standalone) with the active choice highlighted in `--tg-theme-button-color` and `aria-pressed="true"`.
-     - **Disabled bounds:** Set `disabled` and `opacity: .4` when a stepper reaches its min/max.
-6. **Match the pattern to the answer:**
-   - **Calculators & estimates:** Hero KPI panel + proportional scale bar + preset chips and/or `−`/`+` steppers + compact breakdown rows.
-   - **Plan & option comparisons:** Compact 2–3 column grid or hairline table with aligned numbers, a subtle highlight pill on the best/selected option, and an optional mode toggle (e.g. Monthly / Annual).
+5. **Match the pattern to the answer:**
+   - **Estimates** Show the assumptions, quantities, unit price and total. For a what-if question show both scenarios and the difference.
+   - **Comparisons** Use a compact grid or aligned rows. Label each option, period and unit directly. Show both monthly and annual costs together when relevant.
    - **Charts & breakdowns:** Horizontal bar rows (label + value on the top line, `6px–8px` rounded bar track below) or crisp inline SVG sparkline/bar/donut chart with direct value labels (no hover-only tooltips).
    - **Diagrams & flows:** Clean inline SVG nodes (`rx="10"`, `--tg-theme-secondary-bg-color` fill, hairline stroke) connected by crisp arrows and `12px–13px` labels.
 
@@ -109,7 +131,56 @@ bare unstyled HTML. Apply these rules to every widget:
   show a readable error and allow recovery. Label local changes as previews;
   they are not persisted and may reset when the widget leaves the screen.
 
-## Small local calculation example
+## Static breakdown example
+
+Use a common baseline and label each value. Here the longest bar represents
+12 checks and the other bars scale proportionally. Everything is visible on load.
+
+```html
+<style>
+body{font:14px/1.4 system-ui,sans-serif;color:var(--tg-theme-text-color,#17212b);font-variant-numeric:tabular-nums}
+.line{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.total{font-weight:700;font-size:25px}
+.scope{color:var(--tg-theme-subtitle-text-color,#778899);font-size:13px}
+.item{margin-top:12px}
+.track{height:7px;margin-top:5px;border-radius:6px;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.12))}
+.bar{height:100%;border-radius:6px;background:var(--tg-theme-button-color,#3390ec)}
+</style>
+<div class="line"><b class="total">24 checks</b><span class="scope">Last 24 hours</span></div>
+<div class="item">
+  <div class="line">API<b>12</b></div>
+  <div class="track"><div class="bar" style="width:100%"></div></div>
+</div>
+<div class="item">
+  <div class="line">Web<b>8</b></div>
+  <div class="track"><div class="bar" style="width:66.67%"></div></div>
+</div>
+<div class="item">
+  <div class="line">Worker<b>4</b></div>
+  <div class="track"><div class="bar" style="width:33.33%"></div></div>
+</div>
+```
+
+Caption example — “The API accounted for 12 of 24 checks in the last day.
+Web had 8 and Worker had 4.”
+
+## Only when the user asks for interaction
+
+Use this section for an explicit request such as “Let me adjust the seat count.”
+Keep the initial result complete. Place controls beneath it and explain that
+changes only affect the local preview.
+
+### Controls for a requested interactive preview
+
+   - Never leave `<button>` with raw browser borders. Style buttons explicitly with
+     `font: inherit`, `font-weight: 600`, `border-radius: 10px`, `min-height: 44px`,
+     and subtle `:active` feedback (disabled under `prefers-reduced-motion: reduce`).
+   - Differentiate control roles:
+     - **Primary / active:** `--tg-theme-button-color` background with `--tg-theme-button-text-color` text and `border: 0`.
+     - **Secondary / stepper:** `--tg-theme-secondary-bg-color` background with `--tg-theme-text-color` text and a `1px` hairline border.
+     - **Segmented tabs / preset chips:** Equal-width buttons inside a compact `3px`-padded `--tg-theme-secondary-bg-color` track (`min-height: 36px` inside a `44px` total row or `44px` standalone) with the active choice highlighted in `--tg-theme-button-color` and `aria-pressed="true"`.
+     - **Disabled bounds:** Set `disabled` and `opacity: .4` when a stepper reaches its min/max.
+### Small local calculation example
 
 Adapt this pattern to the request; do not invent data or silently change currencies.
 All controls adjust a local estimate and make no bot/backend calls.

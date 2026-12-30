@@ -66,6 +66,11 @@ export const logEvents = {
     "A Code Truth query failed. Inspect its safe code; unrelated chat remains available.",
   ],
   delivery_sent: ["info", "Telegram delivery completed."],
+  telegram_widget_sent: ["info", "Telegram accepted the widget message."],
+  telegram_widget_rejected: [
+    "warn",
+    "Telegram rejected the widget. The answer will use text in the same chat and Topic.",
+  ],
   delivery_failed: [
     "warn",
     "Telegram delivery failed or its outcome is uncertain. Inspect delivery status.",

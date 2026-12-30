@@ -33,7 +33,7 @@ when implementing or reviewing a change.
 | Feedback and loading | [Toasts and error placement](#routine-action-confirmations-and-request-errors-use-toasts), [visible loading layout](#loading-keeps-the-layout-visible) |
 | Log pagination and density | [Shared pagination and compact log text](#logs-reuse-run-pagination-with-compact-text), [refresh menu](#logs-use-an-auto-refresh-menu) |
 | Telegram Mini App experience | [Official Telegram guidance](#telegram-mini-apps-follow-official-guidance) |
-| Telegram bot widgets | [Widget visual design guideline](#telegram-widgets-follow-a-polished-visual-design-guideline) |
+| Telegram bot widgets | [When to use cards](#telegram-cards-for-answers-people-scan), [Widget visual design guideline](#telegram-widgets-follow-a-polished-visual-design-guideline) |
 
 ## Maintenance
 
@@ -48,19 +48,42 @@ when implementing or reviewing a change.
 
 ## Recorded preferences
 
+### Telegram cards for answers people scan
+
+- **Preference** Use a card proactively when several related facts are easier
+  to scan together. Weather, agendas, project reports and usage breakdowns
+  are good examples. Default to static cards, including comparisons and
+  charts. Show the answer without requiring a tap or a mode switch. Lead
+  with the key figure or finding and keep supporting rows short. Omit missing
+  extras unless the person asked for them. Keep essential facts and sources
+  readable in the caption.
+- **Scope** Eligible private Telegram conversations, Topics and scheduled
+  private reports with the widget skill enabled.
+- **Source** On 2026-12-30 the owner asked for more frequent card use and
+  showed a weather reply with two similar messages and no visible card.
+  The owner clarified that displaying information is the primary purpose.
+- **Acceptance** A short forecast arrives as one card with its answer. A
+  confirmed rejection leaves one readable text response in the same Topic.
+  Avoid announcements about preparing or sending a card. Check both themes
+  at 320px and 430px, including a full card and one with no optional rows.
+- **Exceptions** Respect text-only requests. Keep simple facts, greetings,
+  routine status, action confirmations and groups in text. Keep a longer
+  explanation separately when the answer and evidence exceed caption limits.
+  Only include local controls when the user requests interaction. Keep
+  the original figures visible in the initial view. Uncertain sends must
+  never trigger a duplicate.
+
 ### Telegram widgets follow a polished visual design guideline
 
-- **Preference:** Bot-generated interactive Telegram widgets should look refined
-  and native to Telegram rather than bare unstyled HTML. Follow the bundled visual
-  design guideline in `src/skills/telegram-widgets/references/rendering.md`:
-  structure content into 3–4 compact bands (eyebrow/title header with optional
-  context pill, focal KPI/chart/comparison visual, styled interactive controls,
-  and a subtle preview footnote); use live `--tg-theme-*` tokens with safe
-  fallbacks; apply `font-variant-numeric: tabular-nums` to figures; style buttons,
-  segmented tabs and disabled states explicitly (`min-height: 44px` for standalone
-  actions); and match the visual pattern (calculator, comparison grid/table,
-  proportional bars, inline SVG chart/diagram) to the answer. Avoid nested outer
-  cards, decorative accent stripes, gradient edge bars or unstyled browser buttons.
+- **Preference** Follow the bundled visual design guideline in
+  `src/skills/telegram-widgets/references/rendering.md`. Use a concise title
+  with optional date or scope, a focal figure or visual and short supporting
+  rows. Match the visual to the data using a comparison table, proportional
+  bars or inline SVG. Use live `--tg-theme-*` colors with safe fallbacks and
+  tabular numbers. Keep the bubble as the outer card. For explicitly requested
+  interactive previews, style the controls and disabled states, use 44px
+  standalone tap targets and label local changes. Omit controls and preview
+  footnotes from ordinary information cards.
 - **Scope:** All bot-generated Telegram widgets (`send_telegram_widget`) and the
   bundled `telegram-widgets` preset skill (`SKILL.md` and `references/rendering.md`),
   at 320px–430px bubble widths in both light and dark Telegram themes.

@@ -1,5 +1,30 @@
 # Implementation evidence
 
+## Telegram information cards (2026-12-30)
+
+Private chat and scheduled prompts now favor static cards for forecasts,
+agendas, reports, costs and comparisons. Essential values appear without
+interaction. Controls are reserved for explicit requests. A short answer and
+its widget share one result delivery, including when Telegram rejects the
+widget and the same intent switches to text. The worker records acceptance
+and rejection separately. The [delivery details](telegram-widgets.md) cover
+long explanations, silent watchers, sources and unknown outcomes.
+
+With Bun 1.4.4, Node 22.22.3 and disposable PostgreSQL 17, the local suite
+passed 2,005 tests with nine opt-in Docker cases skipped. Lint passed with
+nine existing warnings. Typecheck, build and the runtime contract passed.
+The four earlier bundled preset versions were also loaded from Git and
+upgraded once each, preserving disabled state and old snapshots.
+
+Browser baseline `41c71797982ae553fdeb97c4c90971521bfed51b` passed all 14
+selected cases on a clean checkout. The local working tree passed 22 in
+`telegram-widgets.e2e.ts` and `preset-skills.e2e.ts`. The former covers
+rendered card content and sizing at 320px and 430px in both themes. The
+latter covers the changed read-only preset and its enable/disable states at
+375px and 1280px. No previous browser results were reused for the candidate.
+The other browser journeys, native Telegram rendering, real model selection
+and production delivery remain unverified.
+
 ## Conversational Telegram schedule confirmations (2026-12-30)
 
 Telegram now confirms a content or format edit with a short reply about that

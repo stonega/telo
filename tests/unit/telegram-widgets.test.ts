@@ -23,9 +23,11 @@ import { tick } from "../../src/workflows/service.ts";
 import { memoryReferences } from "../../src/workspaces/conversation-memory.ts";
 import { createRun } from "../../src/workspaces/service.ts";
 import {
+  forecast,
   originalTelegramWidgetSpec,
   proactiveTelegramWidgetSpec,
   scheduledTelegramWidgetSpec,
+  visualTelegramWidgetSpec,
 } from "../fixtures/telegram-widgets.ts";
 import { spec, workspace } from "../fixtures.ts";
 
@@ -114,6 +116,10 @@ test("private answers receive proactive selection guidance and load rendering de
     const context = buildContext(w, r);
     expect(context.metadata.request).toBe(task);
     expect(context.system).toContain("Proactively use send_telegram_widget");
+    expect(context.system).toContain("Default to static cards");
+    expect(context.system).toContain(
+      "Only add controls or scripts when the user explicitly requests interaction",
+    );
     expect(context.system).toContain("Honor text-only requests");
     expect(context.system).toContain("use text for simple facts");
     expect(context.system).not.toContain("## Observable design checks");
@@ -278,6 +284,7 @@ test.each([0, 7])(
   async (topicId) => {
     const { w, r } = scheduledFixture(topicId);
     expect(r.threadId).toBeUndefined();
+    expect(buildContext(w, r).system).toContain("Default to static cards");
     expect(telegramWidgetAvailable(w, r)).toBe(true);
     expect(buildContext(w, r).system).toContain(
       "Proactively use send_telegram_widget",
@@ -576,6 +583,7 @@ test.each([
   originalTelegramWidgetSpec,
   proactiveTelegramWidgetSpec,
   scheduledTelegramWidgetSpec,
+  visualTelegramWidgetSpec,
 ])(
   "previous presets upgrade once at catalog capacity, preserving disablement, versions and run pins: %p",
   (previousSpec) => {
@@ -712,4 +720,79 @@ test("authorizeWidget eagerly rejects forged citations and unverified Telegram l
       html: `${args.html}<a href="https://t.me/unverified/123">link</a>`,
     }),
   ).toThrow("use_source_ids_not_unverified_links");
+});
+
+test("structured cards accept only bounded text and cannot inject markup or action fields", async () => {
+  const { w, r } = fixture();
+  const card = { ...forecast.card, detail: "<script>alert(1)</script> & rain" };
+  const t = tool(w, r);
+  const result = await t.execute("card", { card, caption: forecast.caption });
+  expect(JSON.stringify(result)).toContain("caption verbatim");
+  expect(await t.execute("card", { card, caption: forecast.caption })).toEqual(
+    result,
+  );
+  expect(r.widget?.html).toContain(
+    "&lt;script&gt;alert(1)&lt;/script&gt; &amp; rain",
+  );
+  expect(r.widget?.html).not.toContain("<script>");
+  expect(r.widget?.html).toContain("&lt;3 级");
+  await expect(t.execute("card", forecast)).rejects.toThrow(
+    "tool_call_conflict",
+  );
+  for (const bad of [
+    { ...forecast, html: "<p>ambiguous</p>" },
+    { caption: forecast.caption },
+    { ...forecast, width: 420 },
+    { ...forecast, card: { ...card, weather: "<g>" } },
+    { ...forecast, card: { ...card, value: " " } },
+    { ...forecast, card: { ...card, detail: "bad\0data" } },
+    { ...forecast, card: { ...card, title: "[source:invalid]" } },
+    { ...forecast, card: { ...card, title: "https://t.me/untrusted" } },
+    {
+      ...forecast,
+      card: { ...card, rows: Array(5).fill({ label: "a", value: "1" }) },
+    },
+    {
+      ...forecast,
+      card: { ...card, rows: [{ label: "a", value: "1", url: "secret" }] },
+    },
+  ])
+    expect(() => authorizeWidget(w, r, bad)).toThrow();
+});
+
+test("combined answers bind the final text and preserve delivery for existing standalone widgets", () => {
+  const { w, r } = fixture();
+  stageWidget(w, r, forecast, "999");
+  r.status = "succeeded";
+  r.result = forecast.caption;
+  expect(publishWidget(w, r, "999")).toBe(true);
+  const d = required(w.deliveries[0]);
+  expect(d.id).toBe(`run:${r.id}:result`);
+  expect(widgetDeliveryAllowed(w, d, "999")).toBe(true);
+  expect(widgetDeliveryAllowed(w, { ...d, text: "changed" }, "999")).toBe(
+    false,
+  );
+  expect(
+    widgetDeliveryAllowed(w, { ...d, id: `run:${r.id}:widget` }, "999"),
+  ).toBe(true);
+  r.result = "changed";
+  expect(widgetDeliveryAllowed(w, d, "999")).toBe(false);
+});
+
+test("short reworded captions retain a notice and missing sources once without another delivery", () => {
+  const { w, r } = fixture();
+  const url = "https://example.com/forecast";
+  stageWidget(
+    w,
+    r,
+    { ...forecast, caption: `Forecast\n${url}\n${url}` },
+    "999",
+  );
+  r.status = "succeeded";
+  r.threadNotice = "Started a new conversation.";
+  r.result = "Light rain tonight. Bring an umbrella.";
+  expect(publishWidget(w, r, "999")).toBe(true);
+  const delivery = required(w.deliveries[0]);
+  expect(delivery.text).toBe(`${r.threadNotice}\n\n${r.result}\n${url}`);
+  expect(widgetDeliveryAllowed(w, delivery, "999")).toBe(true);
 });

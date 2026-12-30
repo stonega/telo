@@ -27,55 +27,45 @@ export function telegramWidgetSpec() {
     resources: [{ path: "references/rendering.md", body: rendering }],
   });
 }
-const PREVIOUS_RENDERING_SHA256 =
-  "9e392a4212530774e878067346347499d1c819c3362de71e4410bdfcdc4870f7";
 
-function isKnownRenderingResource(
-  resources: Workspace["skills"][number]["draft"]["resources"],
-) {
-  if (resources?.length !== 1) return false;
-  const [resource] = resources;
-  if (resource?.path !== "references/rendering.md") return false;
-  if (resource.body === rendering) return true;
-  return (
-    createHash("sha256").update(resource.body).digest("hex") ===
-    PREVIOUS_RENDERING_SHA256
-  );
+// Exact [description, body] pairs from the November 10, 11, 12 and 24 presets.
+// Keep the old text out of the prompt and never match an edited copy by substring.
+const previousInstructions = new Set([
+  "58aaac9b98d045f24bbe37a352c6970bd7f522da395ca2785f926c9722728445",
+  "54f133070688ec098d887734f3a1838a58d1a251952c8ff5cd2b6630ab2dd8a3",
+  "9f0ebdd04b44ea0a4866ca1326d96a5de4d7d528b56113463fa7d3aee1d72fe5",
+  "895fcc7e3bebced43835ebdb36fe6cfee575883c4f5e3f57e1f1fa0633228d68",
+]);
+const previousGuides = new Set([
+  "9e392a4212530774e878067346347499d1c819c3362de71e4410bdfcdc4870f7",
+  "5993e7d2416e8913857a5f470f0dff7e1ae0e5a29df3a8720b11fd48ad8141ef",
+]);
+
+function digest(text: string) {
+  return createHash("sha256").update(text).digest("hex");
 }
 
 /** Upgrade unchanged application-owned presets; existing pins stay immutable. */
 function upgradeTelegramWidgetSkill(skill: Workspace["skills"][number]) {
-  const description =
-    "Create interactive charts, comparisons and calculators inside private Telegram messages.";
-  const body =
-    "Read [the rendering guide](references/rendering.md) with load_skill and this skill's id before creating a widget. Follow its limits and example; send HTML and a useful caption with send_telegram_widget.";
   if (!skill.preset || skill.archived || skill.origin || skill.githubSource)
     return;
   const spec = telegramWidgetSpec();
+  const { description, body, resources } = skill.draft;
+  const guide = resources?.[0];
   if (
     isDeepStrictEqual(skill.draft, spec) ||
     !isDeepStrictEqual(skill.draft, skill.published.at(-1)) ||
-    !isKnownRenderingResource(skill.draft.resources)
-  )
-    return;
-  const scheduledBody = spec.body.replace(
-    "Follow its limits, visual design guideline and example;",
-    "Follow its limits and example;",
-  );
-  const previous = [
-    { ...spec, resources: skill.draft.resources, description, body },
-    {
+    !isDeepStrictEqual(skill.draft, {
       ...spec,
-      resources: skill.draft.resources,
-      body: scheduledBody.replace(
-        "Widgets are available in private conversations and scheduled private answers, including private Topics; groups use text.",
-        "Widgets are available only in ordinary private conversations, including private Topics; groups and scheduled answers use text.",
-      ),
-    },
-    { ...spec, resources: skill.draft.resources, body: scheduledBody },
-    { ...spec, resources: skill.draft.resources },
-  ];
-  if (!previous.some((original) => isDeepStrictEqual(skill.draft, original)))
+      description,
+      body,
+      resources,
+    }) ||
+    !previousInstructions.has(digest(JSON.stringify([description, body]))) ||
+    resources?.length !== 1 ||
+    guide?.path !== "references/rendering.md" ||
+    (guide.body !== rendering && !previousGuides.has(digest(guide.body)))
+  )
     return;
   skill.draft = spec;
   skill.published.push(structuredClone(spec));

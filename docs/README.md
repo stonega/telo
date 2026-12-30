@@ -28,7 +28,7 @@ Competitor feature parity is neither a goal nor an implementation claim.
 | [Online voice transcription](implementation/transcription.md) | Built-in Gemini, OpenAI, Groq, Deepgram, and ElevenLabs transcription in Model settings and Telegram audio input |
 | [Telegram image and attachment input](implementation/telegram-attachments.md) | Implemented formats, download controls, media budgets and limits |
 | [Native Telegram reactions](implementation/telegram-reactions.md) | Optional conversational emoji reactions, scoped message targeting and durable delivery |
-| [Telegram widgets](implementation/telegram-widgets.md) | Bundled interactive HTML skill, private Topics, durable delivery and caption fallback |
+| [Telegram widgets](implementation/telegram-widgets.md) | Snapshot cards, interactive HTML, private Topics, durable delivery and text fallback |
 | [Telegram chat controls](../examples/telegram-chat-controls.md) | Command-free requests, account controls and native-menu acceptance |
 | [Telegram platform constraints](reference/telegram-platform.md) | What changes when Slack becomes Telegram |
 | [Private Topic delivery recovery](implementation/telegram-topic-fallback.md) | Explicit member opt-in, safe main-chat retries and operator recovery |
