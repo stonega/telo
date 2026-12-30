@@ -29,11 +29,20 @@ Then request an explicit revision in that same conversation:
 Change that reminder to 08:00 Asia/Taipei and include my top priority. Keep one schedule.
 ```
 
-Expect **Schedule updated**, one workflow with the same ID and an incremented
-version, and the next run using the revised instructions. Queued old runs/output
+Expect a short confirmation with the new time. Verify the same workflow ID, an
+incremented version and the revised instructions on the next run. Queued old runs/output
 must be cancelled. Repeating the same event must not add another workflow or
 version. Repeat while paused: it must remain paused with no next execution until
 resumed. Editing another owner's workflow or targeting another Topic must fail.
+
+Try a content-only edit in the same conversation.
+
+```text
+改一下，以后提醒里只写最重要的一件事。
+```
+
+Expect a short reply such as “改好了，以后只提醒你最重要的一件事。”
+The reply should omit chat IDs, execution dates and budget details.
 
 Leave the setup conversation in the Topic, including the original request to
 create the schedule and its activation confirmation. Trigger **Run now** or wait
@@ -53,9 +62,9 @@ example/project 当前有哪些 PR 等待审核？附链接和查询时间。
 再列出当前待审核 PR，发到这里。保留每项的 GitHub 链接。
 ```
 
-Review the schedule's repository sources, destination, timezone, next occurrences
-in its activation confirmation. Workflow runs inherit the team's per-run and monthly budgets;
-there is no separate workflow budget. In the panel, **Workflows → Edit → Repository
+Check the time and destination in the confirmation. Review repository sources
+and upcoming times in the panel. Workflow runs inherit the team's per-run and
+monthly budgets. In the panel, **Workflows → Edit → Repository
 sources** selects up to six repositories. Save applies edits directly.
 Default merged-PR report windows cover the previous complete calendar days in the
 schedule's timezone; daylight-saving days may have 23 or 25 hours. Explicit query

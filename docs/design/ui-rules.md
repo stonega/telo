@@ -2361,6 +2361,19 @@ Use this format for each preference:
   deliveries. Keep diagnostic metadata in backend records and the admin panel.
 - **Source:** 2026-09-21 — user requested removing the “received messages” coverage
   block and “Run <UUID>” footer because they are not natural explanations.
+- **Schedule confirmations (2026-12-30)** The owner found the English receipt
+  after a Chinese weather report edit too mechanical. In Telegram, acknowledge a
+  content or format edit in the conversation's language with one short sentence
+  about what will change. For new or rescheduled tasks, give the local time and
+  timezone or event and refer to this conversation as “here”. Leave chat and Topic
+  IDs, execution previews, version history and budget details out of routine replies.
+  This refines the earlier time and destination rule for edits and the English
+  fixed-notice convention for this flow.
+- **Acceptance for schedules** Send one confirmation in the original conversation
+  after saving, including after recovery. Make a retained pause explicit and
+  distinguish conditional alerts from regular delivery. Detailed previews stay
+  available in the panel. This preference does not change the reports themselves
+  or their evidence requirements.
 - **Exceptions:** Explicit status/cancel and troubleshooting flows may show run IDs;
   incomplete responses still need a short, readable explanation. Source citations
   remain supported.

@@ -72,6 +72,10 @@ import {
 } from "./model-cost.ts";
 import { toolExecutionMode } from "./tool-metadata.ts";
 import { queryWorkHandoff, workHandoffParameters } from "./work-handoff.ts";
+import {
+  changeSummaryLimit,
+  workflowConfirmation,
+} from "./workflow-confirmation.ts";
 
 const notificationRequest = (
   w: Workspace,
@@ -849,6 +853,13 @@ export function applicationTools(
         requestQuote: Type.String({ minLength: 1, maxLength: 4000 }),
         workflowId: Type.Optional(Type.String({ minLength: 1 })),
         expectedVersion: Type.Optional(Type.Integer({ minimum: 1 })),
+        changeSummary: Type.Optional(
+          Type.String({
+            maxLength: changeSummaryLimit,
+            description:
+              "For edits to content or format, write one short conversational sentence in the user's language confirming exactly what will change in this report or reminder. Shown only after saving. Omit unchanged settings, status, links, IDs, budgets and technical details.",
+          }),
+        ),
         name: Type.String(),
         task: Type.String(),
         frequency: Type.Union([
@@ -1006,25 +1017,14 @@ export function applicationTools(
             ? undefined
             : { id: String(a.workflowId), version: Number(a.expectedVersion) },
         );
-        const spec = result.workflow.spec;
-        const scheduleLabel =
-          spec.trigger && spec.trigger.kind !== "schedule"
-            ? spec.trigger.kind === "github_event"
-              ? `On GitHub event: ${spec.trigger.event}`
-              : `On plugin event: ${spec.trigger.pluginId}/${spec.trigger.eventName}`
-            : spec.recurrence.frequency === "once"
-              ? `Once at ${spec.recurrence.runAt} (${spec.recurrence.timezone})`
-              : spec.recurrence.frequency === "interval"
-                ? `Every ${spec.recurrence.intervalMinutes} minutes (${spec.recurrence.timezone})`
-                : spec.recurrence.frequency === "weekdays"
-                  ? `Weekdays at ${String(spec.recurrence.hour ?? 0).padStart(2, "0")}:${String(spec.recurrence.minute ?? 0).padStart(2, "0")} (${spec.recurrence.timezone})`
-                  : spec.recurrence.frequency === "monthly"
-                    ? `Monthly (day ${spec.recurrence.dayOfMonth}) at ${String(spec.recurrence.hour ?? 0).padStart(2, "0")}:${String(spec.recurrence.minute ?? 0).padStart(2, "0")} (${spec.recurrence.timezone})`
-                    : `${spec.recurrence.frequency === "daily" ? "Every day" : `Every ${["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][spec.recurrence.weekday ?? 1]}`} at ${String(spec.recurrence.hour ?? 0).padStart(2, "0")}:${String(spec.recurrence.minute ?? 0).padStart(2, "0")} (${spec.recurrence.timezone})`;
         r.workflowActivation = {
           id: result.workflow.id,
           version: result.workflow.version,
-          text: `Schedule ${a.workflowId ? (result.workflow.status === "paused" ? "updated (paused)" : "updated") : "active"}: ${spec.name}${a.workflowId ? "\nReplaces the previous version; no additional schedule was created." : ""}\n${scheduleLabel}${spec.deliveryMode === "on_condition" ? "\nMode: Watcher (notify only when condition matches)" : ""}\nSource/destination: ${r.chatId}, topic ${r.topicId}\nNext: ${spec.trigger && spec.trigger.kind !== "schedule" ? "Waiting for matching event" : result.next.length ? result.next.join(", ") : "Paused until resumed"}\nBudget: follows team settings`,
+          text: workflowConfirmation(
+            result.workflow,
+            a.requestQuote,
+            a.changeSummary,
+          ),
         };
         return { status: result.workflow.status, ...result };
       },

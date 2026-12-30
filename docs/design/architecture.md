@@ -298,6 +298,11 @@ same tool. Updates validate ownership and the current chat/Topic, reuse the
 workflow identity, retain immutable spec versions and cancel queued work/output
 from the previous version in the activation transaction. Paused workflows remain
 paused. The durable confirmation distinguishes updates from new activations.
+For a content or format edit, Pi can supply a short `changeSummary` in the
+same tool call. It is display text only. The application uses it after a
+successful save with unchanged timing and delivery mode, with a short fallback
+when absent or unsuitable. The saved workflow determines pause notices, event
+triggers and local times. Upcoming execution previews remain in the panel.
 Workflow definition edits are owner-only across Telegram and the web panel.
 Panel accounts must be linked to the active workflow owner's verified Telegram
 identity; administrator/operator authority does not permit another owner's edit.

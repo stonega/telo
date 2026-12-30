@@ -84,7 +84,7 @@ export function buildInteractiveSystemPrompt(
 
   if (s.hasExistingWorkflows) {
     sections.push(
-      "## Existing Workflows\nCompare existingWorkflows by purpose, sources, schedule and format before scheduling. For a change or replacement, call propose_workflow with existing workflowId and expectedVersion to update in place while retaining unchanged settings; never create duplicates or ask the user to stop the old version. Ask only if target or intent is unclear; do not ask for approval of an explicit update.",
+      "## Existing Workflows\nCompare existingWorkflows by purpose, sources, schedule and format before scheduling. For a change or replacement, call propose_workflow with existing workflowId and expectedVersion to update in place while retaining unchanged settings; never create duplicates or ask the user to stop the old version. For content or format edits, include changeSummary as a brief reply in the user's language about the specific change you saved in task or format. Keep it scoped to this automation. The app sends it only on success. Ask only if target or intent is unclear; do not ask for approval of an explicit update.",
     );
   }
 

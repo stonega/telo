@@ -186,8 +186,10 @@ Use only your dedicated staging bot/group and explicit model spend cap.
 4. With explicit visibility/collection consent, add representative source messages.
    Request a recap. Confirm references, gaps, topic and group/private boundaries.
 5. Request a Friday schedule with a clear time and timezone. Verify immediate
-   activation and one confirmation with the next three instants. Replay the
-   update and verify no second schedule or confirmation.
+   activation and one short confirmation with local timing and destination.
+   Check the next three instants in the panel. Change only the report format
+   and verify the reply acknowledges the edit without repeating the schedule
+   details. Replay the update and verify no second schedule or confirmation.
 6. Reply `/correct save Put blockers first`, approve, then restart app and worker.
 7. Observe one scheduled recap using the pinned workflow/skill and corrected
    instruction. Inspect generation, usage and delivery separately in the panel.

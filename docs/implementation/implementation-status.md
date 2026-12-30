@@ -1,5 +1,28 @@
 # Implementation evidence
 
+## Conversational Telegram schedule confirmations (2026-12-30)
+
+Telegram now confirms a content or format edit with a short reply about that
+schedule. The optional `changeSummary` travels with the existing tool call and
+stays out of the saved workflow definition. New schedules and timing changes
+show when to expect a message here. The application uses Chinese or English
+for its fallback text and preserves pause and conditional delivery notices.
+Detailed execution previews remain in the panel.
+
+On `41c71797982ae553fdeb97c4c90971521bfed51b` with only the schedule changes,
+Bun 1.4.4 and a disposable PostgreSQL 17 instance passed 1,995 tests with
+nine opt-in Docker cases skipped. Lint, typecheck, build and the Node runtime
+contract passed. The Chinese weather report fixture checks one model call,
+a versioned edit, one confirmation in the original Topic, cancellation of
+stale output and a single next occurrence.
+
+The clean baseline and the candidate each passed seven selected Chromium
+checks from `team-workflows`, `threads` and `runs` covering upcoming times,
+conversation history and run details. Two additional temporary Threads
+fixtures showed the Chinese creation and edit replies at 1280px and 390px.
+No earlier browser results were reused. Native Telegram rendering, live
+model wording, the full browser suite and deployment remain unverified.
+
 ## GitHub App commit attribution (2026-12-30)
 
 The shared publisher previously used an engine name as a GitHub noreply address.

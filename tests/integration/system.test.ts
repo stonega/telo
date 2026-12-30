@@ -1877,8 +1877,9 @@ suite("PostgreSQL integration (isolated database)", () => {
     const activation = (await store.read(w.id)).deliveries.find(
       (d) => d.id === `run:${run.id}:result`,
     );
-    expect(activation?.text).toContain("Schedule active: Daily reminder");
-    expect(activation?.text).toContain("08:00 (Asia/Taipei)");
+    expect(activation?.text).toBe(
+      "I’ll send “Daily reminder” here every day at 08:00 (Asia/Taipei).",
+    );
     expect(activation?.buttons).toBeUndefined();
     await new Executor(store, setup, runner).execute(w.id, run.id);
     expect((await store.read(w.id)).workflows).toHaveLength(1);
@@ -2082,8 +2083,8 @@ suite("PostgreSQL integration (isolated database)", () => {
       const { workflow } = activateWorkflow(current, "202", {
         ...spec(current),
         skillId: undefined,
-        name: "Weather report",
-        task: "Report Hangzhou weather",
+        name: "杭州天气每日早报（Widget 版）",
+        task: "报告杭州天气和空气质量",
         chatId: "202",
         topicId: 7,
         recurrence: {
@@ -2092,7 +2093,7 @@ suite("PostgreSQL integration (isolated database)", () => {
           minute: 0,
           timezone: "Asia/Taipei",
         },
-        format: "Plain text",
+        format: "天气卡片，附来源链接",
       });
       const queued = createRun(
         current,
@@ -2116,14 +2117,17 @@ suite("PostgreSQL integration (isolated database)", () => {
       });
       return { workflow, queued };
     });
-    const task =
-      "Change my daily weather report to a widget with AQI; keep 08:00 Asia/Taipei.";
+    const task = "改一下 以后回复不用加来源";
+    const changeSummary = "改好了，以后杭州天气早报就不附来源了。";
     const run = await store.change(w.id, (current) =>
       createRun(current, "202", task, "202", 7, "gpt-4.1-mini"),
     );
     let modelCalls = 0;
-    const runner = new PiRunner((model) => {
+    const runner = new PiRunner((model, context) => {
       modelCalls++;
+      expect(getCurrentSystemPrompt(context.messages)).toContain(
+        "changeSummary",
+      );
       const stream = new AssistantMessageEventStream();
       const message = {
         role: "assistant" as const,
@@ -2136,13 +2140,14 @@ suite("PostgreSQL integration (isolated database)", () => {
               requestQuote: task,
               workflowId: original.workflow.id,
               expectedVersion: 1,
-              name: "Weather report (Widget)",
-              task: "Report Hangzhou weather and AQI",
+              changeSummary,
+              name: original.workflow.spec.name,
+              task: original.workflow.spec.task,
               frequency: "daily",
               hour: 8,
               minute: 0,
               timezone: "Asia/Taipei",
-              format: "Widget with a short caption",
+              format: "天气卡片，不附来源链接",
               windowDays: 1,
             },
           },
@@ -2177,7 +2182,7 @@ suite("PostgreSQL integration (isolated database)", () => {
       owner: "202",
       version: 2,
       status: "active",
-      spec: { format: "Widget with a short caption" },
+      spec: { format: "天气卡片，不附来源链接" },
     });
     expect(saved.workflows[0]?.versions.map((v) => v.version)).toEqual([1, 2]);
     expect(saved.runs.find((r) => r.id === original.queued.id)?.status).toBe(
@@ -2186,14 +2191,22 @@ suite("PostgreSQL integration (isolated database)", () => {
     expect(
       saved.deliveries.find((d) => d.runId === original.queued.id)?.state,
     ).toBe("cancelled");
-    const confirmation = saved.deliveries.find((d) => d.runId === run.id);
-    expect(confirmation?.text).toContain("Schedule updated:");
-    expect(confirmation?.text).toContain("Replaces the previous version");
+    expect(saved.workflows[0]?.spec).not.toHaveProperty("changeSummary");
+    const confirmations = saved.deliveries.filter((d) => d.runId === run.id);
+    expect(confirmations).toHaveLength(1);
+    const confirmation = confirmations[0];
+    expect(confirmation?.text).toBe(changeSummary);
+    expect(
+      saved.runs.find((r) => r.id === run.id)?.workflowActivation?.text,
+    ).toBe(changeSummary);
     await new DeliveryWorker(store, setup).send(w.id, confirmation?.id ?? "");
     expect(calls.at(-1)).toMatchObject({
       method: "sendRichMessage",
       params: { chat_id: "202", message_thread_id: 7 },
     });
+    expect(JSON.stringify(calls.at(-1)?.params.rich_message)).toContain(
+      changeSummary,
+    );
     const due = new Date(saved.workflows[0]?.nextAt ?? "");
     tick(saved, "gpt-4.1-mini", due);
     tick(saved, "gpt-4.1-mini", due);
@@ -2246,7 +2259,9 @@ suite("PostgreSQL integration (isolated database)", () => {
     expect(saved.workflows[0]?.status).toBe("active");
     expect(saved.runs[0]?.status).toBe("succeeded");
     expect(saved.deliveries).toHaveLength(1);
-    expect(saved.deliveries[0]?.text).toContain("Schedule active: Reminder");
+    expect(saved.deliveries[0]?.text).toBe(
+      "I’ll send “Reminder” here every day at 08:00 (Asia/Taipei).",
+    );
     await store.change(w.id, (current) => {
       const resumed = current.runs[0];
       if (!resumed) throw Error("Missing run");

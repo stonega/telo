@@ -512,6 +512,7 @@ const url = process.env.TEST_DATABASE_URL;
         requestQuote: r.task,
         workflowId: workflow.id,
         expectedVersion: 1,
+        changeSummary: "Your recap will be a widget.",
         name: workflow.spec.name,
         task: workflow.spec.task,
         format: "Widget",
@@ -534,7 +535,7 @@ const url = process.env.TEST_DATABASE_URL;
       expect(saved.workflows[0]?.nextAt).toBeUndefined();
       expect(
         saved.runs.find((run) => run.id === r.id)?.workflowActivation?.text,
-      ).toContain("Schedule updated (paused)");
+      ).toBe("I’ve updated “Friday recap”. It’s still paused.");
       tick(saved, "gpt-4.1-mini", new Date(Date.now() + 86400000));
       expect(saved.occurrences).toHaveLength(0);
     });
@@ -675,8 +676,8 @@ const url = process.env.TEST_DATABASE_URL;
         expect(proposed.deliveries).toHaveLength(0);
         expect(proposed.workflows[0]?.spec.skillId).toBeUndefined();
         expect(proposed.workflows[0]?.spec).not.toHaveProperty("budgetUsd");
-        expect(proposed.runs[0]?.workflowActivation?.text).toContain(
-          "Budget: follows team settings",
+        expect(proposed.runs[0]?.workflowActivation?.text).toBe(
+          "I’ll send “Daily reminder” here every day at 09:00 (Asia/Taipei).",
         );
         await restart.change(w.id, (current) => {
           current.skills = [];

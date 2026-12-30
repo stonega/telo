@@ -20,12 +20,13 @@
 
 When the recurrence, local time and timezone are clear, the bot creates an active
 schedule immediately. No requester or administrator approval button is required.
-The confirmation shows the schedule, destination and next execution times. Missing
-essential details are clarified before creation.
+The bot confirms when it will post in the current conversation. Open the workflow
+in the panel to see upcoming execution times. The bot asks for missing essential
+details before creation.
 
 To change an existing schedule, describe the change in the same conversation,
 for example, “Change my daily weather report to include AQI; keep 08:00
-Asia/Taipei.” The bot updates your existing workflow and confirms the replacement.
+Asia/Taipei.” The bot updates your existing workflow and briefly confirms the change.
 It keeps one schedule, retains version history and cancels queued output from the
 old version. Editing a paused schedule keeps it paused. A stale version or a
 change to another owner's schedule, chat or Topic is rejected. Use the panel or
