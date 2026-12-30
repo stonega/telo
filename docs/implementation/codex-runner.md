@@ -440,12 +440,24 @@ volume are removed after implementation.
 After checks pass, a credential-free export container reads a size-limited patch.
 An interrupted export can be recreated because it only reads the work volume and
 has no network or credentials.
-The worker rechecks actor, repository, configuration and deployment permissions
-after minting a fresh repository-scoped publication token. A new container with a
-fresh volume applies the patch, rejects `.github/` changes, commits, pushes a unique
-task branch and creates a PR. It never runs repository scripts. There is no
-automatic merge. Publication has its own durable reservation and is never blindly
-retried after an uncertain response.
+The worker mints a fresh repository-scoped publication token. Before reserving
+a push, it verifies the authenticated GitHub App ID and current slug with
+`GET /app`, then looks up `GET /users/{slug}[bot]` with the installation token.
+The response must identify that exact bot account. Lookup failures stop publication.
+The worker rechecks actor, repository, configuration and deployment permissions.
+
+The authenticated runner publish request requires both the token and the bot's
+login and numeric user ID. Only the login and ID enter the publication job
+file. Codex, Antigravity and Review Bot fixes set both Git author and committer
+to the bot login with the email `{botUserId}+{slug}[bot]@users.noreply.github.com`,
+following [GitHub's bot identity example](https://github.com/actions/create-github-app-token#configure-git-cli-for-an-apps-bot-user).
+Update the worker, supervisor and job runtime together. Existing commits keep
+their original attribution.
+
+A new container with a fresh volume applies the patch, rejects `.github/` changes,
+commits, pushes a unique task branch and creates a PR. It never runs repository
+scripts. There is no automatic merge. Publication has its own durable reservation
+and is never blindly retried after an uncertain response.
 
 Custom provider spend is separate from Pi chat budgets. Device-code runs use
 the connected ChatGPT account's Codex entitlements. Defaults are four active tasks,

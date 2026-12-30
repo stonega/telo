@@ -29,6 +29,14 @@ export const localStart = z
   })
   .strict();
 export type LocalStart = z.infer<typeof localStart>;
+export const localPublish = z.strictObject({
+  token: z.string().min(1).max(8192),
+  bot: z.strictObject({
+    login: z.string().regex(/^[a-z0-9-]{1,100}\[bot\]$/),
+    id: z.number().int().positive().safe(),
+  }),
+});
+export type LocalPublish = z.infer<typeof localPublish>;
 export const localRecovery = z
   .object({
     recoveryId: z.uuid(),
@@ -168,6 +176,10 @@ export interface LocalRunner {
     taskId: string,
     transcriptOffset?: number,
   ): Promise<LocalStatus>;
-  publish(workspaceId: string, taskId: string, token: string): Promise<void>;
+  publish(
+    workspaceId: string,
+    taskId: string,
+    input: LocalPublish,
+  ): Promise<void>;
   cancel(workspaceId: string, taskId: string): Promise<void>;
 }

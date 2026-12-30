@@ -8,6 +8,7 @@ import type {
 } from "../../src/coding/development.ts";
 import { DevelopmentExecutor } from "../../src/coding/executor.ts";
 import type {
+  LocalPublish,
   LocalRunner,
   LocalStart,
   LocalStatus,
@@ -82,9 +83,12 @@ class Runner implements LocalRunner {
     if (!status) throw new Fault("coding_task_not_found", 404);
     return status;
   }
-  async publish(_w: string, id: string, token: string) {
+  async publish(_w: string, id: string, inputCredentials: LocalPublish) {
     this.pushes.push(id);
-    expect(token).toBe("ghs_fixture_installation_secret");
+    expect(inputCredentials).toEqual({
+      token: "ghs_fixture_installation_secret",
+      bot: { login: "telo-fixture[bot]", id: 500 },
+    });
     const input = this.starts.find((s) => s.taskId === id);
     if (!input?.development) throw Error("Missing development task");
     this.states.set(id, {

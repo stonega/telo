@@ -133,6 +133,9 @@ GitHub PR. The link itself does not merge; automatic PR creation does not author
 merging or deployment. See the [GitHub guide](github.md) for Telegram PR merge
 requests. Current development tasks cannot publish changes under `.github/`.
 
+New commits use the workspace's GitHub App bot as both author and committer.
+If Telo cannot verify the bot account, it stops before pushing changes.
+
 ## 查看完整任务记录
 
 点击 **View conversation** 打开只读 Telegram Mini App，查看留存需求、问题、Codex 消息和可展开活动。关闭页面不会停止任务；旧记录或中断的部分输出可能不完整。

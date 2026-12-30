@@ -217,6 +217,26 @@ for (const width of [1280, 390]) {
       path: test.info().outputPath("permission-recovery.png"),
     });
   });
+  test(`a failed bot identity check explains why Codex stopped at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { continuous } = await fixture(page);
+    continuous.state = "failed";
+    continuous.error = "github_app_bot_invalid";
+    await page.reload();
+    const row = page
+      .getByRole("row")
+      .filter({ hasText: continuous.payload.title });
+    await expect(row).toContainText("stopped before pushing changes");
+    await expect(row).toContainText("check the GitHub App connection");
+    await expect(row).not.toContainText("github_app_bot_invalid");
+    await expect(row.getByRole("button", { name: /Stop/ })).toHaveCount(0);
+    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+    await row.screenshot({
+      path: test.info().outputPath(`bot-identity-${width}.png`),
+    });
+  });
   test(`saved checkout failures explain the branch and recovery at ${width}px`, async ({
     page,
   }) => {

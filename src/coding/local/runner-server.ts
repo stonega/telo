@@ -6,7 +6,7 @@ import { Fault, requireThat } from "../../domain.ts";
 import { equal } from "../../setup/credentials.ts";
 import { taskMessage } from "../conversation.ts";
 import { runtimeSave } from "../runtime-config.ts";
-import { localRecovery, localStart } from "./protocol.ts";
+import { localPublish, localRecovery, localStart } from "./protocol.ts";
 import { runnerSettings } from "./settings.ts";
 import { RunnerSupervisor } from "./supervisor.ts";
 
@@ -286,14 +286,10 @@ export function runnerApp(
     ),
   );
   app.post("/tasks/:workspace/:task/publish", async (c) => {
-    const { token } = z
-      .object({ token: z.string().min(1).max(8192) })
-      .strict()
-      .parse(await c.req.json());
     await supervisor.publish(
       z.uuid().parse(c.req.param("workspace")),
       z.uuid().parse(c.req.param("task")),
-      token,
+      localPublish.parse(await c.req.json()),
     );
     return c.json({ ok: true });
   });

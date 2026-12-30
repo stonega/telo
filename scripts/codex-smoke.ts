@@ -59,6 +59,10 @@ const developmentIds = [
 const developmentKeys = developmentIds.map((id) => taskKey(workspaceId, id));
 const phases = ["prepare", "setup", "implement", "check", "export", "publish"];
 const token = "smoke-management-token-no-real-secrets";
+const publication = {
+  token: "fake-write-token",
+  bot: { id: 500, login: "smoke[bot]" },
+};
 try {
   const agyVersion = await engine([
     "run",
@@ -212,13 +216,17 @@ if(args.includes('clone')) {
  if(job.development?.pr) {
    writeFileSync('/task/repo/README.md','fixed\\n');
    git(['-C','/task/repo','add','--all']);
-   git(['-C','/task/repo','-c','user.name=Telo Codex','-c','user.email=codex@users.noreply.github.com','-c','commit.gpgSign=false','commit','-m','Implement maintainer-approved Telo task']);
+   git(['-C','/task/repo','-c','user.name=smoke[bot]','-c','user.email=500+smoke[bot]@users.noreply.github.com','-c','commit.gpgSign=false','commit','-m','Implement maintainer-approved Telo task']);
  }
 
 } else if(args.includes('ls-remote')) {
  const job=JSON.parse(readFileSync('/input/job.json','utf8'));
  process.stdout.write((job.payload.body==='Remote race fixture'?'0'.repeat(40):job.development.pr.headSha)+'\\trefs/heads/'+job.development.pr.branch+'\\n');
-} else if(args.includes('push')) { /* local publication fixture */ } else execFileSync('/usr/bin/git',args,{stdio:'inherit',env:{...process.env,GIT_AUTHOR_DATE:'2026-10-05T00:00:00Z',GIT_COMMITTER_DATE:'2026-10-05T00:00:00Z'}});
+} else if(args.includes('push')) {
+ const identity=execFileSync('/usr/bin/git',['log','-1','--format=%an <%ae>%n%cn <%ce>']).toString().trim();
+ const bot='smoke[bot] <500+smoke[bot]@users.noreply.github.com>';
+ if(identity!==bot+'\\n'+bot)throw Error('Wrong commit identity');
+} else execFileSync('/usr/bin/git',args,{stdio:'inherit',env:{...process.env,GIT_AUTHOR_DATE:'2026-10-05T00:00:00Z',GIT_COMMITTER_DATE:'2026-10-05T00:00:00Z'}});
 `,
   );
   await writeFile(
@@ -1019,9 +1027,10 @@ process.exit(16);
     afterDeployment.baseSha !== answered.baseSha
   )
     throw Error("Deployment lost a verified checkpoint or its usage");
-  await request(`/tasks/${workspaceId}/${developmentIds[1]}/publish`, {
-    token: "fake-write-token",
-  });
+  await request(
+    `/tasks/${workspaceId}/${developmentIds[1]}/publish`,
+    publication,
+  );
   const published = await waitFor(developmentIds[1], "succeeded");
   if (
     published.prUrl !== "https://github.com/example/smoke/pull/43" ||
@@ -1085,9 +1094,10 @@ process.exit(16);
     },
   });
   await waitFor(developmentIds[4], "ready");
-  await request(`/tasks/${workspaceId}/${developmentIds[4]}/publish`, {
-    token: "fake-write-token",
-  });
+  await request(
+    `/tasks/${workspaceId}/${developmentIds[4]}/publish`,
+    publication,
+  );
   const followup = await waitFor(developmentIds[4], "succeeded");
   if (
     followup.prUrl !== published.prUrl ||
@@ -1106,9 +1116,10 @@ process.exit(16);
     },
   });
   await waitFor(developmentIds[5], "ready");
-  await request(`/tasks/${workspaceId}/${developmentIds[5]}/publish`, {
-    token: "fake-write-token",
-  });
+  await request(
+    `/tasks/${workspaceId}/${developmentIds[5]}/publish`,
+    publication,
+  );
   for (let attempt = 0; attempt < 30; attempt++) {
     const raced = (await request(
       `/tasks/${workspaceId}/${developmentIds[5]}`,

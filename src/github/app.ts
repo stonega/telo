@@ -121,6 +121,32 @@ export class GitHubApp {
   get installUrl() {
     return `https://github.com/apps/${this.config.slug}/installations/new`;
   }
+  async commitBot(token: string) {
+    // An App can be renamed. Resolve its current slug with the same key that
+    // minted the installation token, then get the bot's distinct user ID.
+    const app = z
+      .object({
+        id: z.literal(this.config.id),
+        slug: z.string().regex(/^[a-z0-9-]{1,100}$/),
+      })
+      .safeParse(await this.request("https://api.github.com/app", this.jwt()));
+    requireThat(app.success, "github_app_bot_invalid", 502);
+    const login = `${app.data.slug}[bot]`;
+    const bot = z
+      .object({
+        type: z.literal("Bot"),
+        login: z.literal(login),
+        id: z.number().int().positive().safe(),
+      })
+      .safeParse(
+        await this.request(
+          `https://api.github.com/users/${encodeURIComponent(login)}`,
+          token,
+        ),
+      );
+    requireThat(bot.success, "github_app_bot_invalid", 502);
+    return { login, id: bot.data.id };
+  }
   private async request(
     url: string,
     token?: string,

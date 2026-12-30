@@ -33,7 +33,7 @@ import {
   verifyReferenceCheckouts,
 } from "./job-reference-sources.ts";
 import { prepareOpenCodeReview } from "./open-code-review.ts";
-import { localStart } from "./protocol.ts";
+import { localPublish, localStart } from "./protocol.ts";
 import { markPullRequestReady, publicationPushArgs } from "./publication.ts";
 import { ReviewSource } from "./review-source.ts";
 import { antigravitySettingsJson } from "./settings.ts";
@@ -42,6 +42,7 @@ const jobSchema = localStart
   .omit({ readToken: true, referenceToken: true, providerApiKey: true })
   .extend({
     executionId: z.uuid().optional(),
+    commitBot: localPublish.shape.bot.optional(),
     recoveryId: z.uuid().optional(),
     baseSha: z
       .string()
@@ -491,6 +492,8 @@ async function check(job: Job) {
 }
 async function publish(job: Job) {
   if (!job.baseSha) throw new Error("coding_base_invalid");
+  if (!job.commitBot) throw new Error("coding_job_invalid");
+  const { login, id } = job.commitBot;
   await clone(job);
   if ((await readFile(jobPath("/input/patch"), "utf8")).length)
     await git(["apply", "--index", jobPath("/input/patch")]);
@@ -518,9 +521,9 @@ async function publish(job: Job) {
   if (diff)
     await git([
       "-c",
-      `user.name=${isAntigravity ? "Telo Antigravity" : "Telo Codex"}`,
+      `user.name=${login}`,
       "-c",
-      `user.email=${isAntigravity ? "antigravity@users.noreply.github.com" : "codex@users.noreply.github.com"}`,
+      `user.email=${id}+${login}@users.noreply.github.com`,
       "-c",
       "commit.gpgSign=false",
       "commit",

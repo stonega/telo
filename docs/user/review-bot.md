@@ -100,6 +100,7 @@ Unavailable files are disclosed as coverage gaps rather than counted as reviewed
 ## Fix scope
 
 PRs within the same repository support updating the original branch after checks.
+Fix commits use the workspace's GitHub App bot as both author and committer.
 Fork PRs support reviews and answers. Explicit fix requests can start work without
 another development approval click; they do not authorize merging or deployment.
 

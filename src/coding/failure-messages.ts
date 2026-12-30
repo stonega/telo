@@ -88,6 +88,8 @@ const messages: Record<string, string> = {
     "Your task is paused because Codex needs sign-in. Ask the workspace operator to reconnect the account in Plugins → Codex → Configuration.",
   github_app_permissions_missing:
     "The GitHub App lacks permissions needed for this task. Ask the workspace operator to update its repository permissions in GitHub.",
+  github_app_bot_invalid:
+    "Telo could not verify the GitHub App's bot identity, so it stopped before pushing changes. Ask the workspace operator to check the GitHub App connection.",
   github_repository_not_connected:
     "This repository is not connected to the workspace. Ask the workspace operator to check its GitHub connection.",
   coding_maintainer_required:

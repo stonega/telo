@@ -792,6 +792,18 @@ export class ReviewExecutor {
       }
     });
   }
+  private async publishFix(w: Workspace, task: ReviewTask, lease: string) {
+    const app = await this.apps.get(w.operatorId, w.id);
+    requireThat(app, "github_app_not_configured", 409);
+    const { token } = await app.installationToken(
+      task.payload.installationId,
+      [task.payload.repositoryId],
+      "publish",
+    );
+    const bot = await app.commitBot(token);
+    if (!(await this.reserve(w.id, task, lease, "publishing"))) return;
+    await this.runner?.publish(w.id, task.attemptId, { token, bot });
+  }
   private async publish(workspaceId: string, task: ReviewTask, lease: string) {
     const github = await this.github(workspaceId, task, true);
     await this.sources(task, github);
@@ -803,19 +815,7 @@ export class ReviewExecutor {
     if (task.targetKind === "issue") {
       const issue = await github.issue(task.number);
       requireThat(issue.state === "open", "coding_issue_closed", 409);
-      if (task.mode === "fix") {
-        const app = await this.apps.get(w.operatorId, w.id);
-        requireThat(app, "github_app_not_configured", 409);
-        const token = await app.installationToken(
-          task.payload.installationId,
-          [task.payload.repositoryId],
-          "publish",
-        );
-        if (!(await this.reserve(workspaceId, task, lease, "publishing")))
-          return;
-        await this.runner?.publish(workspaceId, task.attemptId, token.token);
-        return;
-      }
+      if (task.mode === "fix") return this.publishFix(w, task, lease);
       const shouldClose =
         rule.issueAllowAutoClose && hasCloseDecision(task.result);
       const shouldAutoFix =
@@ -896,15 +896,7 @@ export class ReviewExecutor {
         "coding_pr_target_changed",
         409,
       );
-      const app = await this.apps.get(w.operatorId, w.id);
-      requireThat(app, "github_app_not_configured", 409);
-      const token = await app.installationToken(
-        task.payload.installationId,
-        [task.payload.repositoryId],
-        "publish",
-      );
-      if (!(await this.reserve(workspaceId, task, lease, "publishing"))) return;
-      await this.runner?.publish(workspaceId, task.attemptId, token.token);
+      await this.publishFix(w, task, lease);
     } else if (task.mode === "review") {
       const shouldClose = rule.allowAutoClose && hasCloseDecision(task.result);
       const cleanedTask: ReviewTask =

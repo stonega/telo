@@ -218,11 +218,10 @@ test("OpenSandbox executes isolated phases, survives restart and fences publicat
   expect(exported?.mounts.find((m) => m.target === "/task")?.readOnly).toBe(
     true,
   );
-  await supervisor.publish(
-    f.input.workspaceId,
-    f.input.taskId,
-    "private-publish-token",
-  );
+  await supervisor.publish(f.input.workspaceId, f.input.taskId, {
+    token: "private-publish-token",
+    bot: { login: "fixture[bot]", id: 500 },
+  });
   expect(
     (await supervisor.status(f.input.workspaceId, f.input.taskId)).state,
   ).toBe("succeeded");

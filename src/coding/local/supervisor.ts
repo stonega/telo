@@ -55,6 +55,7 @@ import { hostBootId, wasInterrupted } from "./interruption.ts";
 import { applyChannelEvent, closeMailbox, enqueueMessage } from "./mailbox.ts";
 import {
   type LocalEnvironmentControl,
+  type LocalPublish,
   type LocalRecovery,
   type LocalRunner,
   type LocalStart,
@@ -410,6 +411,7 @@ export class RunnerSupervisor
     r: Record,
     mode: TaskMode,
     env: { [key: string]: string } = {},
+    commitBot?: LocalPublish["bot"],
   ) {
     if (mode !== "export") {
       r.executionId = randomUUID();
@@ -471,6 +473,7 @@ export class RunnerSupervisor
         file,
         JSON.stringify({
           ...jobInput,
+          commitBot,
           ...(r.input.development
             ? {
                 development: {
@@ -1195,7 +1198,7 @@ export class RunnerSupervisor
     r.release = artifact.release;
     r.threadId = artifact.threadId ?? r.threadId;
   }
-  async publish(workspaceId: string, taskId: string, token: string) {
+  async publish(workspaceId: string, taskId: string, input: LocalPublish) {
     return this.serial(async () => {
       const r = this.get(workspaceId, taskId);
       requireThat(
@@ -1209,7 +1212,12 @@ export class RunnerSupervisor
       r.phase = "publish";
       await this.save(r);
       try {
-        await this.launch(r, "publish", { GITHUB_TOKEN: token });
+        await this.launch(
+          r,
+          "publish",
+          { GITHUB_TOKEN: input.token },
+          input.bot,
+        );
       } catch {
         r.state = "unknown";
         r.error = "coding_publication_unknown";

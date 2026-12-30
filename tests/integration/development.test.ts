@@ -17,6 +17,7 @@ import { DevelopmentExecutor } from "../../src/coding/executor.ts";
 import { codingExtension } from "../../src/coding/extension.ts";
 import type {
   LocalDeviceAuth,
+  LocalPublish,
   LocalRunner,
   LocalStart,
   LocalStatus,
@@ -1221,6 +1222,7 @@ const url = process.env.TEST_DATABASE_URL;
       ),
     );
     const starts: LocalStart[] = [],
+      publishedBots: LocalPublish["bot"][] = [],
       publications: string[] = [],
       cancels: string[] = [],
       erases: string[] = [];
@@ -1235,7 +1237,8 @@ const url = process.env.TEST_DATABASE_URL;
       async status() {
         return status;
       },
-      async publish(_w, id) {
+      async publish(_w, id, { bot }) {
+        publishedBots.push(bot);
         publications.push(id);
       },
       async cancel(_w, id) {
@@ -1370,6 +1373,7 @@ const url = process.env.TEST_DATABASE_URL;
       run,
       source,
       starts,
+      publishedBots,
       publications,
       cancels,
       erases,
@@ -3334,6 +3338,7 @@ const url = process.env.TEST_DATABASE_URL;
       ).state,
     ).toBe("publishing");
     expect(f.publications).toEqual([present(running.attemptId)]);
+    expect(f.publishedBots).toEqual([{ login: "telo-fixture[bot]", id: 500 }]);
     const done = await f.tick({
       state: "succeeded",
       prUrl: "https://github.com/example/workspace/pull/43",
@@ -3343,6 +3348,27 @@ const url = process.env.TEST_DATABASE_URL;
     expect(done.pr?.url).toBe("https://github.com/example/workspace/pull/43");
     await f.tick();
     expect(f.publications).toHaveLength(1);
+  });
+  test("a mismatched GitHub bot stops publication before reserving a push", async () => {
+    const f = await fixture();
+    await f.tick();
+    await f.tick({ state: "succeeded", result: result() });
+    await f.tick();
+    f.releaseTransport(async (url) =>
+      String(url).includes("/users/")
+        ? Response.json({ id: 501, type: "Bot", login: "another-app[bot]" })
+        : undefined,
+    );
+    const stopped = await f.tick({
+      state: "ready",
+      checkPassed: true,
+      result: result({ status: "completed" }),
+    });
+    expect(stopped).toMatchObject({
+      state: "failed",
+      error: "github_app_bot_invalid",
+    });
+    expect(f.publications).toHaveLength(0);
   });
   test("another repository's visibility refresh and permission sync preserve the attempt and publish once", async () => {
     const f = await fixture(original, "101", undefined, (w) => {

@@ -1,5 +1,28 @@
 # Implementation evidence
 
+## GitHub App commit attribution (2026-12-30)
+
+The shared publisher previously used an engine name as a GitHub noreply address.
+GitHub attributed commit `17f6c40` to an unrelated account even though the
+workspace App opened the PR. The [runner](codex-runner.md#lifecycle-and-recovery)
+now uses the verified App bot for both author and committer. This applies to new
+Antigravity and Codex commits, including Review Bot fixes. No history was rewritten.
+
+Local verification on the working tree based on `f6f383ad86e1ba7e556c696dff8bec18eb7d9ae3`
+used Bun 1.4.4, Node 22.22.3 and PostgreSQL 17. Both engines pushed to disposable
+local Git repositories through the publication entrypoint. Tests checked the
+resulting identities, App renames, mismatches, duplicate publication and token
+isolation. The suite passed 1,991 tests with nine opt-in Docker tests skipped.
+Lint (nine pre-existing warnings), typecheck, build, runtime contract and Code
+Truth smoke passed.
+
+For task status and failure messages, a fresh Chromium run on the clean baseline
+passed six selected cases from `antigravity`, `coding-stop` and `codex-device`.
+The same selection plus three new bot identity cases passed 9/9 after the build
+finished. At 1280px and 390px both task tables showed the reason and recovery
+without an active Stop action. No earlier results were reused. Other browser
+flows, exact-image runner checks, live GitHub writes and deployment remain unverified.
+
 ## Refresh saved model provider catalogs (2026-12-22)
 
 Model settings now offers a provider-specific Refresh models icon on each saved

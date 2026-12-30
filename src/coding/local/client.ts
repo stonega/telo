@@ -13,6 +13,7 @@ import {
   type LocalAntigravityAuth,
   type LocalDeviceAuth,
   type LocalEnvironmentControl,
+  type LocalPublish,
   type LocalRecovery,
   type LocalRunner,
   type LocalStart,
@@ -155,8 +156,8 @@ export class LocalRunnerClient
       ),
     );
   }
-  async publish(workspaceId: string, taskId: string, token: string) {
-    await this.request(`${this.path(workspaceId, taskId)}/publish`, { token });
+  async publish(workspaceId: string, taskId: string, input: LocalPublish) {
+    await this.request(`${this.path(workspaceId, taskId)}/publish`, input);
   }
   async resumeAuth(workspaceId: string, taskId: string) {
     await this.request(`${this.path(workspaceId, taskId)}/resume-auth`, {});

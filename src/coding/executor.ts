@@ -1781,6 +1781,10 @@ export class DevelopmentExecutor {
     const credentials = task.canPublish
       ? await this.token(task, "publish")
       : undefined;
+    const publication = credentials && {
+      token: credentials.token,
+      bot: await credentials.app.commitBot(credentials.token),
+    };
     await this.update(
       task,
       lease,
@@ -1825,14 +1829,10 @@ export class DevelopmentExecutor {
       await this.releaseCheckpoint(task, lease, task.attemptId);
       return;
     }
-    requireThat(credentials, "coding_publication_denied", 409);
+    requireThat(publication, "coding_publication_denied", 409);
     // This POST is never retried. A lost acknowledgement is reconciled by status only.
     try {
-      await this.runner.publish(
-        task.workspaceId,
-        task.attemptId,
-        credentials.token,
-      );
+      await this.runner.publish(task.workspaceId, task.attemptId, publication);
     } catch {
       /* Reservation survives: subsequent polls inspect the existing runner attempt. */
     }

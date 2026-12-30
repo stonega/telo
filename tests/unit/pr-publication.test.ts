@@ -10,6 +10,47 @@ import {
 import { GitHubApp } from "../../src/github/app.ts";
 import { githubFixtureConfig } from "../github-fixture.ts";
 
+test("commit identity follows the authenticated app after a rename and uses its bot user ID", async () => {
+  const requests: string[] = [];
+  const app = new GitHubApp(githubFixtureConfig, (async (url, init) => {
+    requests.push(String(url));
+    const authorization = new Headers(init?.headers).get("authorization");
+    if (String(url) === "https://api.github.com/app") {
+      expect(authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+      return Response.json({ id: githubFixtureConfig.id, slug: "renamed" });
+    }
+    expect(authorization).toBe("Bearer installation-token");
+    return Response.json({ id: 700, login: "renamed[bot]", type: "Bot" });
+  }) as typeof fetch);
+  expect(await app.commitBot("installation-token")).toEqual({
+    login: "renamed[bot]",
+    id: 700,
+  });
+  expect(requests).toEqual([
+    "https://api.github.com/app",
+    "https://api.github.com/users/renamed%5Bbot%5D",
+  ]);
+});
+
+test("commit identity rejects a different app, a personal account or an invalid bot ID", async () => {
+  const app = { id: githubFixtureConfig.id, slug: "fixture" };
+  const bot = { id: 700, login: "fixture[bot]", type: "Bot" };
+  for (const [profile, account] of [
+    [{ ...app, id: 999 }, bot],
+    [app, { ...bot, type: "User" }],
+    [app, { ...bot, id: 0 }],
+    [app, { ...bot, id: Number.MAX_SAFE_INTEGER + 1 }],
+  ]) {
+    const github = new GitHubApp(githubFixtureConfig, (async (url) =>
+      Response.json(
+        String(url).endsWith("/app") ? profile : account,
+      )) as typeof fetch);
+    await expect(github.commitBot("installation-token")).rejects.toThrow(
+      "github_app_bot_invalid",
+    );
+  }
+});
+
 test("publication refuses a concurrent maintainer rewind even when the patch is a fast-forward", async () => {
   const root = await mkdtemp(join(tmpdir(), "telo-publication-"));
   const remote = join(root, "remote.git"),

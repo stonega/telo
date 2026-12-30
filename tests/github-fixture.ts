@@ -61,6 +61,13 @@ export function githubTransport(
     }
     if (url === "https://api.github.com/user")
       return json({ id: 42, login: "fixture-user" });
+    if (url === "https://api.github.com/app")
+      return json({
+        id: githubFixtureConfig.id,
+        slug: githubFixtureConfig.slug,
+      });
+    if (url === "https://api.github.com/users/telo-fixture%5Bbot%5D")
+      return json({ type: "Bot", login: "telo-fixture[bot]", id: 500 });
     if (url.startsWith("https://api.github.com/user/installations?"))
       return json({
         installations: [

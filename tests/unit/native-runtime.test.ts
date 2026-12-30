@@ -190,7 +190,10 @@ test("native phases preserve supervisor idempotency, restart, verification, publ
   );
   expect(metadata).not.toContain("private-read");
   expect(metadata).not.toContain("private-provider");
-  await restarted.publish(f.input.workspaceId, f.input.taskId, "private-write");
+  await restarted.publish(f.input.workspaceId, f.input.taskId, {
+    token: "private-write",
+    bot: { login: "fixture[bot]", id: 500 },
+  });
   const result = await until(
     () => restarted.status(f.input.workspaceId, f.input.taskId),
     (s) => s.state === "succeeded",

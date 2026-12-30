@@ -266,12 +266,9 @@ test("Gemini API key configuration saves model, effort, and write-only key and p
   await expect(configCard).not.toContainText("AIza-test-secret");
 });
 
-test("Antigravity tasks table displays active tasks and supports stop confirmation", async ({
-  page,
-}) => {
-  const { data } = await fixture(page, { state: "connected" });
+function antigravityTask(): DevelopmentTask {
   const now = Date.now();
-  const task: DevelopmentTask = {
+  return {
     id: "2e8f2aab-3b09-4e8e-858e-75c20d832517",
     actor: "101",
     workspaceId,
@@ -316,6 +313,39 @@ test("Antigravity tasks table displays active tasks and supports stop confirmati
       changedAt: now,
     },
   };
+}
+
+test("Antigravity reports a failed bot identity check before a push", async ({
+  page,
+}) => {
+  const { data } = await fixture(page, { state: "connected" });
+  const task = antigravityTask();
+  task.state = "failed";
+  task.progress = undefined;
+  task.error = "github_app_bot_invalid";
+  data.tasks = [task];
+  await page.reload();
+  const row = page.getByRole("row").filter({ hasText: task.payload.title });
+  await expect(row).toContainText(
+    "could not verify the GitHub App's bot identity",
+  );
+  await expect(row).toContainText("stopped before pushing changes");
+  await expect(row).not.toContainText("github_app_bot_invalid");
+  await expect(row.getByRole("button", { name: /Stop/ })).toHaveCount(0);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", width);
+    await row.screenshot({
+      path: test.info().outputPath(`bot-identity-${width}.png`),
+    });
+  }
+});
+
+test("Antigravity tasks table displays active tasks and supports stop confirmation", async ({
+  page,
+}) => {
+  const { data } = await fixture(page, { state: "connected" });
+  const task = antigravityTask();
   data.tasks = [task];
 
   await page.reload();

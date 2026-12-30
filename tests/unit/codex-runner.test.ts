@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,6 +23,10 @@ import {
 } from "../../src/coding/local/supervisor.ts";
 
 const dirs: string[] = [];
+const publication = {
+  token: "publish-token",
+  bot: { login: "fixture[bot]", id: 500 },
+};
 afterEach(async () => {
   for (const dir of dirs.splice(0))
     await rm(dir, { recursive: true, force: true });
@@ -280,7 +285,7 @@ test("public snapshots make an anonymous analysis launch and the runner refuses 
     f.calls.filter((call) => call.args[0] === "create")[0]?.args.join(" "),
   ).not.toContain("GITHUB_TOKEN");
   await expect(
-    f.supervisor.publish(input.workspaceId, input.taskId, "forbidden"),
+    f.supervisor.publish(input.workspaceId, input.taskId, publication),
   ).rejects.toThrow("coding_public_read_only");
   await f.supervisor.status(input.workspaceId, input.taskId);
   await f.supervisor.status(input.workspaceId, input.taskId);
@@ -657,11 +662,7 @@ test("a publication container terminated by SIGTERM remains unknown and cannot b
   await f.supervisor.start(f.input);
   for (let n = 0; n < 4; n++)
     await f.supervisor.status(f.input.workspaceId, f.input.taskId);
-  await f.supervisor.publish(
-    f.input.workspaceId,
-    f.input.taskId,
-    "publication-secret",
-  );
+  await f.supervisor.publish(f.input.workspaceId, f.input.taskId, publication);
   const command = f.engine.command;
   f.engine.command = async (args, env) =>
     args[0] === "inspect"
@@ -1047,7 +1048,7 @@ test("checkout failures survive restart without starting Codex or exposing unrec
         .map((call) => call.args.at(-1)),
     ).toEqual(["prepare"]);
     await expect(
-      f.supervisor.publish(f.input.workspaceId, f.input.taskId, "write-token"),
+      f.supervisor.publish(f.input.workspaceId, f.input.taskId, publication),
     ).rejects.toThrow("coding_task_not_ready");
   }
 });
@@ -1081,7 +1082,7 @@ test("OCR preparation failure stops before model credentials or publication are 
     ),
   ).toBe(true);
   await expect(
-    f.supervisor.publish(f.input.workspaceId, f.input.taskId, "write-token"),
+    f.supervisor.publish(f.input.workspaceId, f.input.taskId, publication),
   ).rejects.toThrow("coding_task_not_ready");
 });
 
@@ -1496,16 +1497,38 @@ test("checks precede publication; publication uses a fresh volume and only its s
       "CODEX_TASK_CHANNEL_TOKEN",
     ].sort(),
   );
-  await f.supervisor.publish(
-    f.input.workspaceId,
-    f.input.taskId,
-    "publish-token",
+  const app = runnerApp(f.supervisor);
+  const client = new LocalRunnerClient(
+    "http://runner",
+    f.settings.CODEX_RUNNER_TOKEN,
+    (async (input, init) =>
+      app.request(new Request(String(input), init))) as typeof fetch,
   );
-  await f.supervisor.publish(
-    f.input.workspaceId,
-    f.input.taskId,
-    "publish-token",
+  expect(f.jobInputs.join("\n")).not.toContain("commitBot");
+  for (const invalid of [
+    { token: publication.token },
+    { ...publication, bot: { id: 500, login: "AntiGravity" } },
+    { ...publication, bot: { ...publication.bot, email: "other@example.org" } },
+  ]) {
+    const response = await app.request(
+      `/tasks/${f.input.workspaceId}/${f.input.taskId}/publish`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${f.settings.CODEX_RUNNER_TOKEN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(invalid),
+      },
+    );
+    expect(response.ok).toBe(false);
+  }
+  await client.publish(f.input.workspaceId, f.input.taskId, publication);
+  await client.publish(f.input.workspaceId, f.input.taskId, publication);
+  expect(JSON.parse(f.jobInputs.at(-1) ?? "{}").commitBot).toEqual(
+    publication.bot,
   );
+  expect(f.jobInputs.join("\n")).not.toContain(publication.token);
   const publishers = f.calls.filter(
     (c) => c.args[0] === "create" && c.args.at(-1) === "publish",
   );
@@ -1518,6 +1541,93 @@ test("checks precede publication; publication uses a fresh volume and only its s
     (await f.supervisor.status(f.input.workspaceId, f.input.taskId)).prUrl,
   ).toBe("https://github.com/example/repo/pull/43");
 });
+for (const engine of ["antigravity", "codex"] as const)
+  test(`${engine} commits and pushes as the workspace GitHub App bot`, async () => {
+    const f = await fixture();
+    f.input.payload.engine = engine;
+    if (engine === "antigravity") {
+      f.input.payload.authMode = "gemini_api_key";
+      f.input.providerApiKey = "fixture-key";
+    }
+    await f.supervisor.start(f.input);
+    for (let n = 0; n < 4; n++)
+      await f.supervisor.status(f.input.workspaceId, f.input.taskId);
+    await f.supervisor.publish(
+      f.input.workspaceId,
+      f.input.taskId,
+      publication,
+    );
+    const job = JSON.parse(f.jobInputs.at(-1) ?? "{}");
+
+    // Run the real publish entrypoint. Git can only reach this local repository.
+    const root = await mkdtemp(join(tmpdir(), "telo-commit-"));
+    dirs.push(root);
+    const origin = join(root, "origin");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      }).trim();
+    git("init", "-b", "develop", origin);
+    git(
+      "-C",
+      origin,
+      "-c",
+      "user.name=Seed",
+      "-c",
+      "user.email=seed@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "Seed",
+    );
+    job.baseSha = git("-C", origin, "rev-parse", "HEAD");
+    await writeFile(join(root, "job.json"), JSON.stringify(job));
+    await writeFile(
+      join(root, "patch"),
+      "diff --git a/a b/a\nnew file mode 100644\n--- /dev/null\n+++ b/a\n@@ -0,0 +1 @@\n+fixed\n",
+    );
+    await writeFile(
+      join(root, "conversation.json"),
+      JSON.stringify({ result: { title: "Fix", body: "Checked" } }),
+    );
+    await writeFile(
+      join(root, "git"),
+      `#!/bin/sh
+export GIT_ALLOW_PROTOCOL=file
+exec "${Bun.which("git")}" -c "url.$(dirname "$0")/origin.insteadOf=https://github.com/example/repo.git" "$@"
+`,
+      { mode: 0o700 },
+    );
+    const mock = join(root, "github.js");
+    await writeFile(
+      mock,
+      "globalThis.fetch = async () => Response.json({number: 1, draft: false}, {status: 201});",
+    );
+    execFileSync(
+      process.execPath,
+      ["--preload", mock, "src/coding/local/job.ts", "publish"],
+      {
+        env: {
+          PATH: `${root}:${process.env.PATH}`,
+          TELO_INPUT_ROOT: root,
+          TELO_TASK_ROOT: root,
+          GITHUB_TOKEN: publication.token,
+        },
+      },
+    );
+    const branch = `${engine}/telo-${f.input.development.taskId}`;
+    const identity = "fixture[bot] <500+fixture[bot]@users.noreply.github.com>";
+    expect(
+      git("-C", origin, "log", "-1", "--format=%an <%ae>%n%cn <%ce>", branch),
+    ).toBe(`${identity}\n${identity}`);
+  });
+
 test("an interrupted patch export retries without rerunning implementation", async () => {
   const f = await fixture();
   await f.supervisor.start(f.input);
@@ -1566,7 +1676,7 @@ test("failed checks repair without publication and cancellation cannot restart a
     threadId: "thread-123",
   });
   await expect(
-    f.supervisor.publish(f.input.workspaceId, f.input.taskId, "token"),
+    f.supervisor.publish(f.input.workspaceId, f.input.taskId, publication),
   ).rejects.toThrow("coding_task_not_ready");
   const g = await fixture();
   await g.supervisor.start(g.input);
@@ -2555,11 +2665,7 @@ test("work tasks mount a persistent per-repository /env volume across setup, imp
   await f.supervisor.start(f.input);
   for (let i = 0; i < 6; i++)
     await f.supervisor.status(f.input.workspaceId, f.input.taskId);
-  await f.supervisor.publish(
-    f.input.workspaceId,
-    f.input.taskId,
-    "publish-write-token",
-  );
+  await f.supervisor.publish(f.input.workspaceId, f.input.taskId, publication);
   await f.supervisor.status(f.input.workspaceId, f.input.taskId);
 
   const creates = f.calls.filter((c) => c.args[0] === "create");

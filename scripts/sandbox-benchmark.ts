@@ -205,11 +205,10 @@ export async function benchmark() {
               );
               if (status.state === "ready" && !published) {
                 published = true;
-                await supervisor.publish(
-                  input.workspaceId,
-                  input.taskId,
-                  "benchmark-placeholder",
-                );
+                await supervisor.publish(input.workspaceId, input.taskId, {
+                  token: "benchmark-placeholder",
+                  bot: { id: 500, login: "benchmark[bot]" },
+                });
               }
               if (status.state === "succeeded") {
                 const { taskKey } = await import(
