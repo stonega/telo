@@ -23,10 +23,24 @@ function logPage(offset = 0) {
   };
 }
 
-async function fixture(page: Page, logs: (route: Route) => Promise<void>) {
+async function fixture(
+  page: Page,
+  logs: (route: Route) => Promise<void>,
+  freezeClock = false,
+) {
+  if (freezeClock)
+    await page.clock.install({ time: new Date("2026-10-10T12:00:00Z") });
+  let paused: Promise<void> | undefined;
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === endpoint) {
+      if (freezeClock) {
+        // Let the lazy Logs route mount before freezing its refresh timer.
+        paused ??= page
+          .evaluate(() => Date.now())
+          .then((now) => page.clock.pauseAt(new Date(now + 1000)));
+        await paused;
+      }
       await logs(route);
       return;
     }
@@ -220,12 +234,14 @@ for (const width of [1280, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.clock.install({ time: new Date("2026-10-10T12:00:00Z") });
-    await page.clock.pauseAt(new Date("2026-10-10T12:00:01Z"));
     const held: Route[] = [];
-    await fixture(page, async (route) => {
-      held.push(route);
-    });
+    await fixture(
+      page,
+      async (route) => {
+        held.push(route);
+      },
+      true,
+    );
     await page.goto("/admin/logs");
     const pager = page.getByRole("navigation", { name: "Pagination" });
     const card = page.getByRole("region", {
@@ -396,14 +412,16 @@ for (const width of [1280, 390]) {
 test("log pagination pauses automatic updates on older pages and resumes on the latest page", async ({
   page,
 }) => {
-  await page.clock.install({ time: new Date("2026-10-10T12:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-10-10T12:00:01Z"));
   const cursors: (string | null)[] = [];
-  await fixture(page, async (route) => {
-    const before = new URL(route.request().url()).searchParams.get("before");
-    cursors.push(before);
-    await route.fulfill({ json: logPage(before ? 50 : 0) });
-  });
+  await fixture(
+    page,
+    async (route) => {
+      const before = new URL(route.request().url()).searchParams.get("before");
+      cursors.push(before);
+      await route.fulfill({ json: logPage(before ? 50 : 0) });
+    },
+    true,
+  );
   await page.goto("/admin/logs");
   const pager = page.getByRole("navigation", { name: "Pagination" });
   await expect(pager).toContainText("1–50");
@@ -426,14 +444,16 @@ test("log pagination pauses automatic updates on older pages and resumes on the 
 test("log refresh intervals replace timers, Off stops polling and Refresh now retains the current page", async ({
   page,
 }) => {
-  await page.clock.install({ time: new Date("2026-10-10T12:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-10-10T12:00:01Z"));
   const cursors: (string | null)[] = [];
-  await fixture(page, async (route) => {
-    const before = new URL(route.request().url()).searchParams.get("before");
-    cursors.push(before);
-    await route.fulfill({ json: logPage(before ? 50 : 0) });
-  });
+  await fixture(
+    page,
+    async (route) => {
+      const before = new URL(route.request().url()).searchParams.get("before");
+      cursors.push(before);
+      await route.fulfill({ json: logPage(before ? 50 : 0) });
+    },
+    true,
+  );
   await page.goto("/admin/logs");
   const pager = page.getByRole("navigation", { name: "Pagination" });
   await expect(pager).toContainText("1–50");

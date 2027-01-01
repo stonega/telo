@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Modal } from "../../web/modal.tsx";
 import { PluginToggle } from "../../web/plugin-detail.tsx";
 import { RecordForm } from "../../web/record-form.tsx";
+import { SwitchRow } from "../../web/switch-row.tsx";
 
 function Fixture() {
   const [editing, setEditing] = useState(false);
@@ -56,17 +57,11 @@ function Fixture() {
           disabled={false}
           onChange={setEnabled}
         />
-        <label className="member-toggle-row">
-          <span>Active membership</span>
-          <input
-            className="member-toggle-input"
-            type="checkbox"
-            role="switch"
-            checked={member}
-            aria-checked={member}
-            onChange={(event) => setMember(event.target.checked)}
-          />
-        </label>
+        <SwitchRow
+          label="Active membership"
+          checked={member}
+          onChange={setMember}
+        />
       </section>
       {editing && (
         <Modal title="Edit configuration" onClose={() => setEditing(false)}>
