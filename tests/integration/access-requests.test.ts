@@ -507,6 +507,50 @@ const url = process.env.TEST_DATABASE_URL;
     ).toBe(200);
     expect(eligible(await store.read(w.id), "404")).toBe(false);
   });
+  test("an unused invite predating deactivation only offers manual approval in the intended workspace", async () => {
+    const bot = required((await store.deployment()).bot);
+    const before = new Date(Date.now() - 23 * 3600_000);
+    const url = required(setup.accessLinks.view(w, bot, before).requestUrl);
+    const start = required(new URL(url).searchParams.get("start"));
+    const disable = await api(`${w.id}/members`, "POST", {
+      id: "202",
+      role: "member",
+      active: false,
+      version: w.memberVersion,
+    });
+    expect(disable.status).toBe(200);
+    const update = message(202, `/start ${start}`);
+    await ingress.accept(update);
+    expect(await ingress.accept(update)).toEqual({ duplicate: true });
+    await deliverAccessHelp(store, setup);
+    expect(
+      calls.find((c) => c.method === "sendMessage")?.params.reply_markup,
+    ).toEqual({
+      inline_keyboard: [
+        [{ text: "Request access", callback_data: `request_access:${w.id}` }],
+      ],
+    });
+    await ingress.accept(callback(202));
+    await ingress.accept(message(202, `/start ${await invite()}`));
+    await ingress.accept(message(202, "hello"));
+    const denied = await store.read(w.id);
+    expect(eligible(denied, "202")).toBe(false);
+    expect(denied.memberVersion).toBe(w.memberVersion + 1);
+    expect(denied.runs).toHaveLength(0);
+    expect(denied.accessLinkClaims ?? []).toHaveLength(0);
+    const request = required(denied.accessRequests?.[0]);
+    expect(request.status).toBe("pending");
+    expect(
+      (
+        await api(`${w.id}/access-requests/${request.id}/decision`, "POST", {
+          decision: "approved",
+          version: denied.memberVersion,
+        })
+      ).status,
+    ).toBe(200);
+    await ingress.accept(message(202, "hello"));
+    expect((await store.read(w.id)).runs).toHaveLength(1);
+  });
   test("admin, CSRF, tenant, stale-version and rejection boundaries", async () => {
     await ingress.accept(callback());
     const current = await store.read(w.id);

@@ -90,7 +90,6 @@ function actionDestination(
     "github_pr_maintainer_required",
     403,
   );
-  authorizeRepository(w, actor, input.repositoryId, true);
   requireThat(w.github?.installationId, "github_repository_not_connected", 409);
   requireThat(w.github.revision === input.revision, "version_conflict", 409);
   const repo = w.github.repositories.find((r) => r.id === input.repositoryId);
@@ -99,6 +98,7 @@ function actionDestination(
     "github_repository_not_connected",
     409,
   );
+  authorizeRepository(w, actor, input.repositoryId, true);
   requireThat(
     input.action === "merge" || !input.mergeMethod,
     "github_pr_invalid_action",

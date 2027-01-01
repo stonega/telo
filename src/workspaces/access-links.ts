@@ -81,12 +81,10 @@ export class AccessLinks {
     // Replays acknowledge current access without restoring a revoked membership.
     if (claimed) return claimed.actor === profile.id && eligible(w, profile.id);
     const member = w.members.find((m) => m.id === profile.id);
-    if (member?.role === "owner" && !member.active) return false;
-    if (!eligible(w, profile.id)) {
-      if (member) {
-        member.active = true;
-        member.role = "member";
-      } else w.members.push({ id: profile.id, role: "member", active: true });
+    // A transferable invite cannot override an explicit membership revocation.
+    if (member && !member.active) return false;
+    if (!member) {
+      w.members.push({ id: profile.id, role: "member", active: true });
       w.memberVersion++;
       audit(w, profile.id, "member.updated", profile.id, w.memberVersion, now);
     }

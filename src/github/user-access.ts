@@ -38,8 +38,8 @@ export function githubAccessUnconfirmed(access: GitHubUserAccess) {
       Date.parse(access.syncedAt) <= Date.now() - 10 * 60000)
   );
 }
-// Existing unlinked members retain the operator-managed policy. Linking adds
-// an upstream boundary; disconnecting cannot remove that boundary.
+// Only explicitly public repositories have a fallback for never-linked members.
+// A disconnected identity still has a snapshot and cannot regain this fallback.
 // `allowUnconfirmed` is only for deciding whether durable configuration (such
 // as a schedule) must be revoked; reads and actions always require fresh access.
 export function repositoryAccess(
@@ -49,8 +49,12 @@ export function repositoryAccess(
   write = false,
   allowUnconfirmed = false,
 ) {
-  const access = w.members.find((m) => m.id === actor)?.github;
-  if (!access) return true;
+  const member = w.members.find((m) => m.id === actor && m.active);
+  if (!member || w.deletion || !w.github?.installationId) return false;
+  const repository = w.github.repositories.find((r) => r.id === repositoryId);
+  if (!repository) return false;
+  const access = member.github;
+  if (!access) return repository.private === false;
   const repo = access.repositories.find((r) => r.id === repositoryId);
   const fresh =
     access.status === "connected" &&

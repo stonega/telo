@@ -56,8 +56,8 @@ export function issueApproval(
   input: IssueInput,
   id = randomUUID(),
 ): Approval {
-  authorizeRepository(w, actor, input.repositoryId);
   const payload = issueDestination(w, issueInput.parse(input));
+  authorizeRepository(w, actor, payload.repositoryId);
   const prior = w.approvals.find((a) => a.id === id);
   if (prior) {
     requireThat(

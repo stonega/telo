@@ -56,6 +56,12 @@ separate verified evidence. These queries also work in repository schedules.
 
 GitHub 连接本身支持元数据、PR 改动及审查记录查询，不要求启动 Code Truth。理解仓库中更广泛的源码，使用 [Code Truth](code-truth.md)。分页、缺失补丁或截断会限制结论，可以要求继续查询并说明覆盖范围。
 
+For private repositories, link your GitHub account and keep its read permission
+current, even if you own or administer the workspace. Without a prior link,
+only explicitly public repositories are available through the workspace connection.
+If you lose access, Telo also checks earlier answers before using them in a
+follow-up or delivering a queued reply.
+
 Use private chat for a private repository, or ask a workspace administrator
 to [bind it to a group](groups.md#bind-a-repository-for-feedback) whose entire
 audience can see its contents. Group reads require current access through

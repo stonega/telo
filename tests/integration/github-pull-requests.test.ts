@@ -15,7 +15,7 @@ import { invalidateGitHubWork } from "../../src/github/user-access.ts";
 import { sweep } from "../../src/privacy/service.ts";
 import { decide } from "../../src/workflows/service.ts";
 import { createRun } from "../../src/workspaces/service.ts";
-import { workspace } from "../fixtures.ts";
+import { grantGitHubAccess, workspace } from "../fixtures.ts";
 import { githubFixtureConfig, githubTransport } from "../github-fixture.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -61,6 +61,7 @@ const url = process.env.TEST_DATABASE_URL;
         { id: 7001, full_name: "example/workspace", private: privateRepo },
       ],
     };
+    if (privateRepo) grantGitHubAccess(w, ["101"]);
     const run = createRun(w, actor, "Merge PR 233", chatId, 3, "gpt-4.1-mini");
     run.status = "running";
     run.fence = 1;
@@ -496,6 +497,10 @@ const url = process.env.TEST_DATABASE_URL;
   test("ordinary members, linked read-only actors, other repositories, private groups and schedules cannot propose", async () => {
     const member = await fixture("202");
     const p = provider();
+    const unlinkedAdmin = await fixture("303");
+    await expect(proposal(unlinkedAdmin, p)).rejects.toThrow(
+      "github_user_access_denied",
+    );
     await expect(proposal(member, p)).rejects.toThrow(
       "github_pr_maintainer_required",
     );
@@ -678,7 +683,8 @@ const url = process.env.TEST_DATABASE_URL;
         w.settings.paused = true;
       },
     ]) {
-      const f = await fixture();
+      // An unlinked administrator's public-repository authority depends on role.
+      const f = await fixture("101", "101", false);
       const p = provider();
       const id = await proposal(f, p);
       await approve(f, id);

@@ -12,7 +12,8 @@ Cookie: {{cookie}}
 
 ### Pending requests, membership version, and a signed single-account invite
 # The panel exposes this invite through Groups & Members → Members → New.
-# requestUrl grants regular membership automatically to the first Telegram account.
+# The first eligible Telegram account claims the link. Disabled accounts cannot
+# claim it or reactivate themselves. Use the approval or member edit below.
 # Share the returned URL; do not construct a link from the workspace ID.
 # UI fetches a new link every 10 seconds and shows a countdown.
 # Copied tokens expire after 24 hours (expiresAt); refreshAt marks the next display update.

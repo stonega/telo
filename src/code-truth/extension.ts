@@ -62,6 +62,7 @@ export async function codeTruthExtension(
             let result: Awaited<ReturnType<Client["callTool"]>>;
             try {
               activeSignal.throwIfAborted();
+              await input.guard();
               const scope = resolveScope
                 ? await resolveScope(input.actor, input.runId)
                 : { client, targets };
@@ -117,6 +118,7 @@ export async function codeTruthExtension(
                   );
                 },
               );
+              await input.guard();
             } catch (error) {
               try {
                 reportFailure?.(input.runId, error);

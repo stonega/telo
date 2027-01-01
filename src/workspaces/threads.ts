@@ -12,13 +12,18 @@ import {
   type Source,
   type Workspace,
 } from "../domain.ts";
+import { createRepositoryReadChecker } from "../github/metadata-policy.ts";
 import { googleReadAllowed } from "../google/policy.ts";
 import { attachMemoryContext, memoryDependencies } from "../memory/state.ts";
 import { obsidianReadAllowed } from "../obsidian/policy.ts";
 import { searchConsoleReadAllowed } from "../search-console/policy.ts";
 import { validMemory } from "./conversation-memory.ts";
 
-export function createRetentionChecker(w: Workspace, now = Date.now()) {
+export function createRetentionChecker(
+  w: Workspace,
+  now = Date.now(),
+  actor?: string,
+) {
   const retentionCutoff = now - w.settings.retentionDays * 86400000;
   const runsById = new Map<string, Run>();
   let hasBrowserRead = false;
@@ -39,11 +44,13 @@ export function createRetentionChecker(w: Workspace, now = Date.now()) {
     if (!hasSearchConsoleRead && r.searchConsoleRead)
       hasSearchConsoleRead = true;
   }
+  const repositoryAllowed = createRepositoryReadChecker(w, actor, runsById);
   const originAllowed = new Map<string, boolean>();
   const checkOrigin = (origin: Run): boolean => {
     const cached = originAllowed.get(origin.id);
     if (cached !== undefined) return cached;
     const ok =
+      repositoryAllowed(origin) &&
       (!hasBrowserRead || browserReadAllowed(w, origin)) &&
       (!hasCloudflareRead || cloudflareReadAllowed(w, origin)) &&
       (!hasObsidianRead || obsidianReadAllowed(w, origin)) &&
@@ -68,27 +75,19 @@ export function createRetentionChecker(w: Workspace, now = Date.now()) {
       return false;
     if (source.role === "assistant" && source.runId) {
       const origin = runsById.get(source.runId);
-      if (origin && !checkOrigin(origin)) return false;
+      if (!origin || !checkOrigin(origin)) return false;
     }
     return true;
   };
 }
 
 export function retainedSource(w: Workspace, source: Source, now = Date.now()) {
-  const origin =
-    source.role === "assistant" && source.runId
-      ? w.runs.find((r) => r.id === source.runId)
-      : undefined;
+  if (source.role === "assistant" && source.runId)
+    return createRetentionChecker(w, now)(source);
   return (
     (!source.browserRead ||
       (source.chatId === source.browserRead.owner &&
         browserStampAllowed(w, source.browserRead))) &&
-    (!origin ||
-      (browserReadAllowed(w, origin) &&
-        cloudflareReadAllowed(w, origin) &&
-        obsidianReadAllowed(w, origin) &&
-        googleReadAllowed(w, origin) &&
-        searchConsoleReadAllowed(w, origin))) &&
     Date.parse(source.expiresAt) > now &&
     Date.parse(source.retentionOriginAt ?? source.at) >
       now - w.settings.retentionDays * 86400000
@@ -214,7 +213,7 @@ export function threadSources(w: Workspace, run: Run, now = Date.now()) {
   const pendingSourceIds = run.pendingInputs?.length
     ? new Set(run.pendingInputs.map((input) => input.sourceId))
     : undefined;
-  const isRetained = createRetentionChecker(w, now);
+  const isRetained = createRetentionChecker(w, now, run.actor);
   return w.messages
     .filter(
       (m) =>

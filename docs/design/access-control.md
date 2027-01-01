@@ -177,11 +177,11 @@ The Add member dialog displays a signed invite, refreshed automatically every
 10 seconds with an animated circular countdown after the Access link label. Timing and
 refresh status remain available to screen readers and on hover, with static
 updates for reduced motion. In private Telegram, sending its `/start` command
-immediately enrolls/reactivates regular membership for the actual sender, without
-an approval step. Each token binds atomically to the first account that uses it;
-another account cannot claim it. Active members also consume a token, preserving
-their role. Inactive administrators rejoin as regular members; revoked owners
-still require operator recovery. Bots, anonymous senders, mismatched private
+immediately enrolls a new sender as a regular member. Each token binds atomically
+to the first eligible account that uses it. Active members also consume a token
+and keep their role. Disabled members cannot claim a token, including one issued
+before deactivation. They can request manual review for the intended workspace.
+Revoked owners require operator recovery. Bots, anonymous senders, mismatched private
 chats, edited messages and group redemption cannot enroll members.
 
 Copied invites remain valid for 24 hours, independently of the display countdown.
@@ -189,9 +189,9 @@ The signature binds the workspace, Telegram bot identity and issue time; tampere
 future-dated and expired tokens are rejected. Only hashed account claims are
 persisted, in the same locked transaction as inbox deduplication, membership,
 audit and default private selection. Concurrent claims enroll at most one account.
-Replays do not change membership revisions or restore revoked membership. A fresh
-invite can reactivate regular membership. Prior pending requests are resolved
-automatically. Redemption creates no model/tool work and grants no panel/admin
+Replays do not change membership revisions or restore revoked membership.
+Successful redemption resolves prior pending requests automatically.
+Redemption creates no model/tool work and grants no panel/admin
 account or additional repository permissions. It works before bot activation.
 Expired claim records are pruned; workspace purge clears all claims.
 
@@ -250,8 +250,13 @@ in a read-only modal. Pending and unlinked accounts use the same View action.
 The OAuth callback alone grants nothing. Repository grants intersect GitHub user
 access with the operator-selected installation repositories. Membership, roles,
 coding-maintainer grants and write approvals remain independent application checks.
-Unlinked users retain operator-managed repository permissions; linked users must
-satisfy the upstream check, including after disconnect. Snapshots expire after ten
+Members who have never linked GitHub can use the workspace policy only for
+explicitly public repositories selected in the installation. Unknown visibility
+denies that fallback. Private reads require current personal access even for
+owners and admins. Linked users must satisfy the upstream check after disconnect
+as well. Follow-ups, quoted replies and handoffs recheck repository permissions
+before reuse and delivery. Private history stays within the same bot.
+Snapshots expire after ten
 minutes and refresh about every five minutes or via `/github sync`. Failed syncs
 deny linked repository access. Temporary API failures hold coding task progression
 for automatic retry; confirmed permission loss invalidates pending work. Completed

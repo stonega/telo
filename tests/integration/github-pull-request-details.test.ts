@@ -328,6 +328,18 @@ const review = {
     expect(p.requests).toHaveLength(0);
   });
 
+  test("private PR patches require a personal GitHub grant even for owners and admins", async () => {
+    for (const actor of ["202", "303", "101"]) {
+      const w = teamWorkspace();
+      const member = fixtureValue(w.members.find((m) => m.id === actor));
+      delete member.github;
+      const f = await seed(w, requestRun(w, actor));
+      const p = provider();
+      await expect(read(p, f)).rejects.toThrow("github_metadata_scope_denied");
+      expect(p.requests).toHaveLength(0);
+    }
+  });
+
   test("tenant, membership, upstream read and private-group boundaries deny before external reads", async () => {
     for (const variant of [
       "tenant",

@@ -13,6 +13,7 @@ import { cloudflareExtension } from "../cloudflare/extension.ts";
 import type { CloudflareService } from "../cloudflare/service.ts";
 import type { CodeTruthClient } from "../code-truth/client.ts";
 import {
+  type CodeTarget,
   type CodeTruthPage,
   codeRepositorySchema,
   codeTruthSaveSchema,
@@ -34,11 +35,11 @@ import {
 import type { GitHubApp } from "../github/app.ts";
 import { githubExtension } from "../github/extension.ts";
 import { GitHubMetadata } from "../github/metadata.ts";
+import { recordRepositoryRead } from "../github/metadata-policy.ts";
 import { GitHubPullRequests } from "../github/pull-requests.ts";
 import { GitHubApps } from "../github/registry.ts";
 import { GitHubRepositories } from "../github/repositories.ts";
 import { selectableRepositories } from "../github/repository-context.ts";
-import { repositoryAccess } from "../github/user-access.ts";
 import {
   type GoogleRegistration,
   googleDefinitions,
@@ -61,7 +62,7 @@ import {
 } from "../plugins/package-service.ts";
 import { searchConsoleTool } from "../search-console/config.ts";
 import type { SearchConsoleService } from "../search-console/service.ts";
-import { audit } from "../workspaces/policy.ts";
+import { audit, runAllowed } from "../workspaces/policy.ts";
 import { ExtensionCatalog } from "./extensions.ts";
 import {
   type PluginPage,
@@ -70,6 +71,13 @@ import {
 } from "./plugin-config.ts";
 import { PiRunner } from "./runtime.ts";
 import { RESEARCH_SUBAGENT_TOOL } from "./subagent.ts";
+
+function targetName(target: { repositoryUrl: string }) {
+  return new URL(target.repositoryUrl).pathname
+    .slice(1)
+    .replace(/\.git$/i, "")
+    .toLowerCase();
+}
 
 function authorizePlugins(admin: Admin, workspace: Workspace) {
   operator(admin);
@@ -407,6 +415,67 @@ export class PluginService {
     });
     return this.codeTruthView(admin, workspaceId);
   }
+  private async codeScope(
+    snapshot: Workspace,
+    targets: CodeTarget[],
+    actor: string,
+    runId: string,
+  ) {
+    const { current, allowed } = await this.store.change(snapshot.id, (w) => {
+      const run = w.runs.find((r) => r.id === runId);
+      requireThat(
+        run &&
+          run.actor === actor &&
+          run.status === "running" &&
+          runAllowed(w, run),
+        "github_user_access_denied",
+        403,
+      );
+      requireThat(
+        w.plugins?.codeTruth?.enabled &&
+          w.plugins.revision === snapshot.plugins?.revision &&
+          w.github?.revision === snapshot.github?.revision,
+        "extension_configuration_changed",
+        409,
+      );
+      if (!w.github) {
+        requireThat(
+          run.chatId === actor &&
+            !run.workflowId &&
+            !w.members.find((m) => m.id === actor)?.github,
+          "github_user_access_denied",
+          403,
+        );
+        return { current: w, allowed: targets };
+      }
+      const available = selectableRepositories(w, actor, run.chatId);
+      const approved = run.workflowId
+        ? w.workflows.find((f) => f.id === run.workflowId)?.spec.github
+            ?.repositoryIds
+        : undefined;
+      const allowed: CodeTarget[] = [];
+      // A single search may return evidence from every target in the namespace.
+      for (const target of targets) {
+        const repo = available.find(
+          (r) => r.full_name.toLowerCase() === targetName(target),
+        );
+        if (!repo || (run.workflowId && !approved?.includes(repo.id))) continue;
+        recordRepositoryRead(w, run, repo.id, w.github.revision);
+        allowed.push(target);
+      }
+      requireThat(allowed.length, "github_user_access_denied", 403);
+      return { current: w, allowed };
+    });
+    requireThat(this.codeTruth, "code_truth_unavailable", 503);
+    // Never inherit the service's legacy host credential for an anonymous query.
+    const client = current.github
+      ? await this.codeClient(current, allowed)
+      : this.codeTruth.withGitHub(async () => ({
+          token: null,
+          identity: "public",
+        }));
+    return { client, targets: allowed };
+  }
   private async codeClient(
     workspace: Workspace,
     targets: { repositoryUrl: string }[],
@@ -425,10 +494,7 @@ export class PluginService {
         : this.githubApp;
     requireThat(app, "github_app_not_configured", 409);
     const ids = targets.map((target) => {
-      const name = new URL(target.repositoryUrl).pathname
-        .slice(1)
-        .replace(/\.git$/, "")
-        .toLowerCase();
+      const name = targetName(target);
       const repo = connection.repositories.find(
         (r) => r.full_name.toLowerCase() === name,
       );
@@ -568,47 +634,7 @@ export class PluginService {
           workspaceId,
           targets,
           workspace.github?.revision,
-          async (actor, runId) => {
-            const current = await this.store.read(workspaceId);
-            const run = current.runs.find((r) => r.id === runId);
-            requireThat(
-              run && run.actor === actor,
-              "github_user_access_denied",
-              403,
-            );
-            const groupIds =
-              run.chatId !== actor
-                ? new Set(
-                    selectableRepositories(current, actor, run.chatId).map(
-                      (r) => r.id,
-                    ),
-                  )
-                : undefined;
-            const allowed = targets.filter((target) => {
-              if (
-                !groupIds &&
-                !current.members.find((m) => m.id === actor)?.github
-              )
-                return true;
-              const name = new URL(target.repositoryUrl).pathname
-                .slice(1)
-                .replace(/\.git$/, "")
-                .toLowerCase();
-              const repo = current.github?.repositories.find(
-                (r) => r.full_name.toLowerCase() === name,
-              );
-              return (
-                !!repo &&
-                (!groupIds || groupIds.has(repo.id)) &&
-                repositoryAccess(current, actor, repo.id)
-              );
-            });
-            requireThat(allowed.length, "github_user_access_denied", 403);
-            return {
-              client: await this.codeClient(current, allowed),
-              targets: allowed,
-            };
-          },
+          (actor, runId) => this.codeScope(workspace, targets, actor, runId),
           (runId, error) =>
             this.store.log.write("code_truth_tool_failed", {
               error,

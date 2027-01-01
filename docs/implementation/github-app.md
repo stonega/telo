@@ -576,8 +576,11 @@ Linked users' repository lookup, source retrieval and issue proposals require re
 access. Codex requires a verified GitHub connection and current write/admin access.
 Review Bot tagged requests require verified read access; fixes require write access.
 Both plugins use GitHub permissions without local repository or maintainer grants.
-Other GitHub read/issue paths retain the existing unlinked operator policy. Linking
-adds the upstream boundary; disconnect never restores unrestricted repository access.
+For members who have never linked GitHub, workspace policy permits ordinary
+repository reads and issue proposals only on explicitly public selected repositories.
+Private access requires a current personal grant regardless of workspace role.
+Disconnecting does not restore the public fallback. The separate guest group
+issue path allows confirmed submissions without giving guests repository access.
 
 The worker refreshes each account about every five minutes, in bounded batches
 independently of Telegram polling and job maintenance. “Refresh my GitHub permissions” refreshes immediately unless GitHub has imposed a retained rate-limit cooldown. Snapshots

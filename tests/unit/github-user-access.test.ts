@@ -81,8 +81,31 @@ test("missing permission data, disconnected credentials and stale snapshots deny
   ).toThrow("github_user_access_denied");
   access.status = "disconnected";
   expect(repositoryAccess(w, "202", 7001)).toBe(false);
-  // Explicit existing operator-managed grants remain backward compatible.
-  expect(repositoryAccess(w, "101", 7001)).toBe(true);
+  expect(repositoryAccess(w, "101", 7001)).toBe(false);
+});
+test("never-linked members need explicit public visibility, including admins and owners", () => {
+  const w = linked();
+  const repo = w.github?.repositories[0];
+  if (!repo) throw Error("fixture");
+  for (const member of w.members) {
+    delete member.github;
+    delete repo.private;
+    expect(repositoryAccess(w, member.id, repo.id)).toBe(false);
+    repo.private = true;
+    expect(repositoryAccess(w, member.id, repo.id)).toBe(false);
+    expect(() =>
+      issueApproval(w, member.id, {
+        repositoryId: repo.id,
+        revision: 1,
+        title: "Report",
+        body: "Test",
+      }),
+    ).toThrow("github_user_access_denied");
+    repo.private = false;
+    expect(repositoryAccess(w, member.id, repo.id)).toBe(true);
+    expect(repositoryAccess(w, member.id, 9999)).toBe(false);
+  }
+  expect(repositoryAccess(w, "404", repo.id)).toBe(false);
 });
 test("permission revocation cancels actor work and pending writes without touching another member", () => {
   const w = linked();

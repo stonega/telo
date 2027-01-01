@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { PgBoss } from "pg-boss";
+import { queryChatHistory } from "../../src/agent/chat-history.ts";
 import {
   checkpointLiveInput,
   liveMessage,
@@ -20,6 +21,8 @@ import { createApp } from "../../src/app.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { database } from "../../src/db/pool.ts";
 import { Store } from "../../src/db/repositories.ts";
+import { recordRepositoryRead } from "../../src/github/metadata-policy.ts";
+import { invalidateGitHubWork } from "../../src/github/user-access.ts";
 import { DeliveryWorker } from "../../src/jobs/delivery.ts";
 import { Executor } from "../../src/jobs/execute.ts";
 import { recoverJobs } from "../../src/jobs/recovery.ts";
@@ -29,7 +32,7 @@ import { type Telegram, TelegramError } from "../../src/telegram/client.ts";
 import { type Update, updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
 import { TranscriptionProviders } from "../../src/transcription/service.ts";
-import { workspace } from "../fixtures.ts";
+import { grantGitHubAccess, workspace } from "../fixtures.ts";
 
 const rootUrl = process.env.TEST_DATABASE_URL;
 (rootUrl ? describe : describe.skip)(
@@ -1247,6 +1250,67 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         expect(saved.deliveries).toHaveLength(1);
       },
     );
+    test("a private answer revoked before delivery stays out of subsequent model input and history", async () => {
+      const w = await seed();
+      const marker = "restricted report detail";
+      const inputs: string[] = [];
+      const runner: AgentRunner = {
+        async run(input) {
+          inputs.push(JSON.stringify([input.historyMessages, input.prompt]));
+          return {
+            text: inputs.length === 1 ? marker : "New conversation",
+            status: "succeeded",
+            turns: 1,
+            tools: 0,
+            transcript: [],
+          };
+        },
+      };
+      const executor = new Executor(store, setup, runner);
+      await ingress.accept(message("Check the repo", undefined, 42));
+      const id = await store.change(w.id, (current) => {
+        current.github = {
+          revision: 1,
+          installationId: 501,
+          repositories: [
+            { id: 7001, full_name: "example/private", private: true },
+          ],
+        };
+        grantGitHubAccess(current, ["101"]);
+        const run = current.runs[0];
+        if (!run) throw Error("missing run");
+        recordRepositoryRead(current, run, 7001, 1);
+        return run.id;
+      });
+      await executor.execute(w.id, id);
+      await store.change(w.id, (current) => {
+        const intent = current.deliveries.find(
+          (d) => d.runId === id && d.text === marker,
+        );
+        expect(intent?.state).toBe("pending");
+        const access = current.members.find((m) => m.id === "101")?.github;
+        if (!access) throw Error("missing grant");
+        access.repositories = [];
+        invalidateGitHubWork(current, "101", [7001]);
+        expect(intent?.state).toBe("cancelled");
+      });
+      await ingress.accept(message("New question", undefined, 42));
+      const next = (await store.read(w.id)).runs[1];
+      if (!next) throw Error("missing follow-up");
+      await executor.execute(w.id, next.id);
+      expect(inputs).toHaveLength(2);
+      expect(inputs[1]).not.toContain(marker);
+      await ingress.accept(message("Search history", undefined, 43));
+      const saved = await store.read(w.id);
+      const search = saved.runs[2];
+      if (!search) throw Error("missing history request");
+      expect(
+        queryChatHistory(saved, search, { query: marker }).messages,
+      ).toEqual([]);
+      expect(
+        queryChatHistory(saved, search, { query: "Check the repo" }).messages,
+      ).toHaveLength(1);
+    });
     test("ingress persists separate threads and resumes replies after restart without duplicates", async () => {
       const w = await seed();
       const first = message("Kyoto trip");

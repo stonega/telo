@@ -73,8 +73,9 @@ or **Delete** to manage it afterward.
 The saved list also shows the latest retained delivery state.
 
 An active workspace membership and current repository access are required. Linked
-GitHub accounts must have a fresh permission snapshot; unlinked members retain
-the existing operator-managed access policy. Membership or permission revocation,
+GitHub accounts need a fresh permission snapshot. Members who have never
+linked GitHub can only use selected public repositories for subscriptions.
+Membership or permission revocation,
 App removal/suspension, repository removal and connection changes stop affected
 notifications. After an App lifecycle revocation, refresh or reconnect GitHub before
 explicitly resuming. Restoring access does not replay cancelled deliveries.

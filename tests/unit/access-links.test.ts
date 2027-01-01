@@ -101,7 +101,9 @@ describe("single-account access links", () => {
         { id: "404" },
         later(10_000),
       ),
-    ).toBe(true);
+    ).toBe(false);
+    expect(eligible(saved, "404")).toBe(false);
+    expect(saved.memberVersion).toBe(version);
   });
 
   test("existing active members consume the token and keep their role", () => {
@@ -113,7 +115,7 @@ describe("single-account access links", () => {
     expect(links.redeem(w, raw, bot.id, { id: "404" }, now)).toBe(false);
   });
 
-  test("reactivates regular membership without restoring admin roles or revoked owners", () => {
+  test("disabled owners and admins cannot redeem or consume an unused invite", () => {
     const { w, raw } = invitation();
     const admin = w.members.find((m) => m.id === "303");
     const owner = w.members.find((m) => m.id === "101");
@@ -121,9 +123,10 @@ describe("single-account access links", () => {
     admin.active = false;
     owner.active = false;
     expect(links.redeem(w, raw, bot.id, { id: "101" }, now)).toBe(false);
-    expect(links.redeem(w, raw, bot.id, { id: "303" }, now)).toBe(true);
-    expect(admin.role).toBe("member");
+    expect(links.redeem(w, raw, bot.id, { id: "303" }, now)).toBe(false);
+    expect(admin).toMatchObject({ role: "admin", active: false });
     expect(owner.active).toBe(false);
+    expect(links.redeem(w, raw, bot.id, { id: "404" }, now)).toBe(true);
   });
 
   test("resolves prior pending requests and removes claims only after token expiry or purge", () => {

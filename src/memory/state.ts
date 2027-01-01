@@ -94,7 +94,7 @@ export function scopeSources(
       .filter((f) => scopeKey(f.scope) === scopeKey(scope))
       .flatMap((f) => f.sourceIds),
   );
-  const isRetained = createRetentionChecker(w, now);
+  const isRetained = createRetentionChecker(w, now, actor);
   let hasAnyBrowserRead = false;
   for (const r of w.runs) {
     if (r.browserRead || r.sources.some((source) => source.browserRead)) {

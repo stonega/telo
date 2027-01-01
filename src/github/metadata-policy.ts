@@ -103,6 +103,48 @@ export function githubReadAllowed(w: Workspace, r: Run, scope = r.githubRead) {
   );
 }
 
+// A follow-up can quote another answer without calling GitHub itself. Walk those
+// dependencies too, including answers created before permissions changed. Keep the
+// cache local to one workspace snapshot and one reader.
+export function createRepositoryReadChecker(
+  w: Workspace,
+  reader?: string,
+  origins = new Map(w.runs.map((r) => [r.id, r])),
+) {
+  const cache = new Map<string, boolean>();
+  const checkOrigin = (id: string): boolean => {
+    const origin = origins.get(id);
+    return !!origin && check(origin);
+  };
+  const check = (run: Run): boolean => {
+    const cached = cache.get(run.id);
+    if (cached !== undefined) return cached;
+    // Reject cycles instead of treating an incomplete check as authorization.
+    cache.set(run.id, false);
+    const actor = reader ?? run.actor;
+    if (
+      !githubReadAllowed(w, run) ||
+      (run.githubRead &&
+        actor !== run.actor &&
+        !repositorySourcesAllowed(w, actor, run.githubRead)) ||
+      (run.repository &&
+        (run.repository.installationId !== w.github?.installationId ||
+          !repositoryAccess(w, actor, run.repository.id))) ||
+      run.handoffRead?.repositoryIds.some(
+        (id) => !repositoryAccess(w, actor, id),
+      ) ||
+      run.handoffRead?.runIds?.some((id) => !checkOrigin(id)) ||
+      run.sources.some(
+        (s) => s.role === "assistant" && s.runId && !checkOrigin(s.runId),
+      )
+    )
+      return false;
+    cache.set(run.id, true);
+    return true;
+  };
+  return check;
+}
+
 export function recordRepositoryRead(
   w: Workspace,
   r: Run,

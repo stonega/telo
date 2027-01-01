@@ -10,7 +10,7 @@ import { SetupService } from "../../src/setup/service.ts";
 import type { Telegram } from "../../src/telegram/client.ts";
 import { type Update, updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
-import { workspace } from "../fixtures.ts";
+import { grantGitHubAccess, workspace } from "../fixtures.ts";
 
 const rootUrl = process.env.TEST_DATABASE_URL;
 (rootUrl ? describe : describe.skip)(
@@ -68,7 +68,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       await root.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await root.end();
     });
-    async function seed() {
+    async function seed(linked = true) {
       calls.length = 0;
       const w = workspace();
       w.operatorId = operatorId;
@@ -80,6 +80,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           { id: 2, full_name: "example/private", private: true },
         ],
       };
+      if (linked) grantGitHubAccess(w, ["101"]);
       await store.pool.query(
         "INSERT INTO workspaces(id,operator_id,data) VALUES($1,$2,$3)",
         [w.id, operatorId, JSON.stringify(w)],
@@ -145,6 +146,17 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       if (!d) throw Error("missing menu");
       return { d, update };
     }
+
+    test("private menus and search hide private repositories from an unlinked owner", async () => {
+      const w = await seed(false);
+      const menu = await open(w);
+      expect(menu.d.buttons?.flat().map((b) => b.text)).toEqual([
+        "example/first",
+      ]);
+      const search = await open(w, "/repos PRIVATE");
+      expect(search.d.buttons).toBeUndefined();
+      expect(JSON.stringify(calls)).not.toContain("example/private");
+    });
 
     test("command and click persist, deduplicate and bind default context to just this topic", async () => {
       const w = await seed();

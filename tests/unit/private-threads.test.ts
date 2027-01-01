@@ -4,13 +4,17 @@ import { buildContext, validateSources } from "../../src/agent/context.ts";
 import { applicationTools } from "../../src/agent/tools.ts";
 import type { Store } from "../../src/db/repositories.ts";
 import type { Run, Workspace } from "../../src/domain.ts";
+import { recordRepositoryRead } from "../../src/github/metadata-policy.ts";
 import { sweep } from "../../src/privacy/service.ts";
+import { runAllowed } from "../../src/workspaces/policy.ts";
 import { createRun, deliver } from "../../src/workspaces/service.ts";
 import {
   recordThreadAnswer,
   refreshThreadContext,
+  retainedSource,
 } from "../../src/workspaces/threads.ts";
 import { workspace } from "../fixtures.ts";
+import { teamWorkspace } from "../team-workflows-fixture.ts";
 
 function ask(
   w: Workspace,
@@ -229,6 +233,52 @@ test("history searches user-owned private threads only, bounds excerpts, and aut
   expect(
     queryChatHistory(w, current, { before: "2000-01-01T00:00:00Z" }).messages,
   ).toEqual([]);
+});
+
+test("revocation follows quoted answers across topics and blocks queued replies while unrelated history remains available", () => {
+  const w = teamWorkspace();
+  const original = ask(w, 1, "Read this PR");
+  recordRepositoryRead(w, original, 7001, 1);
+  answer(w, original, 2, "Restricted patch");
+  const derived = ask(w, 3, "Explain that", 2);
+  answer(w, derived, 4, "Restricted explanation");
+  const independent = ask(w, 5, "Hello");
+  answer(w, independent, 6, "Public greeting");
+  const queued = ask(w, 7, "Find the explanation", undefined, "101", 12);
+  const query = { query: "Restricted explanation" };
+  expect(queryChatHistory(w, queued, query).messages).toHaveLength(1);
+  expect(runAllowed(w, queued)).toBe(true);
+  const access = w.members[0]?.github;
+  if (!access) throw Error("missing grant");
+  access.repositories = access.repositories.filter((repo) => repo.id !== 7001);
+  expect(runAllowed(w, queued)).toBe(false);
+  const next = ask(w, 8, "Another topic", undefined, "101", 13);
+  expect(queryChatHistory(w, next, { query: "Restricted" }).messages).toEqual(
+    [],
+  );
+  expect(
+    queryChatHistory(w, next, { query: "Public greeting" }).messages,
+  ).toHaveLength(1);
+  for (const source of w.messages.filter((m) =>
+    m.text.startsWith("Restricted"),
+  ))
+    expect(retainedSource(w, source)).toBe(false);
+  expect(runAllowed(w, next)).toBe(true);
+});
+
+test("private history search and explicit thread IDs stay with the same bot", () => {
+  const w = workspace();
+  const first = ask(w, 1, "Original conversation");
+  const other = createRun(w, "101", "Search", "101", 0, "gpt-4.1-mini", {
+    botId: "1000",
+    replyTo: 2,
+  });
+  expect(queryChatHistory(w, other, { query: "Original" }).messages).toEqual(
+    [],
+  );
+  expect(() =>
+    queryChatHistory(w, other, { threadId: first.threadId }),
+  ).toThrow("thread_not_found");
 });
 
 test("history tool is available for existing skills but enforces revocation, tenant and replay guards", async () => {

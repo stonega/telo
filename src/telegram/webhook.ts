@@ -520,7 +520,15 @@ export class Ingress {
                 .join(" ") || undefined,
           })
         ) {
-          await this.accessHelp(sql, update, d);
+          const disabled = workspace?.members.some(
+            (m) => m.id === actor && !m.active,
+          );
+          await this.accessHelp(
+            sql,
+            update,
+            d,
+            disabled ? workspace : undefined,
+          );
           return { ignored: true };
         }
         await sql.query(

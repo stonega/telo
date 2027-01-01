@@ -75,6 +75,12 @@ Compose 会把该文件提供给 app/worker 和 Code Truth；这套手动配置�
 
 使用时会触发索引检查，刷新间隔至少约五分钟；首次启用时索引可能还在准备。需要实时 PR/Issue 元数据时，让机器人使用 GitHub 查询。
 
+With a connected GitHub installation, searches use only selected repositories
+you can access. Group bindings and scheduled reports further limit that list.
+Private repositories require your own current GitHub permission. Without a
+workspace GitHub installation, anonymous searches are limited to interactive
+private chats with no personal GitHub connection history.
+
 ## Temporary access failures
 
 Ordinary chat starts without contacting GitHub or Code Truth. When source is

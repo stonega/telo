@@ -26,6 +26,10 @@ workspace administration or global skill publication.
 
 邀请由首个使用账号领取，同一链接不能给多个账号加入。卡片约每十秒刷新链接，复制出的链接有效期为 24 小时；页面倒计时表示刷新节奏。邀请授予普通成员身份，不授予管理员或仓库写权限。接收器就绪后，即使机器人尚未激活，也可处理加入流程。
 
+An invite cannot restore a disabled membership. The link remains available
+for an eligible account. Review the disabled member's access request or edit
+their membership directly. A revoked owner needs operator recovery.
+
 ### 处理访问申请
 
 未获准用户可以发消息并点击 **Request access**。在 **Groups & Members → Access requests** 审核：

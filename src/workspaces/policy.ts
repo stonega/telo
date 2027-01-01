@@ -10,7 +10,7 @@ import {
   type Workspace,
 } from "../domain.ts";
 import {
-  githubReadAllowed,
+  createRepositoryReadChecker,
   workflowRepositoriesAllowed,
 } from "../github/metadata-policy.ts";
 import { selectableRepositories } from "../github/repository-context.ts";
@@ -128,7 +128,7 @@ function allowedRun(
     !w.settings.paused &&
     !run.cancelled &&
     obsidianReadAllowed(w, run) &&
-    githubReadAllowed(w, run) &&
+    createRepositoryReadChecker(w, run.actor)(run) &&
     cloudflareReadAllowed(w, run) &&
     googleReadAllowed(w, run) &&
     searchConsoleReadAllowed(w, run) &&

@@ -104,7 +104,7 @@ export function queryChatHistory(
     !parsed.threadId &&
     !parsed.discussionId &&
     parsed.includeGroupMessages !== false;
-  const isRetained = createRetentionChecker(w);
+  const isRetained = createRetentionChecker(w, Date.now(), r.actor);
   const runsById = new Map(w.runs.map((run) => [run.id, run]));
   let matches = w.messages
     .filter((m) => {
@@ -192,14 +192,9 @@ export function queryChatHistory(
 }
 
 function readableThread(w: Workspace, r: Run, t: ConversationThread) {
+  const current = w.threads?.find((thread) => thread.id === r.threadId);
+  if (!current || current.botId !== t.botId) return false;
   if (r.chatId === r.actor)
     return t.kind !== "group" && t.actor === r.actor && t.chatId === r.actor;
-  const current = w.threads?.find((thread) => thread.id === r.threadId);
-  return (
-    !!current &&
-    t.kind === "group" &&
-    t.chatId === r.chatId &&
-    t.topicId === r.topicId &&
-    t.botId === current.botId
-  );
+  return t.kind === "group" && t.chatId === r.chatId && t.topicId === r.topicId;
 }

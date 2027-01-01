@@ -105,10 +105,6 @@ export function actorCanReadProjectSkill(
     return verifiedRepositoryAccess(w, actor, repositoryId, false);
   }
   if (actor === w.operatorId) return true;
-  const member = w.members.find((m) => m.id === actor && m.active);
-  if (!member) return false;
-  // Unlinked members on public repositories retain workspace policy; private repos require GitHub read access.
-  if (!member.github) return !repo.private;
   return repositoryAccess(w, actor, repositoryId, false);
 }
 
