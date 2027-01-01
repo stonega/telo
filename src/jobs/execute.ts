@@ -542,6 +542,7 @@ export class Executor {
             fence,
             this.chat,
             claimed.workflowId ? "workflow" : "interactive",
+            context.canProposeChatInstruction,
           ).filter((tool) => context.applicationToolNames.has(tool.name)),
           ...orchestrationTools(
             this.store,

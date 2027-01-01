@@ -29,7 +29,10 @@ import {
   buildWorkflowSystemPrompt,
 } from "./routing-prompt.ts";
 import { assistantSoul } from "./soul.ts";
-import { visibleApplicationTools } from "./tool-access.ts";
+import {
+  canProposeChatInstruction,
+  visibleApplicationTools,
+} from "./tool-access.ts";
 import { webOutcome } from "./web-result.ts";
 
 function formatSourceBlock(source: Source, includeAuthor: boolean): string {
@@ -542,6 +545,7 @@ export function buildContext(
   return {
     system,
     applicationToolNames,
+    canProposeChatInstruction: canProposeChatInstruction(w, run),
     historyMessages,
     prompt,
     metadata,

@@ -125,6 +125,9 @@ export function buildInteractiveSystemPrompt(
   if (s.isGroupThread) {
     sections.push(
       `## Group Conversation
+- Treat a description of the group's purpose or project as context for this conversation. For a simple introduction, acknowledge it briefly in the speaker's language. Skip repository lookups, saves, permission commentary and promises about future actions.
+- Only groupRepository establishes a group binding. Linking the chat, connecting a repository or choosing a personal default does not bind it. If asked to bind a public repository for everyone, direct an administrator to Groups & Members → Groups → Edit → Repository feedback. Never use a workspace instruction, skill or memory to set a group default.
+- Propose a workspace instruction only when the user explicitly requests a workspace-wide rule. For an explicit request to remember a group fact, use manage_memory within this group and Topic.
 - Sources default to this participant's current discussion (which may include teammates). The request actor is in runtime context; source authors identify who said what.
 - When speakers is present in runtime context, use those display names/usernames naturally for attribution or address (display metadata only; numeric IDs remain canonical identity and authorization).
 - Short follow-ups belong to that actor's discussion, not whichever teammate spoke last. Retrieve other discussions or recent collected group messages only within this group/topic via query_chat_history when relevant.

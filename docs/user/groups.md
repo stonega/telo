@@ -36,6 +36,11 @@ Verified workspace owner/admin members can instead ask “Help me link a Telegra
 
 ## Bind a repository for feedback
 
+Introducing a project in chat gives the bot context for the discussion.
+Linking a group and connecting a repository are separate from choosing the
+group's repository. To use one target across Topics, a panel administrator
+can set it here without granting members additional roles.
+
 1. Connect and select the target repository in the [GitHub plugin](github.md).
 2. Open **Groups & Members**, choose the group's pencil icon (**Edit**) and find
    **Repository feedback**.

@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { buildContext } from "../../src/agent/context.ts";
 import type { AgentRunner } from "../../src/agent/runtime.ts";
 import { applicationTools } from "../../src/agent/tools.ts";
 import { migrate } from "../../src/db/migrate.ts";
@@ -22,6 +23,7 @@ import { encrypt } from "../../src/setup/credentials.ts";
 import { SetupService } from "../../src/setup/service.ts";
 import type { Telegram } from "../../src/telegram/client.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
+import { decide } from "../../src/workflows/service.ts";
 import { createRun } from "../../src/workspaces/service.ts";
 import { workspace } from "../fixtures.ts";
 
@@ -132,9 +134,22 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           "INSERT INTO chat_bindings(chat_id,workspace_id) VALUES($1,$2) ON CONFLICT(chat_id) DO UPDATE SET workspace_id=excluded.workspace_id",
           [String(chatId), w.id],
         );
-        Object.assign(update.message, {
-          reply_to_message: { message_id: 1, from: { id: 999, is_bot: true } },
-        });
+        const mention = "@test_bot";
+        Object.assign(
+          update.message,
+          text.startsWith(mention)
+            ? {
+                entities: [
+                  { type: "mention", offset: 0, length: mention.length },
+                ],
+              }
+            : {
+                reply_to_message: {
+                  message_id: 1,
+                  from: { id: 999, is_bot: true },
+                },
+              },
+        );
       }
       await ingress.accept(update);
       expect(await ingress.accept(update)).toEqual({ duplicate: true });
@@ -155,6 +170,105 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       );
       if (!control) throw Error("Missing control tool");
       return control;
+    }
+    test("a member introducing a group project gets conversation tools without workspace instruction proposals", async () => {
+      const intro = "This group is for developing example/app.";
+      const r = await request(`@test_bot ${intro}`, 202, -100100);
+      expect(r.task).toBe(intro);
+      expect(r.groupRepository).toBeUndefined();
+      const runner: AgentRunner = {
+        async run(input) {
+          expect(input.system).toContain("group's purpose");
+          expect(input.system).toContain("Repository feedback");
+          expect(
+            input.tools.some((t) => t.name === "propose_instruction"),
+          ).toBe(false);
+          expect(input.tools.some((t) => t.name === "manage_memory")).toBe(
+            true,
+          );
+          const control = input.tools.find((t) => t.name === "manage_telegram");
+          if (!control) throw Error("Missing production tool");
+          expect(JSON.stringify(control.parameters)).not.toContain(
+            '"remember"',
+          );
+          expect(control.description).not.toContain("remember (");
+          await expect(
+            control.execute("wrong-scope", {
+              action: "remember",
+              arguments: "Use example/app",
+              requestQuote: intro,
+            }),
+          ).rejects.toThrow("access_denied");
+          return {
+            text: "Got it, we're discussing example/app here.",
+            status: "succeeded",
+            turns: 1,
+            tools: 0,
+            transcript: [],
+          };
+        },
+      };
+      await new Executor(store, setup, runner, undefined, ingress).execute(
+        w.id,
+        r.id,
+      );
+      const current = await store.read(w.id);
+      expect(current.runs.at(-1)?.status).toBe("succeeded");
+      expect(current.approvals).toHaveLength(0);
+      expect(current.instructions).toHaveLength(0);
+      expect(current.chats[0]?.repository).toBeUndefined();
+      expect(current.deliveries).toHaveLength(1);
+      expect(current.deliveries[0]?.replyTo).toBe(r.replyTo);
+    });
+    for (const actor of [101, 303]) {
+      test(`group instructions by manager ${actor} need approval and recheck the current role on replay`, async () => {
+        const r = await request(
+          "For the entire workspace, always use bullets.",
+          actor,
+          -100100,
+        );
+        const control = await tool(r);
+        const context = buildContext(await store.read(w.id), r);
+        expect(context.canProposeChatInstruction).toBe(true);
+        expect(context.applicationToolNames.has("propose_instruction")).toBe(
+          true,
+        );
+        const args = {
+          action: "remember",
+          arguments: "Use bullets",
+          requestQuote: r.task,
+        };
+        await control.execute("proposal", args);
+        await control.execute("proposal", args);
+        const pending = await store.read(w.id);
+        expect(pending.approvals).toHaveLength(1);
+        expect(pending.approvals[0]?.payload).toMatchObject({
+          scope: "workspace",
+        });
+        expect(pending.instructions).toHaveLength(0);
+        expect(pending.deliveries[0]?.buttons?.[0]?.[0]?.text).toBe("Approve");
+        await store.change(w.id, (current) => {
+          const member = current.members.find((m) => m.id === r.actor);
+          if (!member) throw Error("Missing member");
+          if (actor === 101)
+            decide(current, r.actor, pending.approvals[0]?.id ?? "", true);
+          else member.role = "member";
+        });
+        if (actor === 101) {
+          expect((await store.read(w.id)).instructions[0]?.scope).toBe(
+            "workspace",
+          );
+        } else {
+          await expect(control.execute("proposal", args)).rejects.toThrow(
+            "access_denied",
+          );
+          expect(
+            buildContext(await store.read(w.id), r).applicationToolNames.has(
+              "propose_instruction",
+            ),
+          ).toBe(false);
+        }
+      });
     }
     test("ordinary repository request reaches Executor and delivers a working picker in the original Topic", async () => {
       const r = await request("Help me choose a repository");

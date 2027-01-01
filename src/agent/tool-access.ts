@@ -1,5 +1,6 @@
 import type { Run, Workspace } from "../domain.ts";
 import { telegramWidgetAvailable } from "../telegram/widgets.ts";
+import { eligible } from "../workspaces/policy.ts";
 import { hasDiscussionMemory } from "../workspaces/threads.ts";
 
 export const workflowTools: ReadonlySet<string> = new Set([
@@ -19,6 +20,12 @@ const privateNotifications = [
   "manage_plugin_notifications",
 ];
 
+// Chat instructions are personal in private and workspace-wide in groups.
+// Scheduled report corrections have their own owner check.
+export function canProposeChatInstruction(w: Workspace, r: Run) {
+  return !r.workflowId && eligible(w, r.actor, r.chatId !== r.actor);
+}
+
 /** Recompute from the current run inside each tool transaction, including replay. */
 export function applicationGrants(w: Workspace, r: Run): Set<string> {
   const grants = new Set<string>(["query_work_handoff", "read_skill_source"]);
@@ -36,6 +43,7 @@ export function applicationGrants(w: Workspace, r: Run): Set<string> {
       grants.add("report_watcher_result");
     return new Set([...grants].filter((name) => workflowTools.has(name)));
   }
+  if (!canProposeChatInstruction(w, r)) grants.delete("propose_instruction");
   for (const name of [
     "propose_skill",
     "save_skill",

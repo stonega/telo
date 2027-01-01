@@ -52,8 +52,11 @@ Forget the weekly-report instruction
 ```
 
 Saving or replacing an instruction requires approval. Private chat saves a personal
-instruction; group requests propose a workspace instruction with the corresponding
-permissions. Saved instructions are distinct from automatic historical recall.
+instruction. In a group, only a Telo workspace owner or admin can propose a
+workspace-wide instruction. Being the Telegram group owner does not grant that
+role. For a repository shared by one group, use
+[Repository feedback](groups.md#bind-a-repository-for-feedback).
+Saved instructions are distinct from automatic historical recall.
 Reply to a scheduled output and explicitly ask for a rule for future reports to
 propose a persistent workflow correction. See [workflows](workflows.md).
 

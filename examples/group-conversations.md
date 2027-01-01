@@ -37,6 +37,18 @@ for recap coverage.
 7. Ask `/recap@your_bot`. It should use available group coverage, preserving the
    existing collection rules. Reply explicitly to discuss the recap.
 
+### Introducing a project
+
+1. In an unbound group, mention the bot as an ordinary workspace member and
+   say “This group is for developing example/app.” Expect a short acknowledgement
+   without a repository lookup, approval card or permission warning.
+2. Confirm that the group still has no saved repository. To set one for every
+   participant and Topic, follow the [group binding example](telegram-group-feedback.md).
+3. As a workspace admin, explicitly ask for a workspace-wide instruction such
+   as “For the entire workspace, always put blockers first in reports.”
+   Verify that the proposal needs approval. Reject it to keep the test workspace
+   unchanged.
+
 ### Forwarded references
 
 1. With collection disabled, A sends `@your_bot save this`, then forwards a text

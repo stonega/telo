@@ -1,5 +1,30 @@
 # Implementation evidence
 
+## Group introductions and workspace instructions (2027-01-01)
+
+A group introduction led the assistant to propose a workspace instruction
+for an ordinary member. The service returned `access_denied` before creating
+an approval. The local worker now omits `propose_instruction` and the
+`manage_telegram` remember action for group members without the required
+role. Both paths check current eligibility before cached reuse. Group guidance
+asks for a short acknowledgement of an introduction and directs explicit
+binding requests to [Repository feedback](../user/groups.md#bind-a-repository-for-feedback).
+Repository selection, workspace roles and approval requirements are unchanged.
+
+The local working tree on verified baseline `90bcfde147abd55f696f6f4082c7c65cc2b2ec69`
+includes the tool selection changes below. With PostgreSQL 17, 2,015 tests
+passed and nine opt-in container cases were skipped. The new fixtures cover
+mention routing, available tools, denial, duplicate requests, approval and
+role revocation. Typecheck, build and the Node runtime contract passed.
+Biome reported nine existing warnings.
+
+All 92 selected Chromium cases passed without reusing earlier results.
+`group-links`, `groups-members` and `group-repository` cover the related
+panel controls. `threads` and `runs` cover history and diagnostics.
+`web-search`, `preset-skills` and `telegram-widgets` cover the other tool
+selection changes. The remaining browser suites, live model wording and
+native Telegram delivery of the fix were not tested. No deployment occurred.
+
 ## Tool selection and bounded references (2027-01-01)
 
 Following the [Oppi article](https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har),
@@ -16,7 +41,7 @@ character limits. An explicit marker identifies the missing middle. The
 worker preserves the error flag on recovered web failures. Failed reads and
 empty searches no longer count as evidence for an uncited chat summary.
 
-Local comparison against `90bcfde147abd55f696f6f4082c7c65cc2b2ec69` used
+The comparison of `8e6e033` against `90bcfde147abd55f696f6f4082c7c65cc2b2ec69` used
 `workspace()` with actor 101, default skills, search disabled and a Telegram
 reply target for interactive runs. The group schedules had no selected skill.
 The counts include the system prompt and JSON for the application tools'

@@ -8,16 +8,15 @@ Operator-provided SSH destination, updated at the user's request on 2026-11-09:
 ssh root@13.140.242.169
 ```
 
-Admin site: `https://dev.stonegate.me`. Deployment directory: `/opt/telo`.
-Compose project: `telo`. Observed containers: `telo-app-1`,
-`telo-worker-1`, `telo-postgres-1`, `telo-codex-runner-1` and
-`telo-code-truth-1`. Use `/opt/telo/compose` for the pinned release's
-Compose commands. The operator requested a clean reset on 2026-11-10: no
-administrator, workspace, session, saved profile or previous backup remains.
-First-run setup is available directly at `https://dev.stonegate.me/setup`.
-The temporary SSH-only maintenance gate and publication helper were removed;
-the first administrator is created in the web UI. See the
-[reset and onboarding instructions](vps-deployment.md#operator-requested-clean-reset-2026-11-10).
+Admin site: `https://dev.stonegate.me`. On 2027-01-01, Caddy routed this site
+to Kiri on loopback port 3000. The running containers use `/opt/telo/compose`
+and the bundle in `/opt/telo/releases` selected by `/opt/telo/.current-release`.
+`/opt/telo-kiri` contains a preview configuration. Check `kiri ps` and the live
+Compose labels before interpreting service state. The old Docker engine
+has stopped containers with the same names. Observed Kiri containers include
+`telo-app-1`, `telo-worker-1`, `telo-postgres-1`, `telo-codex-runner-1` and
+`telo-code-truth-1`. See the [2026-11-10 reset and onboarding record](vps-deployment.md#operator-requested-clean-reset-2026-11-10)
+for the previous Docker installation.
 Use the existing SSH credentials and verified host key; keep credentials,
 encryption keys, private messages and database dumps out of debugging reports.
 
@@ -61,12 +60,17 @@ workspace/run IDs. Missing older diagnostics cannot establish the exact cause.
 See the [workflow feedback incident](../../postmortem/2026-11-11-workflow-approval-feedback.md).
 
 ```sh
-ssh root@13.140.242.169 'docker ps --format "{{.Names}} {{.Status}}"'
-ssh root@13.140.242.169 'docker logs --since 30m --tail 200 telo-worker-1'
+ssh root@13.140.242.169 'kiri ps --format "{{.Names}} {{.Status}} {{.Ports}}"'
+ssh root@13.140.242.169 'kiri logs --since 30m --tail 200 telo-worker-1'
 ```
 
 Interpret the states separately:
 
+- A successful group answer can include a failed `propose_instruction` call.
+  Check the tool result in the run transcript and the `instruction.proposed`
+  audit entry. A workspace proposal requires the sender's active workspace
+  owner/admin role, even if that sender linked the group as its Telegram owner.
+  A group repository has a separate [binding](../user/groups.md#bind-a-repository-for-feedback).
 - `partial` with an empty result and no delivery can indicate the older silent
   completion bug documented in the [2026-10-06 incident](../../postmortem/2026-10-06-partial-runs-without-replies.md).
 - `turn_limit` means all allowed model turns were consumed before a final answer.
