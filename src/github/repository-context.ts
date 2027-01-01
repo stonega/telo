@@ -1,12 +1,20 @@
-import type { Delivery, Workspace } from "../domain.ts";
+import {
+  type Delivery,
+  type GroupRepository,
+  groupTargets,
+  type Run,
+  requireThat,
+  type Workspace,
+} from "../domain.ts";
 import { groupRepositoryCurrent } from "../workspaces/group-repository.ts";
 import type { GitHubRepository } from "./app.ts";
-import { repositoryAccess } from "./user-access.ts";
+import { repositoryAccess, verifiedRepositoryAccess } from "./user-access.ts";
 
 export function selectableRepositories(
   w: Workspace,
   actor: string,
   chatId: string,
+  allowUnconfirmed = false,
 ) {
   if (
     !w.github?.installationId ||
@@ -14,12 +22,25 @@ export function selectableRepositories(
     !w.members.some((m) => m.id === actor && m.active)
   )
     return [];
+  const chat = w.chats.find((c) => c.id === chatId);
+  const binding = chat?.repository;
+  if (
+    (chatId !== actor && !chat?.active) ||
+    chat?.departed?.includes(actor) ||
+    (binding && !groupRepositoryCurrent(w, chatId, binding))
+  )
+    return [];
+  const allowed =
+    binding && new Set(groupTargets(binding).map((t) => t.repositoryId));
   return w.github.repositories.filter(
     (r) =>
+      (!allowed || allowed.has(r.id)) &&
       !r.archived &&
       !r.disabled &&
-      repositoryAccess(w, actor, r.id) &&
-      (chatId === actor || r.private === false),
+      (chatId === actor || r.private === false
+        ? repositoryAccess(w, actor, r.id, false, allowUnconfirmed)
+        : !!binding &&
+          verifiedRepositoryAccess(w, actor, r.id, false, allowUnconfirmed)),
   );
 }
 
@@ -94,6 +115,49 @@ export function recentRepositories(
     .map(({ repository }) => repository);
 }
 
+// A continuation can keep its original target. New multi-repository requests
+// need one unambiguous human mention, regardless of saved order.
+export function groupRequestTarget(
+  binding: GroupRepository,
+  request: string,
+  fallbackId?: number,
+) {
+  const targets = groupTargets(binding);
+  const text = request
+    .replace(
+      /https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)[^\s]*/gi,
+      " $1 ",
+    )
+    .replace(/\.git\b/gi, "")
+    .replace(/\.(?=\s|$)/g, "");
+  // An owner in a qualified name is not a separate short-name mention.
+  const qualifiedName = /(?<![\w./-])[\w.-]+\/[\w.-]+(?=$|[^\w.-])/g;
+  const unqualified = text.replace(qualifiedName, " ");
+  const named = targets.filter(
+    (t) =>
+      mentionPattern(t.full_name, true).test(text) ||
+      (targets.length > 1 &&
+        mentionPattern(t.full_name.split("/")[1] ?? t.full_name).test(
+          unqualified,
+        )),
+  );
+  // An outside target or ambiguous name requires clarification.
+  const qualified = text.match(qualifiedName) ?? [];
+  if (
+    named.length > 1 ||
+    qualified.some(
+      (name) =>
+        !targets.some((t) => t.full_name.toLowerCase() === name.toLowerCase()),
+    )
+  )
+    return;
+  return (
+    named[0]?.repositoryId ??
+    fallbackId ??
+    (targets.length === 1 ? targets[0]?.repositoryId : undefined)
+  );
+}
+
 export function selectedRepository(
   w: Workspace,
   actor: string,
@@ -101,14 +165,18 @@ export function selectedRepository(
   topicId: number,
   botId?: string,
   now = Date.now(),
+  request = "",
+  continuationRepositoryId?: number | null,
 ): GitHubRepository | undefined {
   const binding = w.chats.find((c) => c.id === chatId)?.repository;
-  if (binding)
-    return groupRepositoryCurrent(w, chatId, binding, botId)
-      ? selectableRepositories(w, actor, chatId).find(
-          (r) => r.id === binding.repositoryId,
-        )
-      : undefined;
+  if (binding) {
+    if (!groupRepositoryCurrent(w, chatId, binding, botId)) return;
+    const available = selectableRepositories(w, actor, chatId);
+    if (continuationRepositoryId !== undefined)
+      return available.find((r) => r.id === continuationRepositoryId);
+    const id = groupRequestTarget(binding, request);
+    return available.find((r) => r.id === id);
+  }
   const selection = w.repositorySelections?.find(
     (s) =>
       s.actor === actor &&
@@ -120,6 +188,23 @@ export function selectedRepository(
   );
   return selectableRepositories(w, actor, chatId).find(
     (r) => r.id === selection?.repositoryId,
+  );
+}
+
+/** Fence writes even when workspace autonomy would otherwise skip approval. */
+export function requireRunRepository(w: Workspace, run: Run, id: number) {
+  if (run.chatId === run.actor) return;
+  requireThat(
+    selectableRepositories(w, run.actor, run.chatId).some(
+      (repo) => repo.id === id,
+    ) &&
+      (!run.groupRepository || run.repository?.id === id) &&
+      (!run.workflowId ||
+        w.workflows
+          .find((f) => f.id === run.workflowId)
+          ?.spec.github?.repositoryIds.includes(id)),
+    "group_repository_target_mismatch",
+    403,
   );
 }
 

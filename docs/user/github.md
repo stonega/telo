@@ -56,13 +56,21 @@ separate verified evidence. These queries also work in repository schedules.
 
 GitHub 连接本身支持元数据、PR 改动及审查记录查询，不要求启动 Code Truth。理解仓库中更广泛的源码，使用 [Code Truth](code-truth.md)。分页、缺失补丁或截断会限制结论，可以要求继续查询并说明覆盖范围。
 
-私有仓库的交互式查询和 PR 操作使用私聊。私有仓库的定期群报告需要管理员批准来源与接收位置，见 [定时任务](workflows.md)。
+Use private chat for a private repository, or ask a workspace administrator
+to [bind it to a group](groups.md#bind-a-repository-for-feedback) whose entire
+audience can see its contents. Group reads require current access through
+the requester's linked GitHub account. PR actions retain their own write and
+approval checks. See [scheduled reports](workflows.md) for publication rules.
 
 ## 创建 Issue
 
 例如：“在 example/app 创建登录超时问题的 Issue，复现步骤是……”。
 
-机器人展示仓库、完整标题和正文。本人在十五分钟内点击 **Approve** 才会提交；**Reject** 放弃。发布后链接返回原聊天或 Topic。
+For workspace members, supervised mode shows the repository, title and body.
+Choose **Approve** within 15 minutes or **Reject**. Check-in and Full auto
+can submit issues automatically. In a group with a bound repository, people
+without workspace accounts can [submit feedback](groups.md#submit-feedback-without-a-workspace-account)
+with a separate confirmation. This grants no repository read access.
 
 标题最多 256 字符、正文最多 3,000 字符，当前不包含标签和指派人。以 App 身份发布，可能通知仓库订阅者。结果未知时先查 GitHub，避免重复创建。
 

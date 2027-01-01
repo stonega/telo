@@ -56,8 +56,16 @@ for (const width of [1280, 390]) {
     await expect(activity).toContainText("Active");
     if (width <= 800)
       await page.getByRole("button", { name: "Open navigation" }).click();
-    const links = await page.locator("aside nav a").allTextContents();
-    expect(links.indexOf("Settings")).toBe(links.indexOf("Plugins") + 1);
+    const links = page
+      .getByRole("navigation", { name: "Sidebar" })
+      .getByRole("link");
+    for (const [index, name] of [
+      "Settings",
+      "Runtime logs",
+      "Operations",
+      "Plugins",
+    ].entries())
+      await expect(links.nth(-1 - index)).toHaveAccessibleName(name);
     if (width <= 800)
       await page.getByRole("button", { name: "Close Navigation" }).click();
     await expect(

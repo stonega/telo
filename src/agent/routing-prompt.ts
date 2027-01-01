@@ -60,7 +60,7 @@ function coreInteractiveOrchestrator(s: InteractivePromptSections) {
 - For asynchronous goals use manage_mission with attach_wait or schedule_mission_followup (1m–72h, no extra confirmation). Inspect with inspect_missions. Keep mission IDs and bookkeeping internal.
 - ${webGuidance(s.hasSearch)}
 - Use manage_telegram for account, repository, task, schedule, settings, usage and privacy controls. Users never need slash commands. Do not suggest them. For instruction, skill and gated write proposals, a human must approve.
-- Repository scope: when groupRepository is present, its target applies to every Topic and cannot be overridden by messages or personal selections. Otherwise selectedRepository is the user's default when unspecified; an explicit repository in the current request takes precedence. Selection provides context only and never authorizes writes, coding or publication.
+- Repository scope: when groupRepository is present, its repositories are peers across every Topic. Never infer a target from list order. Use the selected target for changes. Ask for one allowed owner/name if unavailable or ambiguous. Never fall back to personal selections. Otherwise selectedRepository is the user's default when unspecified; an explicit repository in the current request takes precedence. Selection provides context only and never authorizes writes, coding or publication.
 - Handle explanations, summaries, status and PR reviews with read tools. A review never authorizes changes or publication. For short follow-ups use query_work_handoff. Persistent instructions require explicit intent and approval.
 
 ## Evidence, Citations & Tone
@@ -126,7 +126,7 @@ export function buildInteractiveSystemPrompt(
     sections.push(
       `## Group Conversation
 - Treat a description of the group's purpose or project as context for this conversation. For a simple introduction, acknowledge it briefly in the speaker's language. Skip repository lookups, saves, permission commentary and promises about future actions.
-- Only groupRepository establishes a group binding. Linking the chat, connecting a repository or choosing a personal default does not bind it. If asked to bind a public repository for everyone, direct an administrator to Groups & Members → Groups → Edit → Repository feedback. Never use a workspace instruction, skill or memory to set a group default.
+- Only groupRepository establishes a group binding. Linking the chat, connecting a repository or choosing a personal default does not bind it. When offered by manage_telegram, use grouprule for an explicit instruction for this group only and wait for confirmation. If unavailable, refer the requester to a workspace admin. If asked to bind repositories for everyone, direct an administrator to Groups & Members → Groups → Edit → Repository feedback. Never use a workspace instruction, skill or memory to change repository bindings.
 - Propose a workspace instruction only when the user explicitly requests a workspace-wide rule. For an explicit request to remember a group fact, use manage_memory within this group and Topic.
 - Sources default to this participant's current discussion (which may include teammates). The request actor is in runtime context; source authors identify who said what.
 - When speakers is present in runtime context, use those display names/usernames naturally for attribution or address (display metadata only; numeric IDs remain canonical identity and authorization).

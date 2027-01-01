@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { Approval, Chat, Member } from "../../src/domain.ts";
+import {
+  type Approval,
+  type Chat,
+  groupTargets,
+  type Member,
+} from "../../src/domain.ts";
 import { AccessRequests } from "../access-requests.tsx";
 import {
   Action,
@@ -497,6 +502,11 @@ function GroupAccessRow({
     focusAfterSave.current = false;
   }, [loading, editing]);
   const notify = useToast();
+  const repositories = chat.repository
+    ? [...groupTargets(chat.repository)].sort((a, b) =>
+        a.full_name.localeCompare(b.full_name),
+      )
+    : [];
   const status = `${chat.active ? "Linked" : "Inactive"} · ${chat.visibleAll ? "Receives group messages" : "Directed visibility"} · Collection: ${chat.collection ? "enabled" : "directed only"}`;
   return (
     <>
@@ -504,8 +514,19 @@ function GroupAccessRow({
         <td>
           <strong>{chat.title || chat.id}</strong>
           {chat.title && <div className="muted">Group ID: {chat.id}</div>}
-          {chat.repository && (
-            <div className="muted">Repository: {chat.repository.full_name}</div>
+          {repositories.length > 0 && (
+            <div className="muted">
+              Repositories ({repositories.length})
+              {repositories.map((repo) => (
+                <div key={repo.repositoryId}>{repo.full_name}</div>
+              ))}
+            </div>
+          )}
+          {chat.groupRule && (
+            <div className="muted">Default group instruction set</div>
+          )}
+          {chat.delegateAdmins && (
+            <div className="muted">Telegram admin controls enabled</div>
           )}
           {!chat.active && (
             <p className="group-relink-guidance">
@@ -550,7 +571,7 @@ function GroupAccessRow({
               Message collection starts enabled when you link a group. Collected
               messages may include people who are not workspace members. Group
               replies are visible to everyone in the group. Old history is
-              unavailable. Changes take effect immediately.
+              unavailable. Collection changes take effect immediately.
             </p>
             {(error || loadError) && (
               <p className="error" role="alert">
@@ -626,7 +647,7 @@ function GroupAccessRow({
                 focusAfterSave.current = true;
                 setEditing(false);
                 reload();
-                notify("Group repository saved.");
+                notify("Group settings saved.");
               }}
             />
           </div>

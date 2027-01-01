@@ -1,4 +1,4 @@
-import { requireThat, type Workspace } from "../domain.ts";
+import { groupTargets, requireThat, type Workspace } from "../domain.ts";
 import {
   recentRepositories,
   repositoryDeliveryAllowed,
@@ -23,16 +23,43 @@ export function repositoryMenu(
   requireThat(!w.settings.paused, "workspace_paused", 409);
   const binding = w.chats.find((c) => c.id === chatId)?.repository;
   if (binding) {
-    const selected = selectedRepository(w, actor, chatId, topicId, botId);
-    deliver(
-      w,
-      actor,
-      chatId,
-      selected
-        ? `This group and all its topics use ${selected.full_name} for repository feedback. Implementation requests are checked for risks and require your verified GitHub write access. A workspace administrator can change the binding in Groups & Members.`
-        : "This group's repository is unavailable. Ask a workspace administrator to check its binding in Groups & Members.",
-      { id: `repos:${botId}:${u.update_id}`, topicId },
-    );
+    const available =
+      binding.botId === botId ? selectableRepositories(w, actor, chatId) : [];
+    const matches = available
+      .filter((r) =>
+        r.full_name.toLowerCase().includes(query.trim().toLowerCase()),
+      )
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+    const shown = matches.slice(0, 10);
+    const text = !available.length
+      ? "No group repositories are available to you. Check your GitHub access or ask a workspace administrator to review the group settings."
+      : !matches.length
+        ? "No matching group repositories. Try a different name."
+        : [
+            `Group repositories for all topics (${matches.length}):`,
+            ...shown.map((r) => r.full_name),
+            ...(matches.length > shown.length
+              ? ["Search by name to see more."]
+              : []),
+            ...(groupTargets(binding).length > 1
+              ? ["Name one repository for changes."]
+              : []),
+            "Implementation requires a risk check and your verified GitHub write access.",
+          ].join("\n");
+    const id = deliver(w, actor, chatId, text, {
+      id: `repos:${botId}:${u.update_id}`,
+      topicId,
+    });
+    const item = w.deliveries.find((d) => d.id === id);
+    if (item && shown.length && w.github?.installationId) {
+      item.botId = botId;
+      item.repositoryMenu = {
+        installationId: w.github.installationId,
+        revision: w.github.revision,
+        expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
+        repositories: shown.map(({ id, full_name }) => ({ id, full_name })),
+      };
+    }
     return;
   }
   const selected = selectedRepository(w, actor, chatId, topicId, botId);
@@ -41,7 +68,7 @@ export function repositoryMenu(
   const text = !w.github?.installationId
     ? "No GitHub repositories are connected. Ask your workspace admin to connect and select repositories in the admin panel."
     : !available.length
-      ? "No active repositories are available here. Check your GitHub access or ask your workspace admin; private repositories are available only in private chat."
+      ? "No active repositories are available here. Check your GitHub access or ask your workspace admin; private repositories require a group binding or private chat."
       : !repositories.length
         ? "No matching active repositories. Tell me the repository name to search."
         : `Choose a repository for this conversation.\nRecently mentioned first, then latest GitHub activity.\nShowing ${repositories.length} of ${available.length} active repositories. Tell me a repository name to search.`;

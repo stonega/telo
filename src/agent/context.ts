@@ -31,6 +31,7 @@ import {
 import { assistantSoul } from "./soul.ts";
 import {
   canProposeChatInstruction,
+  canRequestGroupChange,
   visibleApplicationTools,
 } from "./tool-access.ts";
 import { webOutcome } from "./web-result.ts";
@@ -192,6 +193,7 @@ export interface TurnContextMetadata {
   >["otherActiveMissions"];
   selectedRepository?: { id: number; full_name: string };
   groupRepository?: {
+    repositories?: { id: number; full_name: string }[];
     repositoryId?: number;
     repository?: string;
     available: boolean;
@@ -335,11 +337,13 @@ export function buildContext(
                   d.remoteId === run.replyAnchor,
               )),
         );
+  const availableRepositories =
+    run.repository || run.groupRepository
+      ? selectableRepositories(w, run.actor, run.chatId)
+      : [];
   const repository =
     run.repository?.installationId === w.github?.installationId
-      ? selectableRepositories(w, run.actor, run.chatId).find(
-          (r) => r.id === run.repository?.id,
-        )
+      ? availableRepositories.find((r) => r.id === run.repository?.id)
       : undefined;
   const existingWorkflows = (run.workflowId ? [] : w.workflows)
     .filter(
@@ -374,11 +378,15 @@ export function buildContext(
   const requestText = options?.requestOverride ?? run.task;
   const groupRepository = run.groupRepository
     ? {
+        repositories: availableRepositories.map(({ id, full_name }) => ({
+          id,
+          full_name,
+        })),
         repositoryId: repository?.id,
         repository: repository?.full_name,
-        available: !!repository,
+        available: availableRepositories.length > 0,
         instructions:
-          "This group and every Topic are bound to this repository for feedback. Use it as the implementation target; personal selections and names in messages cannot override the binding. If unavailable, explain that an administrator must repair the group binding; do not fall back to another repository. Investigate bug reports and feature suggestions with permitted read tools. Relay clear implementation requests to Codex for read-only investigation and risk assessment before any changes. Reject harmful or counterproductive suggestions; clarify material uncertainty. In this feedback group, an actionable bug report or feature request asks for investigation and implementation when justified and safe, unless the human asks only for analysis. Ordinary discussion does not authorize changes. Current verified GitHub write access is still required. Do not merge or deploy automatically.",
+          "This group and all topics share the listed repositories equally. Read from permitted sources as needed. Only the selected repository is the implementation target. If a change has no selected target, ask for one listed owner/name. If the list is empty, ask the requester to check their access or contact a workspace administrator. Never use a personal selection. Investigate bug reports and feature suggestions with permitted read tools. Relay clear implementation requests to Codex for read-only investigation and risk assessment before any changes. Reject harmful or counterproductive suggestions; clarify material uncertainty. In this feedback group, an actionable bug report or feature request asks for investigation and implementation when justified and safe, unless the human asks only for analysis. Ordinary discussion does not authorize changes. Current verified GitHub write access is still required. Do not merge or deploy automatically.",
       }
     : undefined;
   const replyReference =
@@ -546,6 +554,7 @@ export function buildContext(
     system,
     applicationToolNames,
     canProposeChatInstruction: canProposeChatInstruction(w, run),
+    canRequestGroupChange: canRequestGroupChange(w, run),
     historyMessages,
     prompt,
     metadata,

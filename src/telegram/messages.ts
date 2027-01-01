@@ -75,6 +75,20 @@ const failures: Record<string, string> = {
     "I couldn’t understand that request. Tell me what you want to do, or ask for help.",
   not_found:
     "I couldn’t find an accessible task or request. Ask for task status in its conversation.",
+  group_delegation_required:
+    "Ask a workspace administrator to allow Telegram admins to manage this group in Groups & Members.",
+  telegram_admin_required:
+    "I could not verify your current Telegram admin role in this group.",
+  group_issue_expired:
+    "This issue request expired or was already handled. Check the group before requesting another.",
+  group_issue_duplicate:
+    "This feedback has already been submitted. Cancel this draft.",
+  group_issue_membership_required:
+    "I could not verify your current membership in this group. Check with a group admin and try again.",
+  group_change_expired:
+    "This change expired or group settings changed. Request it again.",
+  group_repository_target_mismatch:
+    "Choose one of this group's bound repositories by its full owner/name.",
   access_denied:
     "This action is not available with your current access. Ask the workspace administrator to review your access.",
   run_timeout:

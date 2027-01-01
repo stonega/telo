@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { Fault, requireThat, type Workspace } from "../domain.ts";
+import {
+  Fault,
+  type GroupRepository,
+  groupTargets,
+  requireThat,
+  type Workspace,
+} from "../domain.ts";
 import type { GitHubApp } from "../github/app.ts";
 import { githubConnectionRevision } from "../github/config.ts";
 import {
@@ -86,6 +92,10 @@ export function checkReferenceSources(
         (w.github.repositoryRevisions?.[source.repositoryId] ?? 0) ===
           source.repositoryRevision &&
         repository?.full_name === source.repository &&
+        referenceAllowed(
+          task.groupRepository ?? task.chatId !== task.actor,
+          repository,
+        ) &&
         !repository.archived &&
         !repository.disabled,
       "coding_reference_source_changed",
@@ -115,12 +125,23 @@ export interface ReferenceContextSource {
   text: string;
 }
 
+function referenceAllowed(
+  group: boolean | GroupRepository,
+  repo: { id: number; private?: boolean },
+) {
+  if (!group) return true;
+  if (group === true) return repo.private === false;
+  return groupTargets(group).some(
+    (t) => t.repositoryId === repo.id && (t.private ?? false) === repo.private,
+  );
+}
+
 export function normalizeReferenceRepositoryIds(
   w: Workspace,
   targetRepositoryId: number,
   actors: string[],
   ids: readonly number[] = [],
-  groupBound = false,
+  groupBound: boolean | GroupRepository = false,
 ) {
   const unique: number[] = [];
   for (const id of ids) {
@@ -140,7 +161,7 @@ export function normalizeReferenceRepositoryIds(
       repository &&
         !repository.archived &&
         !repository.disabled &&
-        (!groupBound || repository.private === false),
+        referenceAllowed(groupBound, repository),
       "coding_reference_source_unavailable",
       409,
     );
@@ -159,7 +180,7 @@ export function requestedReferences(
 ) {
   const repositories = w.github?.repositories ?? [];
   const contributors = referenceContributors(task, inputs);
-  const groupBound = !!task.groupRepository;
+  const groupBound = task.groupRepository ?? task.chatId !== task.actor;
   const text = referenceTexts(contributors, inputs, contextSources, true).join(
     "\n",
   );
@@ -178,7 +199,7 @@ export function requestedReferences(
   const mentioned = repositories.filter((repository) => {
     if (repository.id === task.payload.repositoryId) return false;
     if (explicitIds.includes(repository.id)) return false;
-    if (groupBound && repository.private !== false) return false;
+    if (!referenceAllowed(groupBound, repository)) return false;
     const name = repository.full_name.split("/")[1] ?? "";
     return (
       mentions(text, repository.full_name) ||
@@ -195,7 +216,7 @@ export function requestedReferences(
     requireThat(
       !repository.archived &&
         !repository.disabled &&
-        (!groupBound || repository.private === false),
+        referenceAllowed(groupBound, repository),
       "coding_reference_source_unavailable",
       409,
     );

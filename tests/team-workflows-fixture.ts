@@ -87,6 +87,7 @@ export function developmentTask(
   actor = "101",
   chatId = actor,
   topicId = 0,
+  repositoryId = 7001,
 ): DevelopmentTask {
   const r = requestRun(w, actor, chatId, topicId);
   r.status = "succeeded";
@@ -99,7 +100,7 @@ export function developmentTask(
     topicId,
     sourceId: r.sources.at(-1)?.id as string,
     payload: codingDestination(w, actor, {
-      repositoryId: 7001,
+      repositoryId,
       title: "Fix the login bug",
       body: "Retain the original session behavior",
     }),

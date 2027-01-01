@@ -184,7 +184,8 @@ function checkLocalScope(
     expectedInstallationId !== undefined ? 409 : 403,
   );
   requireThat(
-    run.chatId === run.actor || input.visibility === "public",
+    run.chatId === run.actor ||
+      (!run.groupRepository && input.visibility === "public"),
     "github_repo_private_chat_required",
     403,
   );

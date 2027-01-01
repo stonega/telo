@@ -94,6 +94,8 @@ export function createRun(
     botId?: string;
     continueFrom?: number;
     groupRecap?: boolean;
+    // A continuation must not interpret wakeup evidence as a new user target.
+    continuationRepositoryId?: number | null;
     followup?: Run["followup"];
     liveInput?: boolean;
     now?: Date;
@@ -109,10 +111,9 @@ export function createRun(
   if (options.workflowId)
     requireThat(workflow?.status === "active", "workflow_inactive", 409);
   const now = options.now ?? new Date();
-  const groupRepo =
-    !options.workflowId && options.botId
-      ? structuredClone(w.chats.find((c) => c.id === chatId)?.repository)
-      : undefined;
+  const group =
+    chatId === actor ? undefined : w.chats.find((c) => c.id === chatId);
+  const groupRepo = structuredClone(group?.repository);
   const selectedRepo =
     !options.workflowId && options.botId
       ? selectedRepository(
@@ -122,17 +123,14 @@ export function createRun(
           topicId,
           options.botId,
           now.getTime(),
+          task,
+          options.continuationRepositoryId,
         )
       : undefined;
   const activeRepoIds = new Set<number>();
-  if (groupRepo?.repositoryId) {
-    activeRepoIds.add(groupRepo.repositoryId);
-  } else {
-    if (selectedRepo?.id) activeRepoIds.add(selectedRepo.id);
-    for (const repoId of workflow?.spec.github?.repositoryIds ?? []) {
-      activeRepoIds.add(repoId);
-    }
-  }
+  if (selectedRepo?.id) activeRepoIds.add(selectedRepo.id);
+  for (const repoId of workflow?.spec.github?.repositoryIds ?? [])
+    activeRepoIds.add(repoId);
   const pins = workflow
     ? workflow.spec.skillId
       ? [{ id: workflow.spec.skillId, version: workflow.skillVersion ?? 0 }]
@@ -206,6 +204,7 @@ export function createRun(
             r.status === "running" &&
             Date.parse(r.leaseUntil ?? "") > now.getTime() &&
             !r.workflowId &&
+            (!groupRepo || r.repository?.id === selectedRepo?.id) &&
             !r.codingTaskId &&
             !r.workflowActivation &&
             !r.followup &&
@@ -257,7 +256,7 @@ export function createRun(
     )
     .sort((a, b) => a.at.localeCompare(b.at));
   const sources = candidates.map((message) => structuredClone(message));
-  const instructions = w.instructions
+  const instructions: Run["instructions"] = w.instructions
     .filter(
       (i) =>
         i.active &&
@@ -266,14 +265,20 @@ export function createRun(
           (i.scope === "workflow" && i.workflowId === workflow?.id)),
     )
     .map((i) => structuredClone(i));
+  if (group?.groupRule && !options.workflowId)
+    instructions.push({
+      ...group.groupRule,
+      scope: "group",
+      id: `group-${group.id}`,
+      active: true,
+      version: group.repositoryRevision ?? 0,
+      provenance: "group_settings",
+    });
   const run: Run = {
     id: options.id ?? randomUUID(),
     actor,
     groupRepository: groupRepo,
-    groupRepositoryVersion:
-      !options.workflowId && chatId !== actor
-        ? (w.chats.find((c) => c.id === chatId)?.repositoryRevision ?? 0)
-        : undefined,
+    groupRepositoryVersion: group ? (group.repositoryRevision ?? 0) : undefined,
     repository:
       selectedRepo && w.github?.installationId
         ? {

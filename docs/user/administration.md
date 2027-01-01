@@ -13,6 +13,11 @@
 
 首个 `/setup` 账号是部署管理员。面板账号和 Telegram 身份分开管理；创建面板账号不会自动加入 Telegram，邀请成员也不会创建面板账号。
 
+Telegram group owners and administrators keep their existing workspace role.
+A workspace administrator can [delegate specific controls](groups.md#delegate-group-management)
+for each linked group or [edit its default instruction](groups.md#edit-the-default-group-instruction) directly. Delegation starts off and cannot grant GitHub access,
+workspace administration or global skill publication.
+
 ## 邀请成员
 
 1. Open **Groups & Members → Members → New** and copy the link in **Add member**.

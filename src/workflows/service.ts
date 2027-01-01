@@ -18,6 +18,7 @@ import { checkPullApproval } from "../github/pull-requests.ts";
 import { checkRepositoryCreateApproval } from "../github/repositories.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { approveSkill } from "../skills/proposals.ts";
+import { validateInstruction } from "../workspaces/instruction.ts";
 import {
   audience,
   audit,
@@ -189,13 +190,7 @@ export function proposeInstruction(
   replaceId?: string,
 ) {
   authorize(w, actor, scope === "workspace");
-  requireThat(body.trim() && body.length <= 4000, "invalid_instruction");
-  requireThat(
-    !/-----BEGIN .*PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}|\d{8,}:[A-Za-z0-9_-]{30,}/.test(
-      body,
-    ),
-    "instruction_contains_secret",
-  );
+  validateInstruction(body);
   if (scope === "workflow")
     requireThat(
       w.workflows.some((f) => f.id === workflowId && f.owner === actor),

@@ -79,11 +79,8 @@ export function resolveRunRepositoryIds(
   >,
 ): Set<number> {
   const ids = new Set<number>();
-  if (run.groupRepository?.repositoryId) {
-    ids.add(run.groupRepository.repositoryId);
-    return ids;
-  }
   if (run.repository?.id) ids.add(run.repository.id);
+  if (run.groupRepository && !run.workflowId) return ids;
   for (const repoId of run.githubRead?.repositoryIds ?? []) {
     ids.add(repoId);
   }

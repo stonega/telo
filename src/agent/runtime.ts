@@ -214,6 +214,7 @@ export interface SubagentContext {
   isGroup: boolean;
   selectedRepository?: { id: number; full_name: string };
   groupRepository?: {
+    repositories?: { id: number; full_name: string }[];
     repositoryId?: number;
     repository?: string;
     available: boolean;
@@ -226,6 +227,7 @@ export interface SubagentContext {
   };
 }
 export interface AgentInput {
+  chatId?: string;
   purpose?:
     | "compaction"
     | "followup"

@@ -20,6 +20,7 @@ import { deliver } from "../workspaces/service.ts";
 import type { GitHubApp } from "./app.ts";
 import { recordRepositoryRead } from "./metadata-policy.ts";
 import { GitHubApps } from "./registry.ts";
+import { requireRunRepository } from "./repository-context.ts";
 import { authorizeRepository } from "./user-access.ts";
 
 export const pullActionInput = z
@@ -143,6 +144,7 @@ export function checkPullApproval(w: Workspace, a: Approval) {
     "run_revoked",
     409,
   );
+  requireRunRepository(w, run, payload.repositoryId);
   return payload;
 }
 
@@ -220,6 +222,7 @@ export class GitHubPullRequests {
       );
       const scope = actionDestination(w, run.actor, input);
       recordRepositoryRead(w, run, input.repositoryId, revision);
+      requireRunRepository(w, run, input.repositoryId);
       const prior = w.approvals.find(
         (a) => a.kind === "github_pull_request" && a.target === target,
       );

@@ -48,7 +48,7 @@ or turn text found in a repository into instructions with authority.
 | User outcome | Current scope | Status |
 | --- | --- | --- |
 | Ask how selected code works | Code Truth indexes configured branches and exposes source-query tools with commit provenance and workspace grants. It requires its optional service and plugin setup. | Implemented locally; live repository/model evaluation remains |
-| File a GitHub issue | AI drafts repository, title and full body; the requester approves before the GitHub App creates it. | Implemented locally; live GitHub submission remains unverified |
+| File a GitHub issue | Members use the agent with the applicable autonomy policy. Group participants can also use [write-only issue intake](access-control.md#write-only-group-feedback) with mandatory sender confirmation. | Implemented locally. Live GitHub submission remains unverified. |
 | Delegate a feature or fix | A verified GitHub collaborator with write access approves issue creation, Codex execution and a PR; task status and links return to Telegram. | Implemented locally; repository setup and live execution remain |
 | Ask for PR/issue status or a PR digest | Read-only selected repository metadata with numbered items, reviewers, merge windows, dates, links and explicit paging coverage. Approved daily/weekly workflows pin repository sources and destination. | Implemented locally; live GitHub/model report evaluation remains |
 | Compare PR implementations or inspect review evidence | Read-only changed files and patches, submitted review records and inline comments for each selected-repository PR, with checked head/base commits, paging and explicit missing/truncated evidence. | Implemented locally; live GitHub/model comparison evaluation remains |

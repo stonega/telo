@@ -5,6 +5,7 @@ import {
   type Workspace,
 } from "../domain.ts";
 import { githubRepositoryScopeCurrent } from "./config.ts";
+import { selectableRepositories } from "./repository-context.ts";
 import { repositoryAccess } from "./user-access.ts";
 
 export function repositorySourcesAllowed(
@@ -39,21 +40,48 @@ export function workflowRepositoriesAllowed(
   scope: RepositorySources,
   allowUnconfirmed = false,
 ) {
+  if (!repositorySourcesAllowed(w, actor, scope, allowUnconfirmed))
+    return false;
+  if (chatId === actor) return true;
+  const chat = w.chats.find((c) => c.id === chatId);
+  if (!chat?.active) return false;
+  if (
+    chat.repository &&
+    !groupSourcesAllowed(w, actor, chatId, scope, allowUnconfirmed)
+  )
+    return false;
   return (
-    repositorySourcesAllowed(w, actor, scope, allowUnconfirmed) &&
-    (chatId === actor ||
-      scope.repositoryIds.every(
-        (id) =>
-          w.github?.repositories.find((r) => r.id === id)?.private === false,
-      ) ||
-      w.members.some((m) => m.id === actor && m.active && m.role !== "member"))
+    scope.repositoryIds.every(
+      (id) =>
+        w.github?.repositories.find((r) => r.id === id)?.private === false,
+    ) ||
+    w.members.some((m) => m.id === actor && m.active && m.role !== "member")
   );
+}
+
+function groupSourcesAllowed(
+  w: Workspace,
+  actor: string,
+  chatId: string,
+  scope: RepositorySources,
+  allowUnconfirmed = false,
+) {
+  const ids = new Set(
+    selectableRepositories(w, actor, chatId, allowUnconfirmed).map((r) => r.id),
+  );
+  return scope.repositoryIds.every((id) => ids.has(id));
 }
 
 export function githubReadAllowed(w: Workspace, r: Run, scope = r.githubRead) {
   if (!scope) return true;
   if (!repositorySourcesAllowed(w, r.actor, scope)) return false;
   if (r.chatId === r.actor) return true;
+  const chat = w.chats.find((c) => c.id === r.chatId);
+  if (!chat?.active) return false;
+  if (chat.repository) {
+    if (!groupSourcesAllowed(w, r.actor, r.chatId, scope)) return false;
+    if (!r.workflowId) return true;
+  }
   if (
     scope.repositoryIds.every(
       (id) =>

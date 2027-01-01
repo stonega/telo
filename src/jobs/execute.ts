@@ -507,6 +507,7 @@ export class Executor {
         ...(meta.groupRepository
           ? {
               groupRepository: {
+                repositories: meta.groupRepository.repositories,
                 repositoryId: meta.groupRepository.repositoryId,
                 repository: meta.groupRepository.repository,
                 available: meta.groupRepository.available,
@@ -531,6 +532,7 @@ export class Executor {
         system: context.system,
         historyMessages: context.historyMessages,
         prompt: context.prompt,
+        chatId: claimed.chatId,
         subagentContext: !claimed.workflowId
           ? buildSubagentContext(context.metadata)
           : undefined,
@@ -543,6 +545,7 @@ export class Executor {
             this.chat,
             claimed.workflowId ? "workflow" : "interactive",
             context.canProposeChatInstruction,
+            context.canRequestGroupChange,
           ).filter((tool) => context.applicationToolNames.has(tool.name)),
           ...orchestrationTools(
             this.store,

@@ -36,24 +36,34 @@ Verified workspace owner/admin members can instead ask “Help me link a Telegra
 
 ## Bind a repository for feedback
 
-Introducing a project in chat gives the bot context for the discussion.
-Linking a group and connecting a repository are separate from choosing the
-group's repository. To use one target across Topics, a panel administrator
-can set it here without granting members additional roles.
+A group can share any set of active repositories connected to the workspace.
+All selected repositories are peers. The binding tells Telo where to look for
+feedback and which projects can receive changes.
 
-1. Connect and select the target repository in the [GitHub plugin](github.md).
-2. Open **Groups & Members**, choose the group's pencil icon (**Edit**) and find
+1. Select repositories in the [GitHub plugin](github.md).
+2. Open **Groups & Members → Groups**, choose the group's pencil icon and find
    **Repository feedback**.
-3. Search for a repository, select it and choose **Save repository**. The saved
-   group row shows the repository name. Every member and Topic uses this target,
-   including newly created Topics. Personal repository choices cannot override it.
+3. Check the repositories you want. Search keeps earlier selections. Choose
+   **Save changes** and verify the names in the group row.
 
-Group bindings support active public repositories. Keep private repository work
-in private chat. An active workspace member with current verified GitHub write
-access can address an actionable bug report or feature request to the bot, such
-as “@your_bot the next-page button repeats page one; please fix it.” To request
-investigation without changes, say “analyze only.” Other group members gain no
-repository write access from the binding.
+The list applies to every Topic. A single repository is selected automatically.
+With several, name the target in your request, for example “@your_bot open an
+issue in example/web about the missing icon.” A unique short name also works.
+A new request with no clear target needs clarification before a write.
+Continuing an existing task keeps its target. Personal selections and automatic
+GitHub actions cannot override the group list.
+
+You can bind public and private repositories together. To query a private
+repository, the requester needs current read access through a linked GitHub
+account. [Submitting an issue](#submit-feedback-without-a-workspace-account)
+is a separate, write-only action.
+**Everyone in the group can see replies, including people without GitHub access.**
+Choose a group whose entire audience may receive that information.
+
+An active member with verified GitHub write access can send an actionable bug
+report or feature request such as “@your_bot the next-page button in example/web
+repeats page one. Please fix it.” Say “analyze only” to request investigation
+without changes. Binding a repository does not grant write access.
 
 The bot investigates the repository and checks correctness, security, privacy,
 destructive effects and product fit before implementing feedback. Harmful or
@@ -63,11 +73,73 @@ unverified risk check cannot authorize implementation. Model review can miss ris
 review the resulting PR before merging. Checked implementations open a PR; merging
 and deployment retain their existing explicit approvals. See [Codex](codex.md).
 
-Choose **No group repository → Save repository** to remove the binding. Changing
-or removing it stops earlier work under that binding. Relinking clears it; select
-the repository again after relinking. If the bot or GitHub connection changes, or
-the repository becomes unavailable, an administrator must repair and save the
-binding before new work. Existing scheduled reports keep their own approved scope.
+Uncheck all repositories and choose **Save changes** to remove the entire list.
+This restores personal selection among accessible public repositories. Changes
+to the binding invalidate older group work. Relinking clears the list. If a
+bound repository becomes unavailable, fix the connection or remove that entry
+and save again. A scheduled GitHub report must fit inside the group list and
+its approved sources. Review suspended reports after changing the list.
+
+## Submit feedback without a workspace account
+
+Anyone in a linked Telegram group with a bound repository can explicitly ask
+the bot to file an issue, including people who have never joined Telo. This
+works with message collection off. The GitHub App must be able to create issues.
+
+1. Mention the bot or reply to it. With one bound repository, try
+   “@your_bot Open an issue: Login times out”. With several, give one target
+   such as “@your_bot Open an issue in example/web: Login times out”.
+   Put details on subsequent lines of that same message.
+2. Check the title and details on the group card. Only your current message
+   supplies the issue text. Attachments, quoted messages and chat history are
+   excluded. Avoid secrets and personal data.
+3. Choose **Submit issue** within 15 minutes or **Cancel**. Only you can
+   confirm in the original group and Topic. This guest flow always asks for
+   confirmation, including when automatic writes are enabled for members.
+4. The bot posts the outcome in the same Topic. A public issue gets a link.
+   For a private repository, the receipt confirms submission without a link.
+   If the outcome is uncertain, ask a maintainer to check before trying again.
+
+The bot must be able to verify Telegram membership. People with disabled
+workspace accounts cannot use this route. It grants no workspace membership,
+repository browsing, coding or other bot tools. Workspace members can continue
+using the usual [GitHub actions](github.md).
+
+One person can have one pending issue in a group. The group accepts up to
+three drafts per person and 20 total in ten minutes, counting cancellations.
+The bot checks matching titles and details for the same repository in this
+group over the last 24 hours, ignoring case and whitespace differences.
+
+## Edit the default group instruction
+
+In Admin, open **Groups & Members → Groups**, choose the group's pencil icon
+and edit **Default group instruction**. Enter up to 2,000 characters and choose
+**Save changes**. Reopen the editor to review the saved text. Clear the field
+and save to remove it. This works without a GitHub connection or a repository.
+
+The instruction applies to new interactive requests in every Topic of this
+group, alongside workspace instructions. It does not affect other groups,
+private chats, permissions or approved schedules. Saving settings changes
+stops earlier group work.
+
+## Delegate group management
+
+**Allow Telegram admins to manage this group** starts off. Enabling it lets
+active workspace members who currently own or administer this Telegram group
+replace or clear the group instruction
+and change message collection. Only workspace administrators can change the
+allowed list or delegate management. GitHub permissions are checked separately.
+
+For example, ask “Use concise replies as the rule for this group only.” Review the complete change and
+confirm from the requesting account in the same Topic within ten minutes.
+Delegated changes require a fresh Telegram role check at the request and again
+at confirmation. If verification fails, the change is refused. A group role
+does not permit publishing global skills or changing workspace instructions.
+
+When Telo receives a departure or removal event, it blocks that person's work
+in this group while preserving their workspace account, direct messages and
+other groups. A new membership event allows new work. Cancelled work stays
+cancelled. Removing the bot deactivates the group until it is linked again.
 
 ## 在群里提问
 
@@ -106,8 +178,8 @@ administrator and an active workspace member.
 ## Topic 与自然追问
 
 Discussions stay within the current group and Topic. Unbound groups keep personal
-repository choices per Topic; repository-bound groups share one target across all
-Topics. Replying to a retained bot answer joins that public discussion.
+repository choices per Topic. Bound groups share one list of equally ranked repositories
+across all Topics. Replying to a retained bot answer joins that public discussion.
 
 明确提问得到回答后，在 Telegram 能送达普通消息的前提下，同一成员可在约五分钟内用“再详细点”“换成英文”等清楚追问继续（也支持附带简短说明文字的截图/文件追问），无需重新 @。其他成员发言不会接管你的讨论。指向别人或无关的消息会结束自动关注。
 
@@ -144,7 +216,7 @@ This refreshes visibility without changing your collection choice. Telo cannot
 read messages from before the bot joined or messages Telegram never delivered.
 
 In **Groups & Members**, open the group row's pencil icon (**Edit**) and choose
-**Disable message collection**, or ask “Disable message collection in this group” as a workspace administrator, to stop collecting future ordinary messages.
+**Disable message collection**, or ask “Disable message collection in this group” as a workspace administrator or delegated group administrator, to stop collecting future ordinary messages.
 Directed requests still work. Existing retained data follows the retention policy;
 turning collection off does not delete it. Choose **Enable message collection** or
 ask “Enable message collection in this group” to turn it back on. Existing groups keep their saved collection
@@ -154,6 +226,9 @@ choice until you change it or relink; the new default does not override an opt-o
 
 `/recap` 总结当前授权消息。明确“最近七天”“只总结这个 Topic”“列出决策和阻塞”等要求，有助于限定范围。定期总结见 [定时任务与报告](workflows.md)。
 
-群内回答对群成员可见，私聊历史不会带入群中。私有仓库的交互式查询使用私聊；需要在群中发送私有仓库的定期报告，由管理员检查来源、目的地和披露范围后批准。
+Everyone in the group can see group replies. Private chat history stays
+separate. Use private chat for sensitive questions. A [bound repository](#bind-a-repository-for-feedback)
+can supply interactive answers to the whole group. [Private repository reports](workflows.md)
+require a workspace owner or admin as the workflow owner.
 
 共享记忆以群和 Topic 隔离，不会因为用户在私聊讲过同一件事就自动公开。详见 [记忆与隐私](memory-and-privacy.md)。

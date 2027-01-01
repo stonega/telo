@@ -18,6 +18,8 @@ import { encrypt, hash, passwordHash } from "../../src/setup/credentials.ts";
 import { SetupService } from "../../src/setup/service.ts";
 import { updateSchema } from "../../src/telegram/router.ts";
 import { Ingress } from "../../src/telegram/webhook.ts";
+import { saveGroupRepository } from "../../src/workspaces/group-repository.ts";
+import { createRun, deliver } from "../../src/workspaces/service.ts";
 import { workspace } from "../fixtures.ts";
 
 const rootUrl = process.env.TEST_DATABASE_URL;
@@ -171,7 +173,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         },
       });
     }
-    test("group repository API enforces management authority, revisions and public scope across all topics", async () => {
+    test("group repository API enforces management authority, revisions and shared scope across all topics", async () => {
       const w = await seed();
       await ingress.accept(update((await issue(w)).command));
       await store.change(w.id, (saved) => {
@@ -186,10 +188,11 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       });
       const path = `/api/admin/workspaces/${w.id}/chats/-100200/repository`;
       const call = (
-        repositoryId: number | null,
+        repositoryId: number[] | number | null | undefined,
         revision: number,
         session = credentials,
         headers = {},
+        settings = {},
       ) =>
         app.request(path, {
           method: "PUT",
@@ -200,7 +203,13 @@ const rootUrl = process.env.TEST_DATABASE_URL;
             "content-type": "application/json",
             ...headers,
           },
-          body: JSON.stringify({ repositoryId, revision }),
+          body: JSON.stringify({
+            ...(Array.isArray(repositoryId)
+              ? { repositoryIds: repositoryId }
+              : { repositoryId }),
+            revision,
+            ...settings,
+          }),
         });
       const read = () =>
         app.request(path, {
@@ -208,7 +217,8 @@ const rootUrl = process.env.TEST_DATABASE_URL;
         });
       const initial = await (await read()).json();
       expect(initial.repositories).toEqual([
-        { id: 1, full_name: "example/public" },
+        { id: 1, full_name: "example/public", private: false },
+        { id: 2, full_name: "example/private", private: true },
       ]);
       expect((await call(1, initial.revision, memberCredentials)).status).toBe(
         403,
@@ -227,7 +237,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           })
         ).status,
       ).toBe(403);
-      expect((await call(2, initial.revision)).status).toBe(409);
+      expect((await call(404, initial.revision)).status).toBe(409);
       expect((await call(1, initial.revision, adminCredentials)).status).toBe(
         200,
       );
@@ -244,20 +254,283 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       expect(
         saved.runs.every(
           (run) =>
-            run.repository?.id === 1 && run.groupRepository?.repositoryId === 1,
+            run.repository?.id === 1 &&
+            run.groupRepository?.revision === initial.revision + 1,
         ),
       ).toBe(true);
       expect(saved.members.find((m) => m.id === "202")?.github).toBeUndefined();
       expect(saved.chats[0]?.repository?.savedBy).toBe("303");
       const bound = await (await read()).json();
       expect(bound.available).toBe(true);
-      expect((await call(null, bound.revision)).status).toBe(200);
+      await store.change(w.id, (saved) => {
+        saved.github?.repositories.push({
+          id: 3,
+          full_name: "example/web",
+          private: false,
+        });
+      });
+      const settings = {
+        delegateAdmins: true,
+        groupRule: "Answer briefly.",
+      };
+      expect(
+        (await call([1, 2, 3], bound.revision, memberCredentials, {}, settings))
+          .status,
+      ).toBe(403);
+      expect(
+        (await call([1, 404], bound.revision, adminCredentials, {}, settings))
+          .status,
+      ).toBe(409);
+      expect(
+        (await call([3, 2, 1], bound.revision, adminCredentials, {}, settings))
+          .status,
+      ).toBe(200);
+      const multi = await (await read()).json();
+      expect(multi).toMatchObject({
+        groupRule: settings.groupRule,
+        delegateAdmins: true,
+        binding: {
+          repositories: [
+            { repositoryId: 1 },
+            { repositoryId: 2, private: true },
+            { repositoryId: 3 },
+          ],
+        },
+      });
+      expect((await call(null, multi.revision)).status).toBe(200);
       expect((await store.read(w.id)).runs.every((run) => run.cancelled)).toBe(
         true,
       );
       expect((await store.read(w.id)).chats[0]?.repository).toBeUndefined();
+      const next = multi.revision + 1;
+      const changeRule = (revision: number, groupRule: string) =>
+        call(undefined, revision, adminCredentials, {}, { groupRule });
+      expect(
+        (
+          await call(
+            undefined,
+            next,
+            memberCredentials,
+            {},
+            { groupRule: "Not authorized" },
+          )
+        ).status,
+      ).toBe(403);
+      expect((await changeRule(next, "Reply in Spanish.")).status).toBe(200);
+      expect((await changeRule(next, "Stale edit")).status).toBe(409);
+      await ingress.accept(update((await issue(w)).command, -100201));
+      const updated = await store.read(w.id);
+      expect(
+        updated.audit.some(
+          (a) =>
+            a.action === "chat.settings_saved" &&
+            a.target === "-100200" &&
+            a.actor === "303",
+        ),
+      ).toBe(true);
+      expect(updated.instructions).toEqual([]);
+      expect(
+        createRun(updated, "202", "Hello", "-100201", 0, "fixture", {
+          botId: "999",
+        }).instructions,
+      ).toEqual([]);
+      expect(updated.chats[0]?.repository).toBeUndefined();
+      for (const topic of [0, 40]) {
+        const run = createRun(
+          updated,
+          "202",
+          "Hello",
+          "-100200",
+          topic,
+          "fixture",
+          { botId: "999" },
+        );
+        expect(run.instructions).toContainEqual(
+          expect.objectContaining({
+            scope: "group",
+            body: "Reply in Spanish.",
+          }),
+        );
+      }
+      expect(
+        createRun(updated, "202", "hello", "202", 0, "fixture").instructions,
+      ).toEqual([]);
+      expect((await changeRule(next + 1, "")).status).toBe(200);
+      expect((await store.read(w.id)).chats[0]?.groupRule).toBeUndefined();
     });
 
+    test("a departure affects one group and actor, including pending work, and leaves workspace roles intact", async () => {
+      const w = await seed();
+      await ingress.accept(update((await issue(w)).command));
+      await ingress.accept(update((await issue(w)).command, -100201));
+      const version = await store.change(w.id, (saved) => {
+        for (const [actor, destination] of [
+          ["202", "-100200"],
+          ["202", "-100201"],
+          ["202", "202"],
+          ["303", "-100200"],
+        ] as const) {
+          createRun(saved, actor, "hello", destination, 0, "fixture", {
+            botId: "999",
+          });
+          deliver(saved, actor, destination, "notice");
+        }
+        saved.settings.paused = true;
+        return saved.memberVersion;
+      });
+      const event = (status: string) =>
+        updateSchema.parse({
+          update_id: ++sequence,
+          chat_member: {
+            chat: { type: "supergroup", id: -100200 },
+            from: { id: 303, is_bot: false },
+            date: Math.floor(Date.now() / 1000),
+            new_chat_member: { status, user: { id: 202, is_bot: false } },
+          },
+        });
+      const leave = event("kicked");
+      await ingress.accept(leave);
+      await ingress.accept(leave);
+      const current = await store.read(w.id);
+      expect(current.memberVersion).toBe(version);
+      expect(current.members.find((m) => m.id === "202")).toMatchObject({
+        active: true,
+        role: "member",
+      });
+      expect(current.runs.map((r) => r.cancelled)).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(
+        current.deliveries
+          .filter((d) => d.text === "notice")
+          .map((d) => d.state),
+      ).toEqual(["cancelled", "pending", "pending", "pending"]);
+      expect(
+        current.audit.filter((a) => a.action === "chat.membership_removed"),
+      ).toHaveLength(1);
+      expect(() =>
+        createRun(current, "202", "again", "-100200", 0, "fixture"),
+      ).toThrow("destination_denied");
+      await store.change(w.id, (saved) => {
+        saved.settings.paused = false;
+      });
+      await ingress.accept(event("member"));
+      await ingress.accept(update("/ask@fixture_bot hello"));
+      const after = await store.read(w.id);
+      expect(after.runs).toHaveLength(5);
+      expect(after.runs[0]?.cancelled).toBe(true);
+    });
+    test("delegated group changes recheck Telegram status, origin, actor and version on each confirmation", async () => {
+      const w = await seed();
+      await ingress.accept(update((await issue(w)).command));
+      await ingress.accept(update("/grouprule@fixture_bot Answer in French."));
+      expect(
+        (await store.read(w.id)).deliveries.some((d) => d.groupChange),
+      ).toBe(false);
+      await store.change(w.id, (saved) => {
+        saved.github = {
+          installationId: 7,
+          revision: 1,
+          repositories: [
+            { id: 1, full_name: "example/one", private: false },
+            { id: 2, full_name: "example/two", private: false },
+            { id: 3, full_name: "example/three", private: false },
+          ],
+        };
+        saveGroupRepository(saved, "-100200", "303", "999", 1, [1, 2], {
+          delegateAdmins: true,
+        });
+      });
+      let remoteId = 100;
+      async function propose(command: string) {
+        const msg = update(command);
+        if (msg.message) msg.message.message_thread_id = 43;
+        await ingress.accept(msg);
+        return store.change(w.id, (saved) => {
+          const item = saved.deliveries.findLast(
+            (d) => d.groupChange && d.state === "pending",
+          );
+          if (!item) throw Error("No confirmation");
+          item.state = "sent";
+          item.remoteId = ++remoteId;
+          return item;
+        });
+      }
+      const confirm = (
+        item: Workspace["deliveries"][number],
+        actor = 202,
+        topic = 43,
+      ) =>
+        updateSchema.parse({
+          update_id: ++sequence,
+          callback_query: {
+            id: String(sequence),
+            from: { id: actor, is_bot: false },
+            data: item.buttons?.[0]?.[0]?.callback_data,
+            message: {
+              message_id: item.remoteId,
+              message_thread_id: topic,
+              date: Math.floor(Date.now() / 1000),
+              chat: { type: "supergroup", id: -100200 },
+              from: { id: 999, is_bot: true },
+            },
+          },
+        });
+      checks.length = 0;
+      membership = "member";
+      await ingress.accept(update("/capture@fixture_bot off"));
+      expect((await store.read(w.id)).chats[0]?.collection).toBe(true);
+      membership = "creator";
+      const rule = await propose("/grouprule@fixture_bot Answer in French.");
+      const stale = await propose("/grouprule@fixture_bot Stale.");
+      await ingress.accept(confirm(rule, 303));
+      await ingress.accept(confirm(rule, 202, 44));
+      membership = "member";
+      await ingress.accept(confirm(rule));
+      expect((await store.read(w.id)).chats[0]?.groupRule).toBeUndefined();
+      membership = "administrator";
+      const tap = confirm(rule);
+      await ingress.accept(tap);
+      await ingress.accept(tap);
+      await ingress.accept(confirm(stale));
+      const saved = await store.read(w.id);
+      expect(saved.chats[0]?.groupRule?.body).toBe("Answer in French.");
+      expect(saved.chats[0]?.repository).toMatchObject({
+        repositories: [{ repositoryId: 1 }, { repositoryId: 2 }],
+      });
+      expect(saved.instructions).toEqual([]);
+      expect(saved.members.find((m) => m.id === "202")?.role).toBe("member");
+      expect(
+        createRun(saved, "303", "hello", "-100200", 7, "fixture", {
+          botId: "999",
+        }).instructions,
+      ).toContainEqual(
+        expect.objectContaining({ scope: "group", body: "Answer in French." }),
+      );
+      expect(
+        createRun(saved, "202", "hello", "202", 0, "fixture").instructions,
+      ).toEqual([]);
+      await ingress.accept(update("/groupdefault@fixture_bot example/three"));
+      expect(
+        (await store.read(w.id)).deliveries.some(
+          (d) => d.groupChange && d.state === "pending",
+        ),
+      ).toBe(false);
+      await ingress.accept(
+        confirm(await propose("/grouprule@fixture_bot clear")),
+      );
+      await ingress.accept(confirm(await propose("/capture@fixture_bot off")));
+      const final = await store.read(w.id);
+      expect(final.chats[0]?.repository).toMatchObject({
+        repositories: [{ repositoryId: 1 }, { repositoryId: 2 }],
+      });
+      expect(final.chats[0]?.groupRule).toBeUndefined();
+      expect(final.chats[0]?.collection).toBe(false);
+      expect(checks.filter((c) => c.user_id === 202)).toHaveLength(9);
+    });
     test("relinking clears repository authority and advances its revision", async () => {
       const w = await seed();
       await ingress.accept(update((await issue(w)).command));

@@ -65,6 +65,11 @@ returns strict JSON choosing:
 
 ### Deterministic safety rails
 
+Global publication through direct saves or background extraction requires an
+active workspace owner or admin as the originating actor. Cross-scope slug
+collisions never update the existing skill. Direct group project saves check
+the selected repository and group boundary before changing suppression state.
+
 - **Zero privilege escalation:** Auto-extracted skills are restricted to safe
   non-escalating tools (`read_chat_context`, `read_instructions`, `load_skill`,
   `query_chat_history`, `query_work_handoff`).

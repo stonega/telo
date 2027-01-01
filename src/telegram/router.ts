@@ -105,7 +105,11 @@ const membership = z.object({
   chat,
   from: user,
   date: z.number().int(),
-  new_chat_member: z.object({ status: z.string(), user }),
+  new_chat_member: z.object({
+    status: z.string(),
+    is_member: z.boolean().optional(),
+    user,
+  }),
 });
 const widgetQuery = z.object({
   id: z.string().min(1).max(200),

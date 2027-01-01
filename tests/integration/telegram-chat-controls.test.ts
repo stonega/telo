@@ -40,6 +40,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       sent: Record<string, unknown>[];
     const telegram = {
       async call<T>(_method: string, params = {}) {
+        if (_method === "getChatMember") return { status: "creator" } as T;
         sent.push(params);
         return { message_id: ++sequence } as T;
       },
@@ -192,6 +193,10 @@ const rootUrl = process.env.TEST_DATABASE_URL;
             '"remember"',
           );
           expect(control.description).not.toContain("remember (");
+          expect(JSON.stringify(control.parameters)).not.toContain("grouprule");
+          expect(JSON.stringify(control.parameters)).not.toContain(
+            "groupdefault",
+          );
           await expect(
             control.execute("wrong-scope", {
               action: "remember",
@@ -219,6 +224,47 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       expect(current.chats[0]?.repository).toBeUndefined();
       expect(current.deliveries).toHaveLength(1);
       expect(current.deliveries[0]?.replyTo).toBe(r.replyTo);
+    });
+    test("a delegated member uses ordinary language to request a group rule with a separate confirmation card", async () => {
+      await store.change(w.id, (current) => {
+        const chat = current.chats[0];
+        if (chat) chat.delegateAdmins = true;
+      });
+      const quote = "Please make it a group rule to respond briefly.";
+      const r = await request(`@test_bot ${quote}`, 202, -100100);
+      const runner: AgentRunner = {
+        async run(input) {
+          const control = input.tools.find((t) => t.name === "manage_telegram");
+          if (!control) throw Error("Missing control");
+          expect(JSON.stringify(control.parameters)).toContain("grouprule");
+          expect(JSON.stringify(control.parameters)).not.toContain(
+            '"remember"',
+          );
+          const args = {
+            action: "grouprule",
+            arguments: "Respond briefly.",
+            requestQuote: quote,
+          };
+          await control.execute("rule", args);
+          await control.execute("rule", args);
+          return {
+            text: "Please confirm.",
+            status: "succeeded",
+            turns: 1,
+            tools: 1,
+            transcript: [],
+          };
+        },
+      };
+      await new Executor(store, setup, runner, undefined, ingress).execute(
+        w.id,
+        r.id,
+      );
+      const current = await store.read(w.id);
+      expect(current.runs.at(-1)?.status).toBe("succeeded");
+      expect(current.chats[0]?.groupRule).toBeUndefined();
+      expect(current.deliveries.filter((d) => d.groupChange)).toHaveLength(1);
+      expect(current.instructions).toEqual([]);
     });
     for (const actor of [101, 303]) {
       test(`group instructions by manager ${actor} need approval and recheck the current role on replay`, async () => {

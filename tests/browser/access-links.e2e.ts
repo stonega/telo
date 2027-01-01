@@ -31,13 +31,13 @@ async function fixture(page: Page) {
   const w = workspace();
   const links = new AccessLinks("ab".repeat(32));
   let calls = 0;
+  let paused: Promise<void> | undefined;
   let failure = false;
   let gate: Promise<void> | undefined;
   let joined = false;
   let botAvailable = true;
   const members = Promise.withResolvers<void>();
   await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(new Date(startTime.getTime() + 1000));
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/chats")) {
@@ -46,6 +46,11 @@ async function fixture(page: Page) {
     }
     if (path.endsWith("/access-requests")) {
       calls++;
+      // Let the lazy Members route mount before freezing the invite timer.
+      paused ??= page
+        .evaluate(() => Date.now())
+        .then((now) => page.clock.pauseAt(new Date(now + 1000)));
+      await paused;
       await gate;
       if (failure) {
         await route.fulfill({

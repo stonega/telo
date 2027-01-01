@@ -284,8 +284,7 @@ export function orchestrationTools(
           const goal = String(a.goal ?? r.task).trim();
           requireThat(goal.length > 0, "mission_goal_required");
           const cfg = workspaceAutonomy(w);
-          const repositoryId =
-            r.repository?.id ?? r.groupRepository?.repositoryId;
+          const repositoryId = r.repository?.id;
           const mission = await missionCreate(sql, {
             workspaceId: w.id,
             actor: r.actor,
@@ -475,8 +474,7 @@ export function orchestrationTools(
         } else {
           const deployment = await store.deployment(sql, { workspaceId: w.id });
           const cfg = workspaceAutonomy(w);
-          const repositoryId =
-            r.repository?.id ?? r.groupRepository?.repositoryId;
+          const repositoryId = r.repository?.id;
           mission = await missionCreate(sql, {
             workspaceId: w.id,
             actor: r.actor,

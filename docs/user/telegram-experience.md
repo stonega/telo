@@ -46,7 +46,9 @@ Ask to choose a repository. The picker shows recent choices first; give a reposi
 name to search further, or choose **Clear selection**. Selection applies only to
 you in the current workspace, bot, chat and Topic. Naming a repository explicitly
 in a request takes precedence. Selection does not approve writes or change existing
-tasks. Groups show public repository choices; private repository queries use private chat.
+tasks. In a [bound group](groups.md#bind-a-repository-for-feedback), ask to see
+accessible group repositories. Name the target when several are bound. Unbound
+group pickers show public repositories only.
 
 | Goal | Example |
 | --- | --- |

@@ -8,10 +8,14 @@ import {
   type Workspace,
 } from "../domain.ts";
 import { fingerprint } from "../setup/credentials.ts";
+import type { SetupService } from "../setup/service.ts";
+import { verifyGroupReporter } from "../telegram/group-membership.ts";
+import { groupIssueReview } from "../workspaces/group-issues.ts";
 import { audit, authorize, runAllowed } from "../workspaces/policy.ts";
 import { deliver } from "../workspaces/service.ts";
 import type { GitHubApp } from "./app.ts";
 import type { GitHubApps } from "./registry.ts";
+import { requireRunRepository } from "./repository-context.ts";
 
 import { authorizeRepository } from "./user-access.ts";
 
@@ -80,7 +84,11 @@ export function issueApproval(
   return approval;
 }
 
-export function checkIssueApproval(w: Workspace, approval: Approval) {
+export function checkIssueApproval(
+  w: Workspace,
+  approval: Approval,
+  botId?: string,
+) {
   requireThat(
     approval.kind === "github_issue" &&
       fingerprint(approval.payload) === approval.hash,
@@ -93,13 +101,28 @@ export function checkIssueApproval(w: Workspace, approval: Approval) {
     409,
   );
   const payload = issuePayload.parse(approval.payload);
-  authorizeRepository(w, approval.actor, payload.repositoryId);
   const { repository: _, installationId: __, ...input } = payload;
   requireThat(
     fingerprint(issueDestination(w, input)) === approval.hash,
     "approval_stale",
     409,
   );
+  if (approval.groupIssueReviewId) {
+    const item = groupIssueReview(w, approval, botId);
+    const review = item?.groupIssue;
+    requireThat(
+      review?.kind === "review" &&
+        review.repositoryId === payload.repositoryId &&
+        review.githubRevision === payload.revision &&
+        review.title === payload.title &&
+        review.body === payload.body &&
+        review.expiresAt === Date.parse(approval.expiresAt),
+      "group_issue_expired",
+      409,
+    );
+    return payload;
+  }
+  authorizeRepository(w, approval.actor, payload.repositoryId);
   authorize(w, approval.actor);
   const run = w.runs.find((r) => r.id === approval.runId);
   requireThat(
@@ -107,6 +130,7 @@ export function checkIssueApproval(w: Workspace, approval: Approval) {
     "run_revoked",
     409,
   );
+  requireRunRepository(w, run, payload.repositoryId);
   return payload;
 }
 
@@ -117,7 +141,7 @@ export class GitHubIssues {
     private apps: GitHubApps,
   ) {}
 
-  async send(workspaceId: string, id: string) {
+  async send(workspaceId: string, id: string, setup?: SetupService) {
     const snapshot = await this.store.read(workspaceId);
     const candidate = snapshot.approvals.find((a) => a.id === id);
     if (candidate?.kind !== "github_issue" || candidate.decision !== "approved")
@@ -137,7 +161,27 @@ export class GitHubIssues {
     let app: GitHubApp | undefined;
     let token: string;
     try {
-      const payload = checkIssueApproval(snapshot, candidate);
+      const deployment = candidate.groupIssueReviewId
+        ? await this.store.deployment(undefined, { workspaceId })
+        : undefined;
+      const payload = checkIssueApproval(
+        snapshot,
+        candidate,
+        deployment?.bot?.id,
+      );
+      if (candidate.groupIssueReviewId) {
+        const review = groupIssueReview(
+          snapshot,
+          candidate,
+          deployment?.bot?.id,
+        );
+        requireThat(
+          review && setup && deployment?.active && !deployment.paused,
+          "group_issue_expired",
+          409,
+        );
+        await verifyGroupReporter(setup, deployment, review);
+      }
       app = await this.apps.get(snapshot.operatorId, snapshot.id);
       requireThat(app, "github_app_not_configured", 409);
       token = (
@@ -156,8 +200,8 @@ export class GitHubIssues {
       const a = w.approvals.find((a) => a.id === id);
       if (a?.decision !== "approved" || a.issue) return;
       try {
-        const payload = checkIssueApproval(w, a);
         const deployment = await this.store.deployment(sql, { workspaceId });
+        const payload = checkIssueApproval(w, a, deployment.bot?.id);
         requireThat(
           deployment.active && !deployment.paused,
           "deployment_paused",
@@ -221,6 +265,38 @@ export class GitHubIssues {
   }
   private notify(w: Workspace, a: Approval) {
     audit(w, a.actor, `github.issue_${a.issue?.state}`, a.id);
+    if (a.groupIssueReviewId) {
+      const draft = w.deliveries.find((d) => d.id === a.groupIssueReviewId);
+      const item = groupIssueReview(w, a, draft?.botId);
+      if (item?.groupIssue?.kind !== "review") return;
+      const feedback = item.groupIssue;
+      const repo = w.github?.repositories.find(
+        (r) => r.id === feedback.repositoryId,
+      );
+      const text =
+        a.issue?.state === "created"
+          ? repo?.private === false
+            ? `GitHub issue created: ${a.issue.url}`
+            : "Your issue was submitted to the private repository."
+          : a.issue?.state === "unknown"
+            ? "Submission status unknown. Ask a maintainer to check before submitting again."
+            : "Issue not submitted. Ask a group administrator to check the connection and permissions.";
+      const id = deliver(w, a.actor, item.chatId, text, {
+        id: `github-issue:${a.id}:result`,
+        replyTo: item.replyTo,
+        topicId: item.topicId,
+      });
+      const result = w.deliveries.find((d) => d.id === id);
+      if (result) {
+        result.botId = item.botId;
+        result.groupIssue = {
+          kind: "result",
+          revision: feedback.revision,
+          approvalId: a.id,
+        };
+      }
+      return;
+    }
     const run = w.runs.find((r) => r.id === a.runId);
     if (!run || !runAllowed(w, run)) return;
     const text =

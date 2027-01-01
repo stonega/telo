@@ -124,6 +124,7 @@ export function verifiedRepositoryAccess(
   actor: string,
   repositoryId: number,
   write = false,
+  allowUnconfirmed = false,
 ) {
   const repository = w.github?.repositories.find((r) => r.id === repositoryId);
   const access = w.members.find((m) => m.id === actor)?.github;
@@ -134,7 +135,7 @@ export function verifiedRepositoryAccess(
     !!repository &&
     !repository.archived &&
     !repository.disabled &&
-    repositoryAccess(w, actor, repositoryId, write)
+    repositoryAccess(w, actor, repositoryId, write, allowUnconfirmed)
   );
 }
 export function authorizeVerifiedRepository(

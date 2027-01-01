@@ -1,5 +1,96 @@
 # Implementation evidence
 
+## Group issue intake without workspace membership (2027-01-01)
+
+This local change extends the group settings work below. An authenticated
+participant in a linked group can file an issue against a bound repository
+without being enrolled. The dedicated route parses explicit, directed English
+and Chinese requests and accepts a typed issue shortcut. No command menu is
+registered. The agent, member approval flow, repository reads and coding
+permissions are unchanged. See [guest feedback](../user/groups.md#submit-feedback-without-a-workspace-account)
+and the [fixture scenario](../../examples/telegram-group-feedback.md#guest-feedback-in-a-disposable-group).
+
+A delivered review is tied to its actor, bot, chat, Topic, message and binding.
+Confirmation and dispatch verify Telegram membership. The approved payload
+uses the normal GitHub issue worker, including a committed reservation before
+the single POST. The result stays in the originating Topic. Private repository
+receipts omit the URL. The guest path requires approval even in Full auto.
+
+Draft limits are three per actor and 20 per group in ten minutes, plus a
+single live review per person per group. Notices are separately throttled.
+A 24-hour check matches normalized title and body within a repository and
+group at proposal and confirmation. Rejected, cancelled and failed requests
+can be resubmitted. Uncertain writes are never automatically retried.
+
+The 17 GitHub issue integration tests cover the production ingress, Telegram
+delivery worker and GitHub App client with simulated transports. They include
+wrong actors, duplicate callbacks, concurrent identical reports, stale scope
+during token minting, departure, expiry, cancellation, inaccessible targets,
+private receipts and rate limits. Live Telegram rendering, roles and GitHub
+writes remain unverified.
+
+On the working tree based on `d88519a41130ba31ab8f82471ccfb9be82e2ea42`,
+Biome reported nine existing warnings. Typecheck, build and the offline runtime
+contract passed. Bun passed 2,034 tests in 215 files with nine optional container
+tests skipped on an isolated PostgreSQL 17 instance.
+
+Browser selection covered the 15 suites listed below plus `access-links`,
+`telegram-bot-settings`, `telegram-widgets` and `github-notifications` for the
+shared access and delivery paths. The first run passed 195 of 199 tests. Four
+invite tests froze the browser clock before the lazy Members route mounted.
+After the fixture change, all ten invite tests passed on rerun. The other 189
+passed cases used unchanged code and fixtures. The remaining browser suites
+were outside the selection. No application release or deployment was performed.
+
+## Group permissions and multiple repositories (2027-01-01)
+
+The local working tree starts from verified `d88519a41130ba31ab8f82471ccfb9be82e2ea42`
+(the group introduction checks below). No new release or deployment is included.
+
+- Group membership updates revoke work for the affected actor and destination.
+  Workspace roles and the workspace membership version are unchanged. Removing
+  the bot deactivates the group. A confirmed rejoin permits new requests.
+- Group repositories form an unordered set of connected public and private
+  targets. Existing single bindings remain readable. The application imposes
+  no additional count limit. A new multi-repository write requires an explicit
+  target. Lookup, metadata, connected code sources, coding tasks, issue and PR
+  actions and scheduled source checks use the group scope. Private targets
+  require current linked GitHub access. Replies are visible to the entire group.
+- Admin can save or clear the default group instruction independently of
+  repository availability. Delegation starts off. When enabled for a group,
+  current Telegram owners and administrators with active workspace membership
+  may confirm instruction and collection changes. Group instructions apply to
+  interactive conversations. Global skill publication requires a workspace
+  owner or admin, including for background extraction.
+
+The [user guide](../user/groups.md#edit-the-default-group-instruction) and
+[HTTP example](../../examples/telegram-group-feedback.md) cover the settings.
+The tests exercise duplicate updates, departure during pause, role loss between
+proposal and confirmation, stale revisions, wrong actors and Topics, automatic
+issue dispatch, scope collisions, private repository access and revocation,
+legacy single bindings, a 25-repository set, order-independent routing and
+the instruction editor with no GitHub repositories. Private group reports
+still require an active workspace owner or admin.
+
+Biome passed with nine existing warnings. Typecheck, build and the offline
+Node runtime contract passed. The full Bun 1.4.4 run used a separate PostgreSQL
+17 instance over a Unix socket. Across 215 files, 2,026 tests passed and nine
+optional container cases were skipped. The process exited cleanly.
+
+The final Chromium run passed all 166 selected cases across 15 suites without
+reusing prior results. The selection covers group navigation (`group-links`,
+`group-repository`, `groups-members`, `workspace-pause`), repository access and
+summaries (`github-members`, `github-plugin-permissions`, `github-repository-sync`,
+`repository-cards`), skill consumers (`github-skills`, `preset-skills`,
+`skill-management`, `skill-classification`) and workflow and run history
+(`team-workflows`, `runs`, `threads`). The workspace pause test now checks
+the operator sidebar sequence recorded in the December UI rules. No navigation
+behavior changed. At 1280px and 390px, screenshot review included the group
+summary, default instruction, repository checklist, loading, empty list,
+unavailable binding, load and save errors and
+pending controls. The rest of the browser suite and live Telegram, GitHub and
+model behavior remain unverified.
+
 ## Group introductions and workspace instructions (2027-01-01)
 
 A group introduction led the assistant to propose a workspace instruction

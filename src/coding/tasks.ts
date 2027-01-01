@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { browserStampAllowed } from "../browser/privacy.ts";
 import type { Sql } from "../db/pool.ts";
 import {
+  groupTargets,
   type Run,
   requireThat,
   type Source,
@@ -11,6 +12,11 @@ import {
   type PublicRepositoryPin,
   publicRepositoryMentioned,
 } from "../github/public-repositories.ts";
+import {
+  groupRequestTarget,
+  requireRunRepository,
+  selectableRepositories,
+} from "../github/repository-context.ts";
 import { recordDecisionCase } from "../memory/preferences.ts";
 import { mergeMemoryReferences } from "../memory/state.ts";
 import { fingerprint } from "../setup/credentials.ts";
@@ -66,7 +72,6 @@ import {
   taskRetentionSources,
   taskSave,
 } from "./task-store.ts";
-
 export function checkDevelopment(
   w: Workspace,
   task: DevelopmentTask,
@@ -78,6 +83,7 @@ export function checkDevelopment(
   requireThat(task.workspaceId === w.id, "access_denied", 403);
   audience(w, actor, task.chatId);
   if (stopping && actor === task.actor) return;
+  audience(w, task.actor, task.chatId);
   requireGroupRepositoryTarget(
     w,
     task.chatId,
@@ -94,6 +100,14 @@ export function checkDevelopment(
     "browser_private_task_required",
     403,
   );
+  if (task.chatId !== task.actor)
+    requireThat(
+      selectableRepositories(w, task.actor, task.chatId).some(
+        (r) => r.id === task.payload.repositoryId,
+      ),
+      "group_repository_target_mismatch",
+      403,
+    );
   checkCodingPayload(w, task.actor, task.payload);
   if (task.payload.publicReadSha)
     requireThat(
@@ -263,6 +277,7 @@ export async function startDevelopment(
     run.groupRepository,
     run.groupRepositoryVersion,
   );
+  requireRunRepository(w, run, repositoryId);
   const engine = resolveCodingEngine(w, requestedEngine);
   const policy = developmentPolicy.parse(
     (engine === "antigravity"
@@ -337,7 +352,7 @@ export async function startDevelopment(
     repositoryId,
     [actor],
     referenceRepositoryIds,
-    !!run.groupRepository,
+    run.groupRepository ?? run.chatId !== run.actor,
   );
   const publicReferences = normalizePublicReferences(publicAccess?.references);
   const prior = await sql.query(
@@ -701,6 +716,17 @@ export async function appendDevelopment(
     "coding_source_required",
     409,
   );
+  if (task.groupRepository && groupTargets(task.groupRepository).length > 1) {
+    requireThat(
+      groupRequestTarget(
+        task.groupRepository,
+        source.text,
+        task.payload.repositoryId,
+      ) === task.payload.repositoryId,
+      "group_repository_target_mismatch",
+      403,
+    );
+  }
   // The same Telegram input can arrive through Pi or the direct media route.
   // Transport-specific source keys must not create a second requirement revision.
   if (
@@ -742,7 +768,7 @@ export async function appendDevelopment(
           .map((s) => s.repositoryId) ?? []),
         ...referenceRepositoryIds,
       ],
-      !!task.groupRepository,
+      task.groupRepository ?? task.chatId !== task.actor,
     );
     task.requestedReferenceRepositoryIds = mergedReferences.length
       ? mergedReferences

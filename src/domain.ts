@@ -322,6 +322,9 @@ export interface Member {
   active: boolean;
 }
 export interface Chat {
+  departed?: string[];
+  delegateAdmins?: boolean;
+  groupRule?: { body: string; author: string; at: string };
   repository?: GroupRepository;
   repositoryRevision?: number;
   id: string;
@@ -333,16 +336,30 @@ export interface Chat {
   linkedAt: string;
   visibleAll: boolean;
 }
-export interface GroupRepository {
+export interface GroupRepositoryTarget {
+  repositoryId: number;
+  repositoryRevision: number;
+  full_name: string;
+  // Bindings saved before private repositories were supported were public.
+  private?: boolean;
+}
+export type GroupRepository = {
   revision: number;
   botId: string;
   installationId: number;
   connectionRevision: number;
-  repositoryRevision: number;
-  repositoryId: number;
-  full_name: string;
   savedBy: string;
   savedAt: string;
+} & (
+  | { repositories: GroupRepositoryTarget[] }
+  | (GroupRepositoryTarget & { additional?: GroupRepositoryTarget[] })
+);
+export function groupTargets(
+  binding: GroupRepository,
+): GroupRepositoryTarget[] {
+  return "repositories" in binding
+    ? binding.repositories
+    : [binding, ...(binding.additional ?? [])];
 }
 export interface ConversationThread {
   browserRead?: BrowserReadStamp;
@@ -460,6 +477,8 @@ export interface Workflow {
   reason?: string;
 }
 export interface Approval {
+  /** A confirmed write-only group submission has no assistant run. */
+  groupIssueReviewId?: string;
   browserRead?: BrowserReadStamp;
   browserSealed?: string;
   runId?: string;
@@ -640,7 +659,10 @@ export interface Run {
   };
   extensionVersion?: string;
   skillPins: { id: string; version: number }[];
-  instructions: Instruction[];
+  instructions: (
+    | Instruction
+    | (Omit<Instruction, "scope"> & { scope: "group" })
+  )[];
   sources: Source[];
   coverage: string;
   cancelled: boolean;
@@ -702,7 +724,31 @@ export interface TelegramWidget {
   publicData?: string;
   chatData?: string;
 }
+export type GroupIssueDelivery = { revision: number; revoked?: boolean } & (
+  | { kind: "notice" }
+  | { kind: "result"; approvalId: string }
+  | {
+      kind: "review";
+      repositoryId: number;
+      githubRevision: number;
+      title: string;
+      body: string;
+      digest: string;
+      expiresAt: number;
+      decision?: "approved" | "rejected";
+    }
+);
 export interface Delivery {
+  groupIssue?: GroupIssueDelivery;
+  groupChange?: {
+    botId: string;
+    consentAt?: string;
+    revision: number;
+    expiresAt: number;
+    change:
+      | { kind: "rule"; body: string }
+      | { kind: "collection"; enabled: boolean };
+  };
   githubNotification?:
     | { kind?: "subscription"; subscriptionId: string; revision: number }
     | {

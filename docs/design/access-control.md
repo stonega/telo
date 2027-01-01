@@ -10,7 +10,8 @@ Use verified **Telegram numeric user IDs**, represented as decimal strings, for
 identity and authorization. Usernames and display names are informational labels.
 An active member can use the bot immediately; regular membership grants no admin
 role or additional source, destination or repository permissions. Non-members and
-inactive members cannot run bot work.
+inactive members cannot start agent runs. Group issue intake has a narrow
+exception for Telegram participants who have never joined the workspace.
 
 All active members can read and manage the shared Obsidian vault through explicit
 interactive bot requests. Scheduled workflows can read notes but cannot change
@@ -65,9 +66,46 @@ ordinary bot use is denied. Adding or approving a member grants access immediate
 once processing is active. Verifying an owner later enrolls/reactivates that owner
 and invalidates old browser sessions. Group linking never enrolls all participants.
 
+## Group administration
+
+Workspace managers can opt a linked group into Telegram administration.
+The application checks current workspace membership and uses `getChatMember`
+for the exact chat and actor at proposal and confirmation. Only creator and
+administrator qualify for delegated changes. A ten-minute confirmation binds
+the requesting account, bot, sent message, group, Topic and settings revision.
+Relinking clears delegation and the group instruction. Delegated controls can
+replace or clear the group instruction and change collection. A workspace
+manager can edit the instruction independently of repository binding status
+in Admin. Group replies based on a bound private repository require current
+requester access and are visible to all participants. Membership, workspace instructions, global skill
+publication and adding repositories retain their separate authority checks.
+
+A human departure affects only that actor's destination in the named group.
+The workspace membership and its version remain intact. Block group work
+until a membership update confirms the return. A bot departure deactivates
+the link. Pending controls are invalidated on departure. Duplicate update IDs
+use the normal inbox guard.
+
+### Write-only group feedback
+
+An authenticated current group participant can submit an issue to a bound
+repository without joining the workspace. Only the direct author's explicit
+request enters this path. An inactive workspace account remains blocked.
+The dedicated confirmation card records the actor, bot, group, Topic, message,
+repository and revision. Only the requester can confirm the delivered card.
+Check current Telegram membership at confirmation and again before dispatch.
+A failed lookup, departure, bot replacement or binding change blocks the write.
+The delivery exception covers only these cards, fixed guidance and receipts.
+
+No workspace enrollment, model call, history query, GitHub read or general
+approval authority is involved. Private receipts omit the issue URL. An
+approved group report uses the GitHub issue worker's normal reservation,
+permission and uncertain-outcome handling. The workspace member's interactive
+agent and project tools keep their existing eligibility checks.
+
 ## Enforcement contract
 
-One shared membership check applies to bot commands, task requests, callbacks,
+Outside this dedicated intake path, a shared membership check applies to bot commands, task requests, callbacks,
 workspace admin APIs, queued runs, costly/tool steps, schedules and delivery:
 
 ```text
@@ -94,7 +132,7 @@ administrator and time. Administrators can disable it; saved choices are not
 overridden by visibility checks or updates. It can include received messages from
 people who are not workspace members. Bot replies in a group are visible to
 all participants. Membership does not authorize a new chat, expand retention,
-import old history or allow private sources in group output.
+import old history or publish private conversations in group output.
 
 ## Revocation, concurrency and migration
 

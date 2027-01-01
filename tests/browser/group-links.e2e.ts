@@ -248,7 +248,7 @@ for (const width of [1280, 390]) {
         await page.keyboard.press("Enter");
         await expect(editor(page)).toBeVisible();
         await expect(editor(page)).toContainText(
-          "Changes take effect immediately.",
+          "Collection changes take effect immediately.",
         );
         await expect(editor(page)).toContainText(
           "people who are not workspace members",
@@ -323,19 +323,14 @@ for (const width of [1280, 390]) {
         await collection.focus();
         await page.keyboard.press("Tab");
         await expect(
-          editor(page).getByLabel("Search repositories"),
+          editor(page).getByLabel("Default group instruction"),
         ).toBeFocused();
         await page.keyboard.press("Tab");
-        await expect(
-          editor(page).getByRole("combobox", {
-            name: "Repository",
-            exact: true,
-          }),
-        ).toBeFocused();
+        await expect(editor(page).getByRole("switch")).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(
           editor(page).getByRole("button", {
-            name: "Save repository",
+            name: "Save changes",
             exact: true,
           }),
         ).toBeFocused();

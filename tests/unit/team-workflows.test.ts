@@ -356,14 +356,23 @@ describe("work handoffs", () => {
   test("group handoffs exclude private work and other topics, including administrator private runs", () => {
     const w = teamWorkspace(),
       privateTask = developmentTask(w),
-      current = developmentTask(w, "303", "-100100", 3),
-      another = developmentTask(w, "101", "-100100", 4);
+      current = developmentTask(w, "303", "-100100", 3, 7002),
+      otherPrivate = developmentTask(w, "303", "-100100", 3),
+      another = developmentTask(w, "101", "-100100", 4, 7002);
     successfulRun(w);
     const r = requestRun(w, "101", "-100100", 3, "What needs review?");
-    const result = workHandoff(w, r, [privateTask, current, another], {});
+    const repo = fixtureValue(w.github?.repositories[1]);
+    const result = workHandoff(
+      w,
+      r,
+      [privateTask, current, another, otherPrivate],
+      {},
+    );
     expect(result.entries.map((e) => e.id)).toEqual([
       `development:${current.id}`,
     ]);
+    repo.private = true;
+    expect(runAllowed(w, r)).toBe(false);
   });
   test("coding grant revocation or source erasure prevents a queued handoff answer", () => {
     const w = teamWorkspace(),

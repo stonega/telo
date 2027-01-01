@@ -1136,6 +1136,24 @@ p {
 .group-link-details > * {
   margin: 0;
 }
+.group-repositories {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  max-height: 236px;
+  overflow: auto;
+}
+.group-repositories legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.group-repositories .checkbox {
+  overflow-wrap: anywhere;
+}
+.group-repositories > p {
+  margin: 0;
+}
 .group-link-details > h3 {
   overflow-wrap: anywhere;
 }

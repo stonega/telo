@@ -46,8 +46,10 @@ single current count.
 
 工作区需先 [连接 GitHub](github.md)。Reports pin their repository sources and destination. Publishing private-repository
 reports to a group requires an active workspace owner/admin as the workflow owner
-with access to those repositories. Private read access alone does not allow group
-publication; there is no separate workflow approval step.
+with access to those repositories. In a [bound group](groups.md#bind-a-repository-for-feedback),
+all scheduled sources must belong to the group's list. Private repositories
+also require the workflow owner's linked GitHub access. The owner's role is
+checked separately from interactive access.
 
 Repository reports keep working when an unrelated repository changes or becomes
 unavailable. Changes to the report's selected repositories, the workspace GitHub

@@ -37,6 +37,7 @@ import { GitHubMetadata } from "../github/metadata.ts";
 import { GitHubPullRequests } from "../github/pull-requests.ts";
 import { GitHubApps } from "../github/registry.ts";
 import { GitHubRepositories } from "../github/repositories.ts";
+import { selectableRepositories } from "../github/repository-context.ts";
 import { repositoryAccess } from "../github/user-access.ts";
 import {
   type GoogleRegistration,
@@ -567,10 +568,27 @@ export class PluginService {
           workspaceId,
           targets,
           workspace.github?.revision,
-          async (actor) => {
+          async (actor, runId) => {
             const current = await this.store.read(workspaceId);
+            const run = current.runs.find((r) => r.id === runId);
+            requireThat(
+              run && run.actor === actor,
+              "github_user_access_denied",
+              403,
+            );
+            const groupIds =
+              run.chatId !== actor
+                ? new Set(
+                    selectableRepositories(current, actor, run.chatId).map(
+                      (r) => r.id,
+                    ),
+                  )
+                : undefined;
             const allowed = targets.filter((target) => {
-              if (!current.members.find((m) => m.id === actor)?.github)
+              if (
+                !groupIds &&
+                !current.members.find((m) => m.id === actor)?.github
+              )
                 return true;
               const name = new URL(target.repositoryUrl).pathname
                 .slice(1)
@@ -579,7 +597,11 @@ export class PluginService {
               const repo = current.github?.repositories.find(
                 (r) => r.full_name.toLowerCase() === name,
               );
-              return !!repo && repositoryAccess(current, actor, repo.id);
+              return (
+                !!repo &&
+                (!groupIds || groupIds.has(repo.id)) &&
+                repositoryAccess(current, actor, repo.id)
+              );
             });
             requireThat(allowed.length, "github_user_access_denied", 403);
             return {

@@ -48,6 +48,7 @@ import {
 import { membersWithProfiles } from "../../workspaces/member-profile.ts";
 import {
   audit,
+  revokeChatWork,
   revokeWork,
   updateMembership,
 } from "../../workspaces/policy.ts";
@@ -480,6 +481,8 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
     return c.json({
       revision: chat.repositoryRevision ?? 0,
       binding: chat.repository,
+      delegateAdmins: !!chat.delegateAdmins,
+      groupRule: chat.groupRule?.body ?? "",
       available:
         !chat.repository ||
         (!!deployment.bot &&
@@ -489,19 +492,33 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
             chat.repository,
             deployment.bot.id,
           )),
-      repositories: groupRepositories(w).map(({ id, full_name }) => ({
-        id,
-        full_name,
-      })),
+      repositories: groupRepositories(w).map(
+        ({ id, full_name, private: isPrivate }) => ({
+          id,
+          full_name,
+          private: isPrivate,
+        }),
+      ),
     });
   });
   app.put("/api/admin/workspaces/:id/chats/:chat/repository", async (c) => {
     const input = z
       .object({
         revision: z.number().int().nonnegative(),
-        repositoryId: z.number().int().positive().nullable(),
+        repositoryIds: z.array(z.number().int().positive()).optional(),
+        repositoryId: z.number().int().positive().nullable().optional(),
+        delegateAdmins: z.boolean().optional(),
+        groupRule: z.string().trim().max(2000).optional(),
       })
       .strict()
+      .refine((v) => {
+        if (v.repositoryIds !== undefined) return v.repositoryId === undefined;
+        return (
+          v.repositoryId !== undefined ||
+          v.groupRule !== undefined ||
+          v.delegateAdmins !== undefined
+        );
+      })
       .parse(await c.req.json());
     await store.change(validId(c.req.param("id")), async (w, sql) => {
       const actor = workspaceActor(w, c.get("session").admin);
@@ -515,14 +532,17 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         actor,
         deployment.bot.id,
         input.revision,
-        input.repositoryId,
+        input.repositoryIds ?? input.repositoryId,
+        input,
       );
       if (changed) {
-        revokeWork(w);
+        revokeChatWork(w, { chatId: c.req.param("chat") });
         audit(
           w,
           actor,
-          "chat.repository_saved",
+          input.repositoryIds === undefined && input.repositoryId === undefined
+            ? "chat.settings_saved"
+            : "chat.repository_saved",
           c.req.param("chat"),
           input.revision + 1,
         );
@@ -545,10 +565,17 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
         chat.collection = true;
         chat.consentAt = new Date().toISOString();
         chat.consentBy = actor;
-      } else chat.collection = false;
+      } else {
+        chat.collection = false;
+        chat.consentAt = new Date().toISOString();
+        chat.consentBy = actor;
+      }
       if (input.action === "unlink") {
         chat.active = false;
         chat.repository = undefined;
+        chat.groupRule = undefined;
+        chat.delegateAdmins = undefined;
+        chat.departed = undefined;
         chat.repositoryRevision = (chat.repositoryRevision ?? 0) + 1;
         w.tokens = w.tokens.filter((entry) => entry.kind !== "group");
         await sql.query(
@@ -556,7 +583,7 @@ export function workspaceRoutes(deps: AdminRouteDeps) {
           [w.id, id],
         );
       }
-      revokeWork(w);
+      revokeChatWork(w, { chatId: id });
       audit(w, actor, `chat.${input.action}`, id);
     });
     return c.json({ ok: true });

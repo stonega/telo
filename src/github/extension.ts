@@ -18,7 +18,10 @@ import {
   type GitHubRepositories,
   repositoryCreateGuidance,
 } from "./repositories.ts";
-import { repositoryAccess } from "./user-access.ts";
+import {
+  requireRunRepository,
+  selectableRepositories,
+} from "./repository-context.ts";
 
 /** No external writes: the application submits only after a human approves. */
 export function githubExtension(
@@ -50,6 +53,7 @@ export function githubExtension(
     execution: "read-only",
     enabled: true,
     toolErrorCodes: [
+      "group_repository_target_mismatch",
       "github_repository_response_invalid",
       "github_repository_response_mismatch",
     ],
@@ -334,11 +338,20 @@ export function githubExtension(
               409,
             );
             const query = args.query.trim().toLowerCase();
-            const matches = connection.repositories.filter(
-              (repo) =>
-                repo.full_name.toLowerCase().includes(query) &&
-                repositoryAccess(current, input.actor, repo.id),
+            const run = current.runs.find((r) => r.id === input.runId);
+            requireThat(
+              run &&
+                run.actor === input.actor &&
+                run.status === "running" &&
+                runAllowed(current, run),
+              "tool_policy_denied",
+              403,
             );
+            const matches = selectableRepositories(
+              current,
+              input.actor,
+              run.chatId,
+            ).filter((repo) => repo.full_name.toLowerCase().includes(query));
             return {
               content: [
                 {
@@ -406,6 +419,7 @@ export function githubExtension(
                   ...args,
                   revision: connection.revision,
                 });
+                requireRunRepository(w, run, proposal.repositoryId);
                 approval = issueApproval(w, run.actor, proposal);
                 approval.runId = run.id;
                 approval.target = target;

@@ -1,15 +1,17 @@
 import {
   type GroupRepository,
+  groupTargets,
   requireThat,
   type Workspace,
 } from "../domain.ts";
 import { githubConnectionRevision } from "../github/config.ts";
 import { fingerprint } from "../setup/credentials.ts";
+import { validateInstruction } from "./instruction.ts";
 
 export function groupRepositories(w: Workspace) {
   return w.github?.installationId
     ? w.github.repositories.filter(
-        (r) => r.private === false && !r.archived && !r.disabled,
+        (r) => typeof r.private === "boolean" && !r.archived && !r.disabled,
       )
     : [];
 }
@@ -21,6 +23,7 @@ export function groupRepositoryCurrent(
   botId = binding.botId,
 ) {
   const chat = w.chats.find((c) => c.id === chatId && c.active);
+  const repositories = new Map(groupRepositories(w).map((r) => [r.id, r]));
   return (
     !w.deletion &&
     !!chat &&
@@ -28,11 +31,15 @@ export function groupRepositoryCurrent(
     binding.botId === botId &&
     w.github?.installationId === binding.installationId &&
     githubConnectionRevision(w.github) === binding.connectionRevision &&
-    (w.github.repositoryRevisions?.[binding.repositoryId] ?? 0) ===
-      binding.repositoryRevision &&
-    groupRepositories(w).some(
-      (r) => r.id === binding.repositoryId && r.full_name === binding.full_name,
-    )
+    groupTargets(binding).every((target) => {
+      const repo = repositories.get(target.repositoryId);
+      return (
+        repo?.full_name === target.full_name &&
+        repo.private === (target.private ?? false) &&
+        (w.github?.repositoryRevisions?.[target.repositoryId] ?? 0) ===
+          target.repositoryRevision
+      );
+    })
   );
 }
 
@@ -69,7 +76,8 @@ export function requireGroupRepositoryTarget(
     409,
   );
   requireThat(
-    !snapshot || snapshot.repositoryId === repositoryId,
+    !snapshot ||
+      groupTargets(snapshot).some((t) => t.repositoryId === repositoryId),
     "group_repository_target_mismatch",
     403,
   );
@@ -81,7 +89,11 @@ export function saveGroupRepository(
   actor: string,
   botId: string,
   revision: number,
-  repositoryId: number | null,
+  repositoryIds: number[] | number | null | undefined,
+  options: {
+    delegateAdmins?: boolean;
+    groupRule?: string;
+  } = {},
 ) {
   requireThat(
     !w.deletion &&
@@ -99,30 +111,63 @@ export function saveGroupRepository(
     "version_conflict",
     409,
   );
-  const repository = groupRepositories(w).find((r) => r.id === repositoryId);
+  const ids = Array.isArray(repositoryIds)
+    ? [...repositoryIds].sort((a, b) => a - b)
+    : repositoryIds == null
+      ? []
+      : [repositoryIds];
+  const unique = new Set(ids);
+  requireThat(unique.size === ids.length, "invalid_request");
+  const repositories = new Map(groupRepositories(w).map((r) => [r.id, r]));
+  const targets = ids.map((id) => {
+    const repo = repositories.get(id);
+    requireThat(chat.active && repo, "group_repository_unavailable", 409);
+    return {
+      repositoryId: id,
+      full_name: repo.full_name,
+      private: repo.private,
+      repositoryRevision: w.github?.repositoryRevisions?.[id] ?? 0,
+    };
+  });
+  const body = options.groupRule?.trim() ?? chat.groupRule?.body ?? "";
+  const delegate = options.delegateAdmins ?? !!chat.delegateAdmins;
+  if (body) validateInstruction(body);
   requireThat(
-    repositoryId === null || (chat.active && repository),
-    "group_repository_unavailable",
-    409,
+    body.length <= 2000 && (chat.active || (!delegate && !body)),
+    "invalid_request",
   );
+  const saved = chat.repository ? groupTargets(chat.repository) : [];
+  const bindingChanged =
+    repositoryIds !== undefined &&
+    (saved.length !== ids.length ||
+      saved.some((r) => !unique.has(r.repositoryId)) ||
+      (chat.repository &&
+        !groupRepositoryCurrent(w, chatId, chat.repository, botId)));
   if (
-    (!chat.repository && repositoryId === null) ||
-    (chat.repository?.repositoryId === repositoryId &&
-      groupRepositoryCurrent(w, chatId, chat.repository, botId))
+    !bindingChanged &&
+    delegate === !!chat.delegateAdmins &&
+    body === (chat.groupRule?.body ?? "")
   )
     return false;
+  chat.delegateAdmins = delegate || undefined;
+  if (body !== (chat.groupRule?.body ?? ""))
+    chat.groupRule = body
+      ? { body, author: actor, at: new Date().toISOString() }
+      : undefined;
   chat.repositoryRevision = revision + 1;
+  if (!bindingChanged) {
+    // An instruction edit must not clear or renew an unavailable binding.
+    if (chat.repository) chat.repository.revision = chat.repositoryRevision;
+    return true;
+  }
   chat.repository =
-    repository && w.github?.installationId
+    targets.length && w.github?.installationId
       ? {
           revision: chat.repositoryRevision,
           botId,
           installationId: w.github.installationId,
           connectionRevision: githubConnectionRevision(w.github),
-          repositoryRevision:
-            w.github.repositoryRevisions?.[repository.id] ?? 0,
-          repositoryId: repository.id,
-          full_name: repository.full_name,
+          repositories: targets,
           savedBy: actor,
           savedAt: new Date().toISOString(),
         }

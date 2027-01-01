@@ -1177,7 +1177,7 @@ const url = process.env.TEST_DATABASE_URL;
           id: 7001,
           full_name: "example/workspace",
           default_branch: "develop",
-          private: true,
+          private: chatId === "101",
         },
       ],
     };
@@ -2062,7 +2062,7 @@ const url = process.env.TEST_DATABASE_URL;
         id: 7002,
         full_name: "example/source",
         default_branch: "main",
-        private: true,
+        private: false,
       });
     });
     await store.change(f.w.id, (w) => {
@@ -4467,6 +4467,13 @@ const url = process.env.TEST_DATABASE_URL;
     });
     expect((await revoked.tick()).error).toBe("coding_configuration_changed");
     expect(revoked.starts).toHaveLength(0);
+  });
+  test("private repositories cannot become unbound group coding targets even for verified maintainers", async () => {
+    await expect(
+      fixture(original, "-100100", undefined, (w) => {
+        present(w.github?.repositories[0]).private = true;
+      }),
+    ).rejects.toThrow("group_repository_target_mismatch");
   });
   test("group maintainers serialize their original inputs and private context is denied", async () => {
     const f = await fixture(original, "-100100");

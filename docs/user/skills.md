@@ -84,6 +84,12 @@ In **Skills**, use the scope filter alongside search and state filters to browse
 global skills or focus on a specific project repository. You can reclassify a skill
 between Global and Project-specific anytime from its **Edit** dialog.
 
+Only workspace owners and admins can publish or update enabled global skills
+through chat. Background extraction also checks the originating member's role
+before publishing a global procedure. Members can propose a disabled draft for
+review. A project save from a bound group must target the repository selected
+for that request. Reusing a slug cannot overwrite a skill in another scope.
+
 ## Autonomous skill extraction
 
 Telo automatically extracts reusable workflows and repository engineering

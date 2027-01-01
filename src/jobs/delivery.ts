@@ -12,7 +12,12 @@ import {
   privateTopicFallback,
   privateTopicFallbackText,
 } from "../telegram/topic-fallback.ts";
-import { eligible, runAllowed } from "../workspaces/policy.ts";
+import { groupIssueDeliveryAllowed } from "../workspaces/group-issues.ts";
+import {
+  destinationAllowed,
+  eligible,
+  runAllowed,
+} from "../workspaces/policy.ts";
 import {
   type DeliveryPolicyRegistry,
   defaultDeliveryPolicies,
@@ -141,10 +146,12 @@ export class DeliveryWorker {
         (d.privateTopicFallback &&
           !privateTopicFallback(w, d, deployment.bot?.id)) ||
         w.deletion ||
-        !eligible(w, d.actor) ||
+        !(d.groupIssue
+          ? deployment.active &&
+            groupIssueDeliveryAllowed(w, d, deployment.bot?.id)
+          : eligible(w, d.actor)) ||
         (d.runId && (!run || !runAllowed(w, run))) ||
-        (d.chatId !== d.actor &&
-          !w.chats.some((c) => c.id === d.chatId && c.active))
+        !destinationAllowed(w, d.actor, d.chatId)
       ) {
         d.state = "cancelled";
         return;
@@ -225,13 +232,14 @@ export class DeliveryWorker {
           return;
         }
       }
-      if (intent.repositoryMenu)
+      if (intent.repositoryMenu || intent.groupIssue) {
+        const fresh = await this.store.deployment(undefined, { workspaceId });
         requireThat(
-          intent.botId ===
-            (await this.store.deployment(undefined, { workspaceId })).bot?.id,
+          intent.botId === fresh.bot?.id && fresh.active && !fresh.paused,
           "delivery_revoked",
           403,
         );
+      }
       requireThat(
         await this.policies.allowed(this.store, current, intent),
         "delivery_revoked",
@@ -239,9 +247,10 @@ export class DeliveryWorker {
       );
       requireThat(
         !current.deletion &&
-          eligible(current, intent.actor) &&
-          (intent.chatId === intent.actor ||
-            current.chats.some((c) => c.id === intent.chatId && c.active)) &&
+          (intent.groupIssue
+            ? groupIssueDeliveryAllowed(current, intent, deployment.bot?.id)
+            : eligible(current, intent.actor)) &&
+          destinationAllowed(current, intent.actor, intent.chatId) &&
           (!intent.runId ||
             current.runs.some(
               (r) => r.id === intent.runId && runAllowed(current, r),

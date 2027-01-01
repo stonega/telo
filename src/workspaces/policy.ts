@@ -13,7 +13,7 @@ import {
   githubReadAllowed,
   workflowRepositoriesAllowed,
 } from "../github/metadata-policy.ts";
-import { repositoryAccess } from "../github/user-access.ts";
+import { selectableRepositories } from "../github/repository-context.ts";
 import { googleReadAllowed } from "../google/policy.ts";
 import { memoryContextValid, referenceMemoryValid } from "../memory/state.ts";
 import { nowledgeReadAllowed } from "../nowledge-mem/policy.ts";
@@ -21,6 +21,7 @@ import { obsidianReadAllowed } from "../obsidian/policy.ts";
 import { packageReadAllowed } from "../plugins/package-policy.ts";
 import { searchConsoleReadAllowed } from "../search-console/policy.ts";
 import { validMemory } from "./conversation-memory.ts";
+import { groupIssueDeliveryAllowed } from "./group-issues.ts";
 import { groupRepositoryAllowed } from "./group-repository.ts";
 export function eligible(
   w: Pick<Workspace, "members" | "deletion">,
@@ -39,13 +40,21 @@ export function authorize(
   requireThat(actor && eligible(w, actor, admin), "access_denied", 403);
   return actor;
 }
+export function destinationAllowed(
+  w: Workspace,
+  actor: string,
+  chatId: string,
+) {
+  return (
+    chatId === actor ||
+    w.chats.some(
+      (c) => c.id === chatId && c.active && !c.departed?.includes(actor),
+    )
+  );
+}
 export function audience(w: Workspace, actor: string, chatId: string) {
   authorize(w, actor);
-  requireThat(
-    chatId === actor || w.chats.some((c) => c.id === chatId && c.active),
-    "destination_denied",
-    403,
-  );
+  requireThat(destinationAllowed(w, actor, chatId), "destination_denied", 403);
 }
 export function audit(
   w: Workspace,
@@ -101,14 +110,18 @@ function allowedRun(
   }
   const result =
     eligible(w, run.actor) &&
-    (!!run.workflowId ||
-      groupRepositoryAllowed(
-        w,
-        run.chatId,
-        run.groupRepository,
-        undefined,
-        run.groupRepositoryVersion,
-        !!run.repository,
+    groupRepositoryAllowed(
+      w,
+      run.chatId,
+      run.groupRepository,
+      undefined,
+      run.groupRepositoryVersion,
+      !!run.repository || !!run.workflowId,
+    ) &&
+    (!run.groupRepository ||
+      !run.repository ||
+      selectableRepositories(w, run.actor, run.chatId).some(
+        (repo) => repo.id === run.repository?.id,
       )) &&
     packageReadAllowed(w, run) &&
     browserReadAllowed(w, run) &&
@@ -128,14 +141,14 @@ function allowedRun(
         w.threads?.find((t) => t.id === run.threadId)?.botId,
       ) &&
         validMemory(run.handoffRead.references, w.messages) &&
-        run.handoffRead.chatIds.every(
-          (id) =>
-            id === run.actor || w.chats.some((c) => c.id === id && c.active),
+        run.handoffRead.chatIds.every((id) =>
+          destinationAllowed(w, run.actor, id),
         ) &&
         run.handoffRead.repositoryIds.every(
           (id) =>
-            repositoryAccess(w, run.actor, id) &&
-            w.github?.repositories.some((repo) => repo.id === id) &&
+            selectableRepositories(w, run.actor, run.chatId).some(
+              (repo) => repo.id === id,
+            ) &&
             codingEnabled(w) &&
             !!w.members.find((m) => m.id === run.actor)?.github,
         ) &&
@@ -165,8 +178,7 @@ function allowedRun(
           Date.now() - w.settings.retentionDays * 86400000 &&
         w.messages.some((m) => m.id === s.id),
     ) &&
-    (run.chatId === run.actor ||
-      w.chats.some((c) => c.id === run.chatId && c.active)) &&
+    destinationAllowed(w, run.actor, run.chatId) &&
     run.skillPins.every((p) =>
       w.skills.some(
         (s) =>
@@ -211,10 +223,40 @@ export function revokeWork(w: Workspace, now = new Date()) {
       d.state = "cancelled";
   for (const actor of Object.keys(w.googleUsers ?? {}))
     if (!eligible(w, actor)) delete w.googleUsers?.[actor];
+  revokeChatWork(w, undefined, now);
+}
+
+// A Telegram membership event says nothing about work in another chat.
+// Do not use an unrelated pause or integration failure to cancel that work.
+export function revokeChatWork(
+  w: Workspace,
+  scope?: { chatId: string; actor?: string },
+  now = new Date(),
+) {
+  const matches = (actor: string, chatId: string) =>
+    !scope ||
+    (scope.chatId === chatId && (!scope.actor || scope.actor === actor));
+  const revokedRuns = new Set(
+    w.runs
+      .filter(
+        (r) =>
+          matches(r.actor, r.chatId) &&
+          !destinationAllowed(w, r.actor, r.chatId),
+      )
+      .map((r) => r.id),
+  );
   for (const approval of w.approvals)
     if (
       !approval.decision &&
-      !eligible(w, approval.actor) &&
+      ((!scope && !eligible(w, approval.actor)) ||
+        (approval.runId && revokedRuns.has(approval.runId)) ||
+        (approval.kind === "workflow" &&
+          w.workflows.some(
+            (f) =>
+              f.id === approval.target &&
+              matches(f.owner, f.spec.chatId) &&
+              !destinationAllowed(w, f.owner, f.spec.chatId),
+          ))) &&
       !(
         approval.kind === "workflow" &&
         approval.actor === w.operatorId &&
@@ -227,7 +269,9 @@ export function revokeWork(w: Workspace, now = new Date()) {
   for (const workflow of w.workflows)
     if (
       workflow.status === "active" &&
+      matches(workflow.owner, workflow.spec.chatId) &&
       (!eligible(w, workflow.owner) ||
+        !destinationAllowed(w, workflow.owner, workflow.spec.chatId) ||
         !workflowSkillAvailable(w, workflow) ||
         (workflow.spec.github &&
           !workflowRepositoriesAllowed(
@@ -239,11 +283,13 @@ export function revokeWork(w: Workspace, now = new Date()) {
           )))
     ) {
       workflow.status = "suspended";
-      workflow.reason = !eligible(w, workflow.owner)
-        ? "workflow_owner_revoked"
-        : !workflowSkillAvailable(w, workflow)
-          ? "workflow_skill_revoked"
-          : "github_workflow_scope_denied";
+      workflow.reason =
+        !eligible(w, workflow.owner) ||
+        !destinationAllowed(w, workflow.owner, workflow.spec.chatId)
+          ? "workflow_owner_revoked"
+          : !workflowSkillAvailable(w, workflow)
+            ? "workflow_skill_revoked"
+            : "github_workflow_scope_denied";
       audit(
         w,
         workflow.owner,
@@ -255,6 +301,7 @@ export function revokeWork(w: Workspace, now = new Date()) {
     }
   for (const run of w.runs)
     if (
+      matches(run.actor, run.chatId) &&
       ["queued", "running", "awaiting_approval"].includes(run.status) &&
       !runAllowed(w, run)
     ) {
@@ -265,7 +312,11 @@ export function revokeWork(w: Workspace, now = new Date()) {
   for (const d of w.deliveries)
     if (
       d.state === "pending" &&
-      (!eligible(w, d.actor) ||
+      matches(d.actor, d.chatId) &&
+      (!(d.groupIssue
+        ? groupIssueDeliveryAllowed(w, d, d.botId)
+        : eligible(w, d.actor)) ||
+        !destinationAllowed(w, d.actor, d.chatId) ||
         (d.runId && !w.runs.some((r) => r.id === d.runId && runAllowed(w, r))))
     )
       d.state = "cancelled";

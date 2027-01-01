@@ -55,8 +55,13 @@ function missionAuthorizationError(
   if (mission.groupRepositoryVersion !== undefined) {
     const chat = w.chats.find((c) => c.id === mission.chatId && c.active);
     if (
-      !chat?.repository ||
-      chat.repository.revision !== mission.groupRepositoryVersion
+      !chat ||
+      (chat.repositoryRevision ?? 0) !== mission.groupRepositoryVersion ||
+      (chat.repository &&
+        mission.repositoryId !== undefined &&
+        !selectableRepositories(w, mission.actor, mission.chatId).some(
+          (r) => r.id === mission.repositoryId,
+        ))
     ) {
       return "group_repository_changed";
     }
@@ -307,6 +312,7 @@ export async function resolveMissionWait(
         {
           now,
           botId: mission.botId,
+          continuationRepositoryId: mission.repositoryId ?? null,
         },
       );
       if (mission.threadId) run.threadId = mission.threadId;

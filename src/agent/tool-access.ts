@@ -20,7 +20,24 @@ const privateNotifications = [
   "manage_plugin_notifications",
 ];
 
-// Chat instructions are personal in private and workspace-wide in groups.
+// This only exposes the control. The Telegram service verifies delegated
+// status again on the current group and actor before each change.
+export function canRequestGroupChange(w: Workspace, r: Run) {
+  return (
+    !r.workflowId &&
+    r.actor !== r.chatId &&
+    eligible(w, r.actor) &&
+    w.chats.some(
+      (c) =>
+        c.id === r.chatId &&
+        c.active &&
+        !c.departed?.includes(r.actor) &&
+        (eligible(w, r.actor, true) || c.delegateAdmins === true),
+    )
+  );
+}
+
+// Instruction proposals are personal in private and workspace-wide in groups.
 // Scheduled report corrections have their own owner check.
 export function canProposeChatInstruction(w: Workspace, r: Run) {
   return !r.workflowId && eligible(w, r.actor, r.chatId !== r.actor);

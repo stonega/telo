@@ -5,12 +5,25 @@ check. This extends [Topic memory](private-threads.md) to interactive group requ
 
 ## Repository feedback groups
 
-An administrator can bind one selected public GitHub repository to a linked group
-from its Edit dialog. Every participant and Topic inherits that target, including
-new Topics. Personal repository selections cannot override the binding. Binding
-supplies context, while implementation still requires active workspace membership
-and the requester's current verified GitHub write access. Private repositories
-retain their private-chat boundary. Ordinary group traffic retains the existing
+A workspace manager can select any set of active connected GitHub
+repositories in the group Edit dialog. The list applies equally across Topics.
+Existing single bindings retain their original target. Personal repository
+selections cannot override this list. A single bound repository is implicit.
+With multiple bindings, the human must identify one target before a new write.
+Continuations retain the existing task target. Ambiguous matches and explicit
+outside targets block writes. Reordering the same set leaves its revision intact.
+
+The group snapshot records the bot, installation and connection revision,
+the binding revision and the identity, visibility and revision of every allowed target.
+A stale entry disables the list until repaired. Repository discovery, metadata
+and connected reference reads respect this scope. Issue and PR proposals must
+also match the selected target before autonomy evaluation and again before
+dispatch. Implementation still requires active workspace membership
+and the requester's current verified GitHub write access. A private repository requires explicit
+binding and current verified GitHub read access for interactive repository
+queries. [Write-only issue intake](access-control.md#write-only-group-feedback)
+does not require an account or expose private repository data. The editor
+warns that all group participants can see replies. Ordinary group traffic retains the existing
 addressing rules and does not automatically start coding work.
 
 Actionable bug reports and feature requests ask the bot to check and implement
@@ -31,10 +44,11 @@ existing checked PR publication flow and human merge approval.
 
 ### Acceptance and UI scope
 
-The saved group row shows its repository as readable text. Repository selection,
-search, save and removal live inside the existing group Edit modal; drafts survive
-failed saves and pending requests prevent duplicate submission and dismissal.
-The shared dropdown, modal, toast and spacing rules apply. Verify desktop/mobile,
+The saved group row lists the bound repositories alphabetically as text.
+The existing Edit modal owns selection, search, removal, the group instruction
+and delegation. Drafts survive failed saves and pending requests prevent
+duplicate submission and dismissal.
+The shared checkbox, modal, toast and spacing rules apply. Verify desktop/mobile,
 both themes, unavailable repository/loading/error states, saved summaries and edits.
 
 ## Conversation identity

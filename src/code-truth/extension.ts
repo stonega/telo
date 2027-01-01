@@ -19,6 +19,7 @@ export async function codeTruthExtension(
   connectionRevision?: number,
   resolveScope?: (
     actor: string,
+    runId: string,
   ) => Promise<{ client: CodeTruthClient; targets: CodeTarget[] }>,
   reportFailure?: (runId: string, error: unknown) => void,
 ): Promise<BuiltinExtension> {
@@ -62,7 +63,7 @@ export async function codeTruthExtension(
             try {
               activeSignal.throwIfAborted();
               const scope = resolveScope
-                ? await resolveScope(input.actor)
+                ? await resolveScope(input.actor, input.runId)
                 : { client, targets };
               requireThat(scope.client, "code_truth_unavailable", 503);
               result = await scope.client.use(
@@ -72,7 +73,10 @@ export async function codeTruthExtension(
                 async (mcp) => {
                   await input.guard();
                   if (resolveScope) {
-                    const current = await resolveScope(input.actor);
+                    const current = await resolveScope(
+                      input.actor,
+                      input.runId,
+                    );
                     requireThat(
                       isDeepStrictEqual(current.targets, scope.targets),
                       "github_user_access_denied",

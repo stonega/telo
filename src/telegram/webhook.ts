@@ -38,7 +38,7 @@ import {
   audit,
   authorize,
   eligible,
-  revokeWork,
+  revokeChatWork,
 } from "../workspaces/policy.ts";
 import {
   cancelRun,
@@ -57,6 +57,8 @@ import {
 import { requestFailureMessage } from "./feedback.ts";
 import { closeGroupAttention, followupCandidate } from "./followup.ts";
 import { stopGeneration } from "./generation.ts";
+import { confirmGroupIssue, offerGroupIssue } from "./group-issues.ts";
+import { confirmGroupChange, proposeGroupChange } from "./group-settings.ts";
 import { privateForwardAnchor } from "./private-forward.ts";
 import { repositoryMenu, selectRepository } from "./repositories.ts";
 import { privateRetryReply } from "./retry-context.ts";
@@ -185,6 +187,7 @@ export class Ingress {
         "privacy",
         "timezone",
         "capture",
+        "grouprule",
         "linktoken",
         "workspace",
         "correct",
@@ -555,7 +558,14 @@ export class Ingress {
           await this.accessHelp(sql, update, d, workspace);
         return { ignored: true };
       }
+      const groupIssue =
+        !workspace.deletion &&
+        msg &&
+        cmd &&
+        !callback &&
+        offerGroupIssue(workspace, d, msg, cmd);
       if (
+        !groupIssue &&
         msg?.from &&
         cmd &&
         !eligible(workspace, String(msg.from.id)) &&
@@ -575,16 +585,18 @@ export class Ingress {
       } = {};
       try {
         if (workspace.deletion) return { ignored: true };
-        const handled = await this.handleControl(
-          sql,
-          workspace,
-          update,
-          d,
-          verifiedAdmin,
-          visibleAll,
-          undefined,
-          callbackFeedback,
-        );
+        const handled =
+          groupIssue ||
+          (await this.handleControl(
+            sql,
+            workspace,
+            update,
+            d,
+            verifiedAdmin,
+            visibleAll,
+            undefined,
+            callbackFeedback,
+          ));
         if (!handled && d.active && !d.paused)
           await this.handleMessage(sql, workspace, update, d);
       } catch (error) {
@@ -1233,6 +1245,71 @@ export class Ingress {
       );
       return true;
     }
+    const membership = u.my_chat_member ?? u.chat_member;
+    if (membership) {
+      const chat = w.chats.find(
+        (c) => c.active && c.id === String(membership.chat.id),
+      );
+      if (!chat || membership.chat.type === "private") return true;
+      const { status, user, is_member } = membership.new_chat_member;
+      const changed = String(user.id);
+      const left =
+        ["left", "kicked"].includes(status) ||
+        (status === "restricted" && is_member === false);
+      if (changed === d.bot?.id) {
+        if (!left) {
+          applyGroupBotVisibility(w, d.bot, membership);
+          return true;
+        }
+        chat.active = false;
+        chat.repository = undefined;
+        chat.delegateAdmins = undefined;
+        chat.groupRule = undefined;
+        chat.repositoryRevision = (chat.repositoryRevision ?? 0) + 1;
+      } else if (
+        !user.is_bot &&
+        left &&
+        !w.members.some((m) => m.id === changed)
+      ) {
+        // Guests have no workspace membership to revoke. Retire only their
+        // feedback for this group, even if they later rejoin.
+        for (const item of w.deliveries)
+          if (
+            item.groupIssue &&
+            item.chatId === chat.id &&
+            item.actor === changed
+          )
+            item.groupIssue.revoked = true;
+        return true;
+      } else if (!user.is_bot && w.members.some((m) => m.id === changed)) {
+        if (!left) {
+          if (
+            ["creator", "administrator", "member"].includes(status) ||
+            (status === "restricted" && is_member === true)
+          )
+            chat.departed = chat.departed?.filter((id) => id !== changed);
+          return true;
+        }
+        chat.departed = [...new Set([...(chat.departed ?? []), changed])];
+      } else return true;
+      // Retire pending controls even if the actor rejoins before expiry.
+      for (const item of w.deliveries) {
+        if (item.chatId !== chat.id || (chat.active && item.actor !== changed))
+          continue;
+        if (item.groupIssue) item.groupIssue.revoked = true;
+        if (item.groupChange) item.groupChange = undefined;
+        if (item.repositoryMenu) item.repositoryMenu.consumed = true;
+      }
+      w.repositorySelections = w.repositorySelections?.filter(
+        (s) => s.chatId !== chat.id || (chat.active && s.actor !== changed),
+      );
+      revokeChatWork(w, {
+        chatId: chat.id,
+        actor: chat.active ? changed : undefined,
+      });
+      audit(w, changed, "chat.membership_removed", chat.id);
+      return true;
+    }
     if (!d.active) {
       if (msg?.chat.type === "private" && actor && cmd)
         await this.accessHelp(sql, u, d, w);
@@ -1311,25 +1388,6 @@ export class Ingress {
       );
       return true;
     }
-    const membership = u.my_chat_member ?? u.chat_member;
-    if (membership) {
-      const changed = String(membership.new_chat_member.user.id);
-      const status = membership.new_chat_member.status;
-      if (["left", "kicked"].includes(status)) {
-        if (changed === d.bot?.id) {
-          const chat = w.chats.find((c) => c.id === String(membership.chat.id));
-          if (chat) chat.active = false;
-        } else {
-          const member = w.members.find((m) => m.id === changed);
-          if (member) member.active = false;
-        }
-        revokeWork(w);
-        audit(w, changed, "membership.removed", String(membership.chat.id));
-      } else if (u.my_chat_member) {
-        applyGroupBotVisibility(w, d.bot, u.my_chat_member);
-      }
-      return true;
-    }
     if (u.callback_query) {
       const callback = u.callback_query;
       if (callback.data?.startsWith("workspace:")) {
@@ -1354,6 +1412,45 @@ export class Ingress {
         return true;
       }
       const [action, id] = callback.data?.split(":") ?? [];
+      if (id && (action === "issue_submit" || action === "issue_cancel")) {
+        const submit = action === "issue_submit";
+        const feedback = await confirmGroupIssue(
+          this.setup,
+          d,
+          w,
+          callback,
+          id,
+          submit,
+        );
+        if (callbackFeedback)
+          Object.assign(
+            callbackFeedback,
+            approvalCardSync(callback, submit ? "approved" : "rejected", false),
+            { callbackText: feedback },
+          );
+        return true;
+      }
+      if (id && (action === "group_save" || action === "group_cancel")) {
+        const feedback = await confirmGroupChange(
+          this.setup,
+          d,
+          w,
+          callback,
+          id,
+          action === "group_save",
+        );
+        if (callbackFeedback)
+          Object.assign(
+            callbackFeedback,
+            approvalCardSync(
+              callback,
+              action === "group_save" ? "approved" : "rejected",
+              false,
+            ),
+            { callbackText: feedback },
+          );
+        return true;
+      }
       if (id && ["approve", "reject"].includes(action ?? "")) {
         const sender = String(callback.from.id);
         requireThat(!callback.from.is_bot, "access_denied", 403);
@@ -1393,7 +1490,7 @@ export class Ingress {
         "DELETE FROM chat_bindings WHERE workspace_id=$1 AND chat_id=$2",
         [w.id, String(msg.chat.id)],
       );
-      revokeWork(w);
+      revokeChatWork(w, { chatId: String(msg.chat.id) });
       audit(
         w,
         "telegram",
@@ -1567,7 +1664,22 @@ export class Ingress {
         );
         break;
       }
+      case "grouprule":
       case "capture": {
+        requireThat(chat, "access_denied", 403);
+        if (cmd.name !== "capture" || !eligible(w, actor, true)) {
+          await proposeGroupChange(
+            this.setup,
+            d,
+            w,
+            chat,
+            actor,
+            msg,
+            cmd.name,
+            cmd.args,
+          );
+          break;
+        }
         authorize(w, actor, true);
         requireThat(
           chat && ["on", "off"].includes(cmd.args),

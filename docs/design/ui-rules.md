@@ -346,6 +346,10 @@ when implementing or reviewing a change.
   name and New beside the section heading.
 - **Source update:** 2026-10-27 — user requested a group item table like the
   member item table. Move each saved group's Edit icon into its Actions cell.
+- **Source update:** 2027-01-01 — the user requested equal group repository
+  bindings and an editable default group instruction in Admin. Use one searchable
+  checklist for connected public and private repositories. Show saved names
+  without ranking. Keep the group instruction editable without a repository.
 - **Acceptance:** The saved summary has one Edit icon and no inline management
   controls. Preserve current action semantics, saved-state refresh, pending locks,
   in-dialog error recovery, focus trapping/return and mobile wrapping. Inspect
@@ -793,7 +797,8 @@ when implementing or reviewing a change.
 - **Source:** 2026-10-08 — user requested the latest ten active repositories,
   preferring recent mentions. 2026-11-11 — entry and search now use ordinary chat.
 - **Exceptions:** Show only selected, accessible repositories; exclude archived or
-  disabled repositories and private repositories in groups. Selection supplies
+  disabled repositories and private repositories in unbound groups. Bound groups
+  list accessible bindings equally and have no personal picker. Selection supplies
   context and grants no action permission. Rankings use retained personal mentions
   and saved GitHub metadata, without a live fetch for every picker.
 

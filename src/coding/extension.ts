@@ -8,6 +8,10 @@ import {
   PublicGitHubRepositories,
   publicRepositoryMentioned,
 } from "../github/public-repositories.ts";
+import {
+  requireRunRepository,
+  selectableRepositories,
+} from "../github/repository-context.ts";
 import { verifiedRepositoryAccess } from "../github/user-access.ts";
 import { fingerprint } from "../setup/credentials.ts";
 import { authorize, runAllowed } from "../workspaces/policy.ts";
@@ -113,13 +117,22 @@ export function codingExtension(
       "group_repository_target_mismatch",
     ],
     factory: (input) => async (pi) => {
-      const binding = workspace.runs.find(
-        (r) => r.id === input.runId,
-      )?.groupRepository;
+      const chatId =
+        input.chatId ??
+        input.subagentContext?.chatId ??
+        workspace.runs.find((r) => r.id === input.runId)?.chatId;
+      const allowed =
+        chatId && chatId !== input.actor
+          ? new Set(
+              selectableRepositories(workspace, input.actor, chatId).map(
+                (r) => r.id,
+              ),
+            )
+          : undefined;
       const accessibleTargets = targets
         .filter(
           (t) =>
-            (!binding || binding.repositoryId === t.repositoryId) &&
+            (!allowed || allowed.has(t.repositoryId)) &&
             verifiedRepositoryAccess(
               workspace,
               input.actor,
@@ -185,6 +198,7 @@ export function codingExtension(
           operate((w) => {
             const run = w.runs.find((r) => r.id === input.runId);
             requireThat(run, "run_revoked", 403);
+            requireRunRepository(w, run, Number(args.repositoryId));
             return configureRepositoryTasks(
               w,
               run,

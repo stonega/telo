@@ -15,9 +15,15 @@ import {
   TOOLS,
   type Workspace,
 } from "../domain.ts";
+import { requireRunRepository } from "../github/repository-context.ts";
 import { redactMemory } from "../memory/state.ts";
 import type { Mission } from "../orchestration/types.ts";
-import { audit, authorize, revokeWork } from "../workspaces/policy.ts";
+import {
+  audit,
+  authorize,
+  eligible,
+  revokeWork,
+} from "../workspaces/policy.ts";
 import { isPresetSkill, validateSkill } from "./catalog.ts";
 import {
   actorCanReadProjectSkill,
@@ -330,6 +336,9 @@ export function applyExtractedSkill(
     return { outcome: "skipped", reason: scoped.reason };
   }
 
+  if (scoped.scope.kind === "global" && !eligible(w, meta.actor, true))
+    return { outcome: "skipped", reason: "global_skill_admin_required" };
+
   // Verify the originating actor had access to the target project repository.
   if (
     scoped.scope.kind === "project" &&
@@ -381,10 +390,7 @@ export function applyExtractedSkill(
       return { outcome: "skipped", reason: "protected_skill_source" };
     }
     // Never cross-mutate scopes automatically unless matching scope.
-    if (
-      skillScopeKey(existing.draft.scope) !== skillScopeKey(scoped.scope) &&
-      decision.action === "update"
-    ) {
+    if (skillScopeKey(existing.draft.scope) !== skillScopeKey(scoped.scope)) {
       return { outcome: "skipped", reason: "scope_mismatch" };
     }
     // Keep existing slug stable on update and avoid clobbering another skill's slug.
@@ -489,6 +495,7 @@ export function saveDirectSkill(
       "repository_required_for_project_skill",
       400,
     );
+    requireRunRepository(w, r, repoId);
     const repo = w.github?.repositories.find(
       (item) => item.id === repoId && !item.archived && !item.disabled,
     );
@@ -504,6 +511,7 @@ export function saveDirectSkill(
       repository: repo.full_name,
     };
   } else {
+    authorize(w, r.actor, true);
     targetScope = { kind: "global" };
   }
 
@@ -512,6 +520,11 @@ export function saveDirectSkill(
     (s) => !s.archived && s.draft.slug === input.slug,
   );
   if (existing) {
+    requireThat(
+      skillScopeKey(existing.draft.scope) === skillScopeKey(targetScope),
+      "scope_mismatch",
+      403,
+    );
     requireThat(
       !isPresetSkill(w, existing) && !existing.githubSource,
       "protected_skill_source",

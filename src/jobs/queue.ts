@@ -489,7 +489,7 @@ export async function startWorker(
               approval.decision === "approved" &&
               (!approval.issue || approval.issue.state === "sending")
             )
-              await githubIssues.send(workspaceId, approval.id);
+              await githubIssues.send(workspaceId, approval.id, setup);
         if (githubPullRequests && d.active && !d.paused)
           for (const approval of current.approvals)
             if (
