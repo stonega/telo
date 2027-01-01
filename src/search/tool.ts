@@ -1,6 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { z } from "zod";
+import { webFailure } from "../agent/web-result.ts";
 import type { Store } from "../db/repositories.ts";
 import { Fault, type Run, requireThat, type Workspace } from "../domain.ts";
 import { fingerprint } from "../setup/credentials.ts";
@@ -108,7 +109,7 @@ export function searchTool(
           !error.code.startsWith("search_provider_")
         )
           throw error;
-        value = { error: error.code };
+        value = webFailure(error.code);
       }
       signal?.throwIfAborted();
       await guard();

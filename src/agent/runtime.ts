@@ -46,6 +46,7 @@ import {
   isSubagentSafeTool,
   wrapToolWithConcurrencyLimit,
 } from "./tool-metadata.ts";
+import { webOutcome } from "./web-result.ts";
 export const models = createModels();
 models.setProvider(openaiProvider());
 export function modelCapabilities(
@@ -671,7 +672,11 @@ export class PiRunner implements AgentRunner {
             isError: true,
             terminate: true,
           };
-        if (!extensions) return undefined;
+        const failure =
+          webOutcome(toolCall.name, result) === "failed"
+            ? { isError: true }
+            : undefined;
+        if (!extensions) return failure;
         try {
           const event: ToolResultEvent = {
             type: "tool_result",
@@ -679,7 +684,7 @@ export class PiRunner implements AgentRunner {
             toolCallId: toolCall.id,
             input: structuredClone(args) as Record<string, unknown>,
             ...structuredClone(result),
-            isError,
+            isError: isError || !!failure,
           };
           const original = JSON.stringify(event);
           const results = await extensions.emit(event);
@@ -689,7 +694,7 @@ export class PiRunner implements AgentRunner {
             "extension_api_unsupported",
             409,
           );
-          return undefined;
+          return failure;
         } catch {
           blocked = "extension_hook_failed";
           return {

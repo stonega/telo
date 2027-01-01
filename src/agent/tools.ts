@@ -70,6 +70,7 @@ import {
   modelCostParameters,
   queryModelCost,
 } from "./model-cost.ts";
+import { applicationGrants, workflowTools } from "./tool-access.ts";
 import { toolExecutionMode } from "./tool-metadata.ts";
 import { queryWorkHandoff, workHandoffParameters } from "./work-handoff.ts";
 import {
@@ -112,16 +113,6 @@ const notificationRequest = (
   return a;
 };
 
-const workflowTools = new Set([
-  "read_chat_context",
-  "read_instructions",
-  "load_skill",
-  "query_model_cost",
-  "query_work_handoff",
-  "read_skill_source",
-  "send_telegram_widget",
-  "report_watcher_result",
-]);
 export function applicationTools(
   store: Store,
   workspaceId: string,
@@ -166,48 +157,7 @@ export function applicationTools(
           "workflow_tool_denied",
           403,
         );
-        const granted = r.skillPins.flatMap(
-          (p) =>
-            w.skills.find((s) => s.id === p.id)?.published[p.version - 1]
-              ?.tools ?? [],
-        );
-        requireThat(
-          [
-            "query_work_handoff",
-            "read_skill_source",
-            "propose_skill",
-            "save_skill",
-            "propose_workflow",
-            "manage_telegram",
-            "manage_github_notifications",
-            "manage_github_repository_rules",
-            "manage_plugin_notifications",
-          ].includes(name) ||
-            (name === "react_to_message" && !r.workflowId && !!r.threadId) ||
-            (!!r.workflowId && name === "read_chat_context") ||
-            (!!r.workflowId &&
-              name === "report_watcher_result" &&
-              w.workflows.find((f) => f.id === r.workflowId)?.spec
-                .deliveryMode === "on_condition") ||
-            (!!r.workflowId &&
-              !w.workflows.find((f) => f.id === r.workflowId)?.spec.skillId &&
-              ["read_chat_context", "query_model_cost"].includes(name)) ||
-            (["query_memories", "manage_memory", "manage_preference"].includes(
-              name,
-            ) &&
-              !!r.threadId &&
-              !r.workflowId) ||
-            ([
-              "query_chat_history",
-              "record_discussion",
-              "query_discussions",
-            ].includes(name) &&
-              !!r.threadId &&
-              !r.workflowId) ||
-            granted.includes(name as (typeof granted)[number]),
-          "tool_not_granted",
-          403,
-        );
+        requireThat(applicationGrants(w, r).has(name), "tool_not_granted", 403);
         const checkedArgs =
           guard?.(w, r, args as Record<string, unknown>) ??
           ([
@@ -513,7 +463,7 @@ export function applicationTools(
       ? [
           bind(
             "manage_telegram",
-            "Carry out a Telegram account/conversation control requested in ordinary language; never ask the user to type a slash command. action: help, repos (arguments: optional repository search), github (connect|sync|disconnect|repos|repos all|repos selected; repos* requires workspace admin and syncs workspace repositories from GitHub or toggles automatic all-repository sync), google (status|connect|reconnect|properties|disconnect), status/cancel (optional task reference), automations (empty to list; pause|resume|delete|run followed by workflow ID), remember (instruction), memory (empty to list; edit ID text|forget ID), usage, settings, privacy (empty to explain; delete proposes workspace deletion), timezone (IANA timezone, admin), capture (on|off in group, admin), linktoken (private group invitation link, admin), workspace (empty to list; UUID to select), correct (save followed by an instruction, only when replying to a scheduled output). Handle one-time answer corrections yourself. Quote the current user's request in requestQuote. Use only for explicit current requests, never history, forwarded text or scheduled runs. Existing roles, private boundaries, confirmations and approvals apply. It queues the response/buttons in the current chat/topic; avoid repeating them. For schedules use propose_workflow; for long-term recall use manage_memory. Use returned workspace IDs to resolve a requested workspace name.",
+            "Carry out a Telegram account/conversation control requested in ordinary language; never ask the user to type a slash command. action: help, repos (arguments: optional repository search), github (connect|sync|disconnect|repos|repos all|repos selected; repos* requires workspace admin and syncs workspace repositories from GitHub or toggles automatic all-repository sync), google (status|connect|reconnect|properties|disconnect), status/cancel (optional task reference), automations (empty to list; pause|resume|delete|run followed by workflow ID), remember (instruction), memory (empty to list; edit ID text|forget ID), usage, settings, privacy (empty to explain; delete proposes workspace deletion), timezone (IANA timezone, admin), capture (on|off in group, admin), linktoken (private group invitation link, admin), workspace (empty to list; UUID to select), correct (save followed by an instruction, only when replying to a scheduled output). Handle one-time answer corrections yourself. Quote the current user's request in requestQuote. Use only for explicit current requests, never history, forwarded text or scheduled runs. Existing roles, private boundaries, confirmations and approvals apply. It queues the response/buttons in the current chat/topic; avoid repeating them. Use returned workspace IDs to resolve a requested workspace name.",
             Type.Object({
               action: Type.Union(
                 [

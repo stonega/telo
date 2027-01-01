@@ -27,6 +27,7 @@ import {
   selectedModel,
 } from "../agent/runtime.ts";
 import { applicationTools } from "../agent/tools.ts";
+import { webOutcome } from "../agent/web-result.ts";
 import { restoreBrowserPause } from "../browser/pause.ts";
 import { developmentStatus } from "../coding/feedback.ts";
 import { codingTaskContext } from "../coding/task-context.ts";
@@ -476,7 +477,7 @@ export class Executor {
               toolCallId: call.id,
               toolName: call.name,
               content: result.content,
-              isError: false,
+              isError: webOutcome(call.name, result) === "failed",
               timestamp: Date.now(),
             };
             transcript.push(message);
@@ -525,29 +526,11 @@ export class Executor {
             }
           : {}),
       });
-      const input: AgentInput = {
-        cacheKey: claimed.threadId
-          ? createHash("sha256")
-              .update(`${workspaceId}:${claimed.threadId}`)
-              .digest("hex")
-          : undefined,
-        workspaceId,
-        actor: claimed.actor,
-        runId,
-        model: selectedModel(claimed.model, claimed.modelOptions),
-        apiKey: claimed.modelProvider
-          ? await this.setup.models.modelKey(
-              claimed.modelProvider.operatorId,
-              claimed.modelProvider.id,
-              claimed.modelProvider.version,
-            )
-          : await this.setup.modelKey(claimed.modelOptions?.modelBaseUrl),
-        thinkingLevel: claimed.modelOptions?.thinkingLevel,
+      // Keep the advertised tools and routing prompt together across context refreshes.
+      const modelContext = () => ({
         system: context.system,
         historyMessages: context.historyMessages,
         prompt: context.prompt,
-        transcript,
-        enableSubagent: !claimed.workflowId,
         subagentContext: !claimed.workflowId
           ? buildSubagentContext(context.metadata)
           : undefined,
@@ -559,7 +542,7 @@ export class Executor {
             fence,
             this.chat,
             claimed.workflowId ? "workflow" : "interactive",
-          ),
+          ).filter((tool) => context.applicationToolNames.has(tool.name)),
           ...orchestrationTools(
             this.store,
             workspaceId,
@@ -582,6 +565,28 @@ export class Executor {
               ]
             : []),
         ],
+      });
+      const input: AgentInput = {
+        cacheKey: claimed.threadId
+          ? createHash("sha256")
+              .update(`${workspaceId}:${claimed.threadId}`)
+              .digest("hex")
+          : undefined,
+        workspaceId,
+        actor: claimed.actor,
+        runId,
+        model: selectedModel(claimed.model, claimed.modelOptions),
+        apiKey: claimed.modelProvider
+          ? await this.setup.models.modelKey(
+              claimed.modelProvider.operatorId,
+              claimed.modelProvider.id,
+              claimed.modelProvider.version,
+            )
+          : await this.setup.modelKey(claimed.modelOptions?.modelBaseUrl),
+        thinkingLevel: claimed.modelOptions?.thinkingLevel,
+        ...modelContext(),
+        transcript,
+        enableSubagent: !claimed.workflowId,
         extensionTool: extensionToolExecution(
           this.store,
           workspaceId,
@@ -776,12 +781,7 @@ export class Executor {
             refreshedCtx.coding,
             refreshedCtx.mission,
           );
-          input.system = context.system;
-          input.historyMessages = context.historyMessages;
-          input.prompt = context.prompt;
-          input.subagentContext = !claimed.workflowId
-            ? buildSubagentContext(context.metadata)
-            : undefined;
+          Object.assign(input, modelContext());
         }
       }
       if (!completed && !transcript.length && !claimed.workflowId) {
@@ -829,10 +829,7 @@ export class Executor {
             refreshedCtx.mission,
             { requestOverride: attachments.requestText },
           );
-          input.prompt = context.prompt;
-          input.subagentContext = !claimed.workflowId
-            ? buildSubagentContext(context.metadata)
-            : undefined;
+          Object.assign(input, modelContext());
         }
         input.prompt += attachments.prompt;
       }

@@ -29,8 +29,10 @@ The build emits `web-reader-extract.js` alongside the worker/server bundles.
 - Twenty seconds covers resolution, all requests and extraction. The caller's
   cancellation signal also stops the request and extraction worker.
 - Only HTML/XHTML is accepted. Encoded and decompressed responses are each
-  limited to 2 MiB; gzip, deflate and Brotli are supported. Markdown is capped
-  at 24,000 characters; metadata fields have separate small limits.
+  limited to 2 MiB. The reader supports gzip, deflate and Brotli. Markdown is
+  capped at 24,000 characters including an explicit middle omission marker.
+  Long pages keep roughly one third of the available space for the opening
+  and two thirds for the ending. Metadata fields have separate small limits.
 
 No scripts, subresources or additional extractor requests run. Authenticated,
 paywalled, challenged or client-rendered pages may fail or have incomplete text.
@@ -43,7 +45,10 @@ membership, destination, cancellation, status and lease fence before dispatch,
 before cached reuse and before saving a result. Network work occurs outside the
 workspace transaction. Started calls are durable; a duplicate completed call
 reuses its result, changed arguments fail, and unknown outcomes never replay
-automatically. Fixed `web_read_*` codes omit raw network/parser exceptions.
+automatically. Fixed `web_read_*` codes and recovery guidance omit raw
+network and parser exceptions. Pi receives a failed read or provider request
+as an error even when the worker restores an older saved result. Failed reads
+and searches without results cannot satisfy a chat recap's evidence check.
 
 All page text and metadata are untrusted references. They cannot grant tool
 authority. Answers cite the final URL separately from chat source IDs. URLs must

@@ -501,6 +501,7 @@ const rootUrl = process.env.TEST_DATABASE_URL;
     status = 401;
     const result = await tool.execute("error", { query: "release notes" });
     expect(JSON.stringify(result)).toContain("search_provider_auth_failed");
+    expect(JSON.stringify(result)).toContain("Avoid retrying");
     expect(JSON.stringify(result)).not.toContain("fixture-search-secret");
     status = 200;
     duringSearch = async () => {
@@ -548,6 +549,13 @@ const rootUrl = process.env.TEST_DATABASE_URL;
           await input.guard();
           const tool = input.tools.find((t) => t.name === "search_tool");
           expect(!!tool).toBe(enabled);
+          expect(input.system.includes("search_tool")).toBe(enabled);
+          expect(
+            input.tools.some((t) => t.name === "report_watcher_result"),
+          ).toBe(false);
+          expect(input.tools.some((t) => t.name === "query_model_cost")).toBe(
+            true,
+          );
           expect(input.tools.some((t) => t.name === "read_web")).toBe(true);
           if (tool)
             expect(
@@ -573,5 +581,75 @@ const rootUrl = process.env.TEST_DATABASE_URL;
       expect(saved?.status).toBe("succeeded");
       expect(saved?.searchProvider?.id).toBe(selectedId ?? undefined);
     }
+  });
+
+  test("recovery restores a failed read as an error and keeps private tools out of a group", async () => {
+    const deployment = await store.deployment();
+    deployment.active = true;
+    deployment.paused = false;
+    await store.saveDeployment(store.pool, deployment);
+    await select(null);
+    const run = await store.change(w.id, (current) => {
+      const r = createRun(
+        current,
+        "101",
+        "Check release notes",
+        "-100100",
+        0,
+        "gpt-4.1-mini",
+        { botId: "21", replyTo: 51 },
+      );
+      const args = { url: "https://example.com/releases" };
+      r.transcript.push({
+        role: "assistant",
+        stopReason: "toolUse",
+        content: [
+          {
+            type: "toolCall",
+            name: "read_web",
+            id: "old-read",
+            arguments: args,
+          },
+        ],
+      });
+      r.tools["old-read"] = {
+        name: "read_web",
+        state: "done",
+        arguments: args,
+        result: {
+          content: [{ type: "text", text: '{"error":"web_read_timeout"}' }],
+          details: {},
+        },
+      };
+      return r;
+    });
+    await new Executor(store, setup, {
+      async run(input) {
+        const names = input.tools.map((t) => t.name);
+        expect(names).toContain("read_web");
+        expect(names).toContain("query_chat_history");
+        expect(names).not.toContain("manage_plugin_notifications");
+        expect(names).not.toContain("query_model_cost");
+        expect(names).not.toContain("send_telegram_widget");
+        expect(input.transcript.at(-1)).toMatchObject({
+          role: "toolResult",
+          toolCallId: "old-read",
+          isError: true,
+        });
+        return {
+          text: "The source timed out.",
+          status: "succeeded",
+          turns: 1,
+          tools: 0,
+          transcript: [],
+        };
+      },
+    }).execute(w.id, run.id);
+    const saved = (await store.read(w.id)).runs.find((r) => r.id === run.id);
+    expect(saved?.status).toBe("succeeded");
+    expect(saved?.transcript.at(-1)).toMatchObject({
+      toolCallId: "old-read",
+      isError: true,
+    });
   });
 });

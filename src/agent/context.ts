@@ -18,17 +18,19 @@ import {
   previewSkillIndex,
 } from "../skills/catalog.ts";
 import { isAudioAttachment } from "../telegram/attachments.ts";
-import { telegramWidgetAvailable } from "../telegram/widgets.ts";
 import { repositoryReportWindow } from "../workflows/schedule.ts";
 import { contextSources } from "../workspaces/conversation-memory.ts";
 import { membersWithProfiles } from "../workspaces/member-profile.ts";
 import { hasDiscussionMemory } from "../workspaces/threads.ts";
 import { topicDiscussions } from "./discussions.ts";
+import { excerpt } from "./excerpt.ts";
 import {
   buildInteractiveSystemPrompt,
   buildWorkflowSystemPrompt,
 } from "./routing-prompt.ts";
 import { assistantSoul } from "./soul.ts";
+import { visibleApplicationTools } from "./tool-access.ts";
+import { webOutcome } from "./web-result.ts";
 
 function formatSourceBlock(source: Source, includeAuthor: boolean): string {
   const metaParts = [`[source:${source.id}]`];
@@ -283,6 +285,8 @@ export function buildContext(
     requireThat(skill?.enabled && version, "skill_unavailable");
     return { pin: p, skill, version };
   });
+  const applicationToolNames = visibleApplicationTools(w, run);
+  const hasWidgets = applicationToolNames.has("send_telegram_widget");
   const progressiveInteractive =
     !run.workflowId &&
     (resolvedPins.length > 3 ||
@@ -293,16 +297,23 @@ export function buildContext(
   const skills: (
     | (ReturnType<typeof previewSkillIndex> & { content?: string })
     | { id: string; version: number; content: string }
-  )[] = resolvedPins.map(({ pin, skill, version }) => {
-    if (progressiveInteractive && !isPresetSkill(w, skill)) {
-      return previewSkillIndex(w, skill, version, pin.version);
-    }
-    return {
-      id: pin.id,
-      version: pin.version,
-      content: previewSkill(version),
-    };
-  });
+  )[] = resolvedPins
+    .filter(
+      ({ skill, version }) =>
+        hasWidgets ||
+        version.slug !== "telegram-widgets" ||
+        !isPresetSkill(w, skill),
+    )
+    .map(({ pin, skill, version }) => {
+      if (progressiveInteractive && !isPresetSkill(w, skill)) {
+        return previewSkillIndex(w, skill, version, pin.version);
+      }
+      return {
+        id: pin.id,
+        version: pin.version,
+        content: previewSkill(version),
+      };
+    });
   const topic =
     !run.workflowId && hasDiscussionMemory(run)
       ? topicDiscussions(w, run)
@@ -373,7 +384,7 @@ export function buildContext(
           .filter((s) => s.runId === prior.id)
           .map((s) => ({
             id: s.id,
-            text: s.text.slice(0, 2000),
+            text: excerpt(s.text, 2000).text,
             role: s.role,
           }))
       : undefined;
@@ -491,7 +502,7 @@ export function buildContext(
 
   const instructionsJson = JSON.stringify(run.instructions);
   const skillsJson = JSON.stringify(skills);
-  const hasWidgets = telegramWidgetAvailable(w, run);
+  const hasSearch = !!run.searchProvider;
   const hasGitHub = !!w.github?.installationId;
   const hasBrowser = browserEnabled(w);
   const system = run.workflowId
@@ -500,6 +511,7 @@ export function buildContext(
         instructionsJson,
         skillsJson,
         hasWidgets,
+        hasSearch,
         hasGitHub,
         hasBrowser,
         isWatcher: workflow?.spec.deliveryMode === "on_condition",
@@ -509,9 +521,13 @@ export function buildContext(
         instructionsJson,
         skillsJson,
         hasExistingWorkflows: existingWorkflows.length > 0,
+        canSchedule: applicationToolNames.has("propose_workflow"),
+        canReact: applicationToolNames.has("react_to_message"),
+        canLoadSkill: applicationToolNames.has("load_skill"),
         hasTopicMemory: !!topic,
         isGroupThread: !!run.threadId && isGroup,
         hasWidgets,
+        hasSearch,
         hasAudio: run.sources.some((source) =>
           source.attachments?.some(isAudioAttachment),
         ),
@@ -525,6 +541,7 @@ export function buildContext(
       });
   return {
     system,
+    applicationToolNames,
     historyMessages,
     prompt,
     metadata,
@@ -579,9 +596,12 @@ function isExternalEvidenceTool(name: string): boolean {
 }
 
 function hasExternalEvidence(run: Run): boolean {
-  return Object.values(run.tools).some(
-    (tool) => tool.state === "done" && isExternalEvidenceTool(tool.name),
-  );
+  return Object.values(run.tools).some((tool) => {
+    if (tool.state !== "done" || !isExternalEvidenceTool(tool.name))
+      return false;
+    const outcome = webOutcome(tool.name, tool.result);
+    return outcome === undefined || outcome === "evidence";
+  });
 }
 
 function normalizeTelegramUrl(raw: string): string {

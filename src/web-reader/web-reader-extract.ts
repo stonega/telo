@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { Defuddle } from "defuddle/node";
 import { parseHTML } from "linkedom";
+import { excerpt } from "../agent/excerpt.ts";
 
 // A DOM parser does not execute scripts or load subresources. Deny Defuddle's
 // optional API fallbacks too: all network access belongs to the guarded reader.
@@ -16,11 +17,12 @@ const result = await Defuddle(document, workerData.url, {
     { preconnect() {} },
   ),
 });
+const { text: markdown, truncated } = excerpt(result.content, 24000);
 parentPort?.postMessage({
   title: result.title.slice(0, 500),
   description: result.description.slice(0, 1000),
   author: result.author.slice(0, 300),
   published: result.published.slice(0, 100),
-  markdown: result.content.slice(0, 24000),
-  truncated: result.content.length > 24000,
+  markdown,
+  truncated,
 });

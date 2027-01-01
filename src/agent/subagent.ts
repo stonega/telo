@@ -1,6 +1,7 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { Fault, requireThat } from "../domain.ts";
+import { excerpt } from "./excerpt.ts";
 import { researchSubagentSystemPrompt } from "./routing-prompt.ts";
 import type { AgentInput, AgentResult } from "./runtime.ts";
 import {
@@ -171,15 +172,15 @@ export function createResearchSubagentTool(
             };
             try {
               const out = await ctx.runSubagent(subInput);
-              const rawText = out.text.trim();
-              const truncated = rawText.length > MAX_RESEARCH_FINDINGS_CHARS;
+              const { text: findings, truncated } = excerpt(
+                out.text.trim(),
+                MAX_RESEARCH_FINDINGS_CHARS,
+              );
               return {
                 id: task.id,
                 focus: task.focus,
                 status: out.status,
-                findings: truncated
-                  ? rawText.slice(0, MAX_RESEARCH_FINDINGS_CHARS)
-                  : rawText,
+                findings,
                 turns: out.turns,
                 tools: out.tools,
                 truncated,

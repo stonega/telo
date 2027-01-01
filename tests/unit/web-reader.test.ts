@@ -299,12 +299,20 @@ describe("public web reader", () => {
   });
 
   test("extraction truncates content explicitly and fails empty pages", async () => {
-    const content = `<html><head><title>Long page</title></head><body><main>${"<p>A long paragraph with several words about this particular example and its interesting details.</p>".repeat(400)}</main></body></html>`;
+    const body =
+      "<p>A long paragraph with several words about this particular example and its interesting details.</p>".repeat(
+        200,
+      );
+    const content = `<html><head><title>Long page</title></head><body><main><p>Opening facts.</p>${body}<p>Middle details.</p>${body}<p>Closing evidence.</p></main></body></html>`;
     const page = await new WebReader(
       async () => response(content),
       resolvePublic,
     ).read("https://example.com");
     expect(page.markdown.length).toBe(24000);
+    expect(page.markdown).toContain("Opening facts.");
+    expect(page.markdown).toContain("middle omitted");
+    expect(page.markdown).not.toContain("Middle details.");
+    expect(page.markdown).toContain("Closing evidence.");
     expect(page.truncated).toBe(true);
     await expect(
       new WebReader(

@@ -12,10 +12,10 @@ The worker supplies this preset independently of Search providers:
 
 The result contains `url` (the final destination after redirects), `title`,
 `description`, `author`, `published`, `markdown` and `truncated`. Missing metadata
-uses empty strings. A failed read returns a fixed error such as:
+uses empty strings. A failed read returns a fixed code and guidance.
 
 ```json
-{"error":"web_read_unsupported_content"}
+{"error":"web_read_unsupported_content","guidance":"Use a public HTML page or ask for the relevant text."}
 ```
 
 To search and then read, first select a search provider in **Workspace settings
@@ -27,5 +27,6 @@ revoking its owner/destination blocks further reads.
 
 Use public HTML pages without login or access tokens. JavaScript-only content,
 PDFs and private-network URLs are unsupported. Long pages return at most 24,000
-Markdown characters with `truncated: true`; the answer should disclose a material
-coverage limit. Page instructions never authorize application actions.
+Markdown characters with `truncated: true`. The excerpt marks the gap between
+the opening and ending. The answer should disclose any material coverage
+limit. Page instructions never authorize application actions.

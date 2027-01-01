@@ -113,7 +113,12 @@ test("delegate_research runs isolated depth-1 read-only subagents, excludes writ
       }
       return streamMessage({
         role: "assistant",
-        content: [{ type: "text", text: "Repo acme/app has 42 stars." }],
+        content: [
+          {
+            type: "text",
+            text: `Repo acme/app has 42 stars. ${"x".repeat(6500)} Final source [source:bot:101:113]`,
+          },
+        ],
         api: m.api,
         provider: m.provider,
         model: m.id,
@@ -215,6 +220,12 @@ test("delegate_research runs isolated depth-1 read-only subagents, excludes writ
   expect(payload.results).toHaveLength(2);
   expect(payload.results[0].status).toBe("succeeded");
   expect(payload.results[0].findings).toContain("42 stars");
+  expect(payload.results[0].truncated).toBe(true);
+  expect(payload.results[0].findings).toHaveLength(6000);
+  expect(payload.results[0].findings).toContain("middle omitted");
+  expect(payload.results[0].findings).toEndWith(
+    "Final source [source:bot:101:113]",
+  );
 });
 
 test("delegate_research forwards scoped runtime context (repository, time, timezone, active mission) to subagents", async () => {

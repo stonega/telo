@@ -101,7 +101,16 @@ test("PiRunner executes parallel read-only tools concurrently up to cap and retu
       active--;
       finishedOrder.push(id);
       return {
-        content: [{ type: "text", text: JSON.stringify({ id }) }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              id === "fast"
+                ? { error: "web_read_timeout" }
+                : { url: "https://example.com", markdown: id },
+            ),
+          },
+        ],
         details: {},
       };
     },
@@ -177,6 +186,11 @@ test("PiRunner executes parallel read-only tools concurrently up to cap and retu
     .filter((m) => m.role === "toolResult")
     .map((m) => m.toolCallId);
   expect(toolResultIds).toEqual(["c1", "c2", "c3"]);
+  expect(
+    result.transcript
+      .filter((m) => m.role === "toolResult")
+      .map((m) => m.isError),
+  ).toEqual([false, true, false]);
 });
 
 test("PiRunner serializes batch when any sequential mutating tool is present", async () => {

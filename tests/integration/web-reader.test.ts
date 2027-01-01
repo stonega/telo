@@ -221,9 +221,13 @@ const rootUrl = process.env.TEST_DATABASE_URL;
   test("read errors are bounded tool results and are replayed without a request", async () => {
     failure = true;
     const result = await tool().execute("error", args);
-    expect(result.content).toEqual([
-      { type: "text", text: '{"error":"web_read_http_failed"}' },
-    ]);
+    const part = result.content[0];
+    if (part?.type !== "text") throw Error("missing error details");
+    expect(JSON.parse(part.text)).toEqual({
+      error: "web_read_http_failed",
+      guidance:
+        "Use another public source or explain what could not be verified.",
+    });
     expect(await tool().execute("error", args)).toEqual(result);
     expect(calls).toBe(1);
   });

@@ -186,6 +186,9 @@ const args = {
           expect(input.tools.some((t) => t.name === "propose_workflow")).toBe(
             false,
           );
+          expect(
+            input.tools.some((t) => t.name === "report_watcher_result"),
+          ).toBe(silent);
           const guide = input.tools.find((t) => t.name === "load_skill");
           const widget = input.tools.find(
             (t) => t.name === "send_telegram_widget",

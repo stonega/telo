@@ -1,5 +1,51 @@
 # Implementation evidence
 
+## Tool selection and bounded references (2027-01-01)
+
+Following the [Oppi article](https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har),
+Telo now uses the current run's skill grants, conversation scope and workflow
+mode to select application tools before calling Pi. Routing instructions and
+tool definitions refresh together after compaction or transcription. The
+worker still checks current access inside each tool transaction, including
+before cached reuse. Hiding the widget guide in an ineligible chat leaves
+the saved skill versions intact.
+
+Long [web pages](web-reader.md), delegated findings and reply references
+keep the opening and ending within their existing 24,000, 6,000 and 2,000
+character limits. An explicit marker identifies the missing middle. The
+worker preserves the error flag on recovered web failures. Failed reads and
+empty searches no longer count as evidence for an uncited chat summary.
+
+Local comparison against `90bcfde147abd55f696f6f4082c7c65cc2b2ec69` used
+`workspace()` with actor 101, default skills, search disabled and a Telegram
+reply target for interactive runs. The group schedules had no selected skill.
+The counts include the system prompt and JSON for the application tools'
+names, descriptions and parameters. They exclude conversation history,
+other tool families and provider formatting. Token use, cost and model
+success rates were not measured.
+
+| Run | Application tools before → after | Characters before → after |
+| --- | ---: | ---: |
+| Private chat | 23 → 20 | 40,838 → 37,251 |
+| Group chat | 23 → 17 | 41,149 → 28,531 |
+| Group recap without a thread | 23 → 9 | 38,771 → 15,998 |
+| Group schedule | 8 → 3 | 11,361 → 7,502 |
+| Conditional group watcher | 8 → 4 | 11,597 → 8,383 |
+
+With Bun 1.4.4, Node 22.22.3 and disposable PostgreSQL 17, 2,012 tests
+passed and nine opt-in Docker cases were skipped. The checks included
+grant revocation before cached reuse, recovery of an older failed read,
+parallel success and failure ordering, and citation boundaries. Typecheck,
+build and the Node runtime contract passed with zero external startup
+calls. Biome reported nine existing warnings in the incident diagnostic.
+
+The browser baseline was the verified Telegram information cards change at
+`90bcfde` below. All 39 selected Chromium checks passed on the candidate.
+`web-search` and `preset-skills` cover configuration and preset availability.
+`telegram-widgets` and `runs` cover card rendering and run details. No prior
+browser results were reused. Other browser journeys, live model responses,
+external search services and native Telegram delivery remain unverified.
+
 ## Telegram information cards (2026-12-30)
 
 Private chat and scheduled prompts now favor static cards for forecasts,

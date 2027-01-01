@@ -81,6 +81,29 @@ test.each(["search_tool", "read_web"])(
       "recap_requires_sources",
     );
     run.tools.search.state = "done";
+    const result = (data: object) => ({
+      content: [{ type: "text", text: JSON.stringify(data) }],
+    });
+    const url = "https://example.com/releases";
+    for (const data of [
+      { error: "web_read_timeout" },
+      { error: "search_provider_auth_failed", guidance: "Use another source." },
+      { results: [] },
+      { url, markdown: "" },
+    ]) {
+      run.tools.search.result = result(data);
+      expect(() => validateSources(answer, run)).toThrow(
+        "recap_requires_sources",
+      );
+      expect(sanitizeRunOutput(answer, run).issues).toContain(
+        "recap_requires_sources",
+      );
+    }
+    run.tools.search.result = result(
+      name === "read_web"
+        ? { url, markdown: "Release notes" }
+        : { results: [{ url }] },
+    );
     expect(validateSources(answer, run)).toBe(answer);
     expect(() =>
       validateSources(`${answer} [source:https://example.com/releases]`, run),
