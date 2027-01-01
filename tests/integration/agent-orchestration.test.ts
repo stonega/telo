@@ -51,6 +51,7 @@ import {
 } from "../../src/workflows/events.ts";
 import { activateWorkflow } from "../../src/workflows/service.ts";
 import { enrollOwner } from "../../src/workspaces/service.ts";
+import { grantGitHubAccess } from "../fixtures.ts";
 
 const baseUrl = process.env.TEST_DATABASE_URL;
 const describeDb = baseUrl ? describe : describe.skip;
@@ -258,6 +259,7 @@ describeDb("agent orchestration, autonomy, triggers, and repo queues", () => {
 
     let workflowId = "";
     await store.change(id, (w) => {
+      grantGitHubAccess(w, ["101"]);
       const { workflow } = activateWorkflow(
         w,
         "101",
@@ -489,6 +491,7 @@ describeDb("agent orchestration, autonomy, triggers, and repo queues", () => {
     let missionId = "";
     let wokeRunId = "";
     await store.change(id, async (w, sql) => {
+      grantGitHubAccess(w, ["101"]);
       // Workspace default is supervised; repo 1001 overrides to check_in.
       updateRepositoryAutonomy(w, "101", 1001, {
         revision: 0,
@@ -616,6 +619,7 @@ describeDb("agent orchestration, autonomy, triggers, and repo queues", () => {
     let missionId = "";
     let explicitRunId = "";
     await store.change(id, async (w, sql) => {
+      grantGitHubAccess(w, ["101"]);
       const m = await missionCreate(sql, {
         workspaceId: w.id,
         actor: "101",

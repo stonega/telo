@@ -11,7 +11,14 @@ for (const width of [1280, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    const held: Route[] = [];
+    const held = new Map<string, Route>();
+    const take = async (path: string) => {
+      await expect.poll(() => held.has(path)).toBe(true);
+      const route = held.get(path);
+      if (!route) throw Error("Expected pending request");
+      held.delete(path);
+      return route;
+    };
     let signingIn = false;
     let attempts = 0;
     await page.route("**/api/**", async (route) => {
@@ -19,14 +26,14 @@ for (const width of [1280, 390]) {
       if (path === "/api/admin/auth/login") {
         signingIn = true;
         attempts++;
-        held.push(route);
+        held.set(path, route);
         return;
       }
       if (
         signingIn &&
         ["/api/admin/auth/session", "/api/admin/workspaces"].includes(path)
       ) {
-        held.push(route);
+        held.set(path, route);
         return;
       }
       if (path === "/api/admin/auth/session") {
@@ -60,7 +67,7 @@ for (const width of [1280, 390]) {
       await expect(button.locator("svg")).toBeVisible();
       await expect(page.locator(".app-loading")).toHaveCount(0);
     };
-    await expect.poll(() => held.length).toBe(1);
+    const login = await take("/api/admin/auth/login");
     await expectPendingForm();
     await page.locator(".auth-form").evaluate((form: HTMLFormElement) => {
       form.requestSubmit();
@@ -71,14 +78,15 @@ for (const width of [1280, 390]) {
       fullPage: true,
     });
 
-    await held.shift()?.fulfill({ json: { csrf: "test" } });
-    await expect.poll(() => held.length).toBe(1);
+    await login.fulfill({ json: { csrf: "test" } });
+    // Session and workspace discovery can arrive in either order.
+    const auth = await take("/api/admin/auth/session");
     await expectPendingForm();
-    await held.shift()?.fulfill({ json: session });
-    await expect.poll(() => held.length).toBe(1);
+    await auth.fulfill({ json: session });
+    const workspaces = await take("/api/admin/workspaces");
     await expectPendingForm();
     signingIn = false;
-    await held.shift()?.fulfill({
+    await workspaces.fulfill({
       json: [{ id: workspaceId, name: "Sign-in fixture" }],
     });
     await expect(
